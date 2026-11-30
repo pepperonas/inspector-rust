@@ -1255,14 +1255,9 @@ fn on_main<T: Send + 'static>(app: &tauri::AppHandle, f: impl FnOnce() -> T + Se
 fn run_library_action(app: &tauri::AppHandle, action: &bindings::BindingAction) -> Result<(), String> {
     use bindings::BindingAction as A;
     let db = app.state::<DbHandle>().inner().clone();
-    match action {
-        A::Shell { .. } | A::Applescript { .. } => {
-            // Only a script saved in the editor on THIS Mac runs.
-            if !action.script_hashes().iter().all(|h| crate::actions::is_approved(&db, h)) {
-                return Err(crate::i18n::t("act.err.not_approved"));
-            }
-        }
-        _ => {}
+    // Only what was saved or approved on THIS Mac runs.
+    if !action.script_hashes().iter().all(|h| crate::actions::is_approved(&db, h)) {
+        return Err(crate::i18n::t("act.err.not_approved"));
     }
     #[cfg(target_os = "macos")]
     match action {

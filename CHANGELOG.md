@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.268.1] — 2026-11-30
+
+### Security
+- Rules from another Mac: pasted text and menu clicks now need the same one-time approval as scripts before they run here. The approval dialog approves a rule only if it is still exactly what the dialog showed.
+- `2pdf` and HTML files: the filter now ends tags and comments the way a browser does (a quote only opens a value after `name=`; `--!>`, `<!-->` and `<!…>` end as in the HTML standard), so nothing can hide behind a tag the filter reads differently.
+
 ## [0.268.0] — 2026-11-30
 
 First step of bringing BetterTouchTool's functions into the app: one library of actions for trackpad gestures and mouse buttons (keyboard shortcuts follow).

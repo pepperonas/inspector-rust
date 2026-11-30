@@ -191,7 +191,10 @@ describe("action library", () => {
 
   it("finds a script inside a sequence", () => {
     expect(isScript({ type: "applescript", script: "beep" })).toBe(true);
-    expect(isScript({ type: "text", text: "rm -rf" })).toBe(false);
+    // Pasted text and menu clicks need approval too; a shortcut does not.
+    expect(isScript({ type: "text", text: "rm -rf" })).toBe(true);
+    expect(isScript({ type: "menu", path: "File > Save" })).toBe(true);
+    expect(isScript({ type: "shortcut", keys: "Meta+KeyS" })).toBe(false);
     expect(isScript({ type: "sequence", steps: [{ type: "shell", command: "ls" }], pause_ms: 0 })).toBe(true);
   });
 });

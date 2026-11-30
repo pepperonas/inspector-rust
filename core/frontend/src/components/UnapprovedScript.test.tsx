@@ -21,8 +21,8 @@ describe("UnapprovedScript", () => {
     fireEvent.click(screen.getByText("Approve…"));
     await waitFor(() => expect(done).toHaveBeenCalled());
     expect(confirm.confirmDialog.mock.calls[0][0]).toContain("rm -rf ~/x");
-    // The id goes to the backend, never the script text.
-    expect(ipc.actionsApprove).toHaveBeenCalledWith("gesture", "b7");
+    // The backend approves what is stored, and only if it is what was shown.
+    expect(ipc.actionsApprove).toHaveBeenCalledWith("gesture", "b7", ["rm -rf ~/x"]);
   });
 
   it("approves nothing on a no", async () => {

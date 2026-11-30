@@ -226,13 +226,19 @@ export function actionComplete(a: BindingAction): boolean {
 
 /** A script the user has to have typed on this Mac (see `actions.rs`). */
 export function isScript(a: BindingAction): boolean {
-  return a.type === "shell" || a.type === "applescript" || (a.type === "sequence" && a.steps.some(isScript));
+  return scriptTexts(a).length > 0;
 }
 
-/** Every script an action would run, for the approval question. */
+/**
+ * Everything an action runs or types that needs approval on this Mac, in the
+ * order the backend lists it (`BindingAction::guarded`): scripts, pasted text
+ * and menu clicks.
+ */
 export function scriptTexts(a: BindingAction): string[] {
   if (a.type === "shell") return [a.command];
   if (a.type === "applescript") return [a.script];
+  if (a.type === "text") return [a.text];
+  if (a.type === "menu") return [a.path];
   if (a.type === "sequence") return a.steps.flatMap(scriptTexts);
   return [];
 }

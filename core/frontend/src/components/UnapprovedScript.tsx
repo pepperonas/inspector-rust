@@ -26,7 +26,7 @@ export function UnapprovedScript({
     const ok = await confirmDialog(t("act.approve_question", { script: scripts.join("\n\n———\n\n") }), t("act.approve_title"));
     if (!ok) return;
     try {
-      await actionsApprove(scope, id);
+      await actionsApprove(scope, id, scripts);
       setError(null);
       onApproved();
     } catch (e) {

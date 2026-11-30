@@ -665,33 +665,72 @@ fn after_open_tag(lower: &str, name: &str) -> Option<usize> {
     None
 }
 
-/// Index of the `>` that ends the tag starting at `tail[0]`, read the way a
-/// browser does: a `>` inside a quoted attribute value does not end the tag,
-/// and a comment runs to `-->`. `None` = the tag never ends.
+/// Index of the `>` that ends the markup starting at `tail[0]` (`<`), read
+/// with the states of the HTML tokenizer: a comment runs to `-->` or `--!>`
+/// (`<!-->` and `<!--->` are empty comments), `<!…` and `<?…` are bogus
+/// comments ending at the first `>`, and inside a tag a quote opens a value
+/// only after `name=` — anywhere else it is an ordinary character.
+/// `None` = it never ends.
 fn tag_end(tail: &str) -> Option<usize> {
-    if tail.starts_with("<!--") {
-        return tail.find("-->").map(|i| i + 2);
+    if let Some(body) = tail.strip_prefix("<!--") {
+        if body.starts_with('>') {
+            return Some(4);
+        }
+        if body.starts_with("->") {
+            return Some(5);
+        }
+        let plain = tail.find("-->").map(|i| i + 2);
+        let bang = tail.find("--!>").map(|i| i + 3);
+        return match (plain, bang) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
     }
-    let mut quote: Option<char> = None;
-    // A quote only opens a value right after `=` (as in the HTML tokenizer's
-    // attribute-value states); elsewhere it is an ordinary character.
-    let mut after_eq = false;
+    if tail.starts_with("<!") || tail.starts_with("<?") {
+        return tail.find('>');
+    }
+    #[derive(PartialEq)]
+    enum St {
+        TagName,
+        BeforeName,
+        Name,
+        AfterName,
+        BeforeValue,
+        Quoted(char),
+        Unquoted,
+    }
+    let mut st = St::TagName;
     for (i, c) in tail.char_indices().skip(1) {
-        match quote {
-            Some(q) => {
-                if c == q {
-                    quote = None;
-                }
+        if let St::Quoted(q) = st {
+            if c == q {
+                st = St::BeforeName;
             }
-            None => match c {
-                '>' => return Some(i),
-                '"' | '\'' if after_eq => quote = Some(c),
-                _ => {}
-            },
+            continue;
         }
-        if quote.is_none() {
-            after_eq = c == '=' || (after_eq && c.is_whitespace());
+        if c == '>' {
+            return Some(i);
         }
+        let ws = c.is_whitespace();
+        st = match st {
+            St::TagName | St::Unquoted if ws => St::BeforeName,
+            St::TagName if c == '/' => St::BeforeName,
+            St::TagName => St::TagName,
+            St::Unquoted => St::Unquoted,
+            St::BeforeName | St::AfterName if ws => st,
+            St::BeforeName | St::AfterName if c == '/' => St::BeforeName,
+            // A `=` before any name starts a name; it opens no value.
+            St::BeforeName => St::Name,
+            St::AfterName if c == '=' => St::BeforeValue,
+            St::AfterName => St::Name,
+            St::Name if ws => St::AfterName,
+            St::Name if c == '/' => St::BeforeName,
+            St::Name if c == '=' => St::BeforeValue,
+            St::Name => St::Name,
+            St::BeforeValue if ws => St::BeforeValue,
+            St::BeforeValue if c == '"' || c == '\'' => St::Quoted(c),
+            St::BeforeValue => St::Unquoted,
+            St::Quoted(_) => unreachable!(),
+        };
     }
     None
 }
@@ -1318,6 +1357,17 @@ mod tests {
         assert_eq!(tag_end("<!-- a > b -->x"), Some(13));
         assert_eq!(tag_end("<p class=it's>x"), Some(13), "a quote inside an unquoted value opens nothing");
         assert_eq!(tag_end("<p never"), None);
+        // A quote opens a value only after `name=`.
+        assert_eq!(tag_end("<a =\"x>y"), Some(6));
+        assert_eq!(tag_end("<a \"x>y\">"), Some(5));
+        assert_eq!(tag_end("<a b = 'x>y' c>z"), Some(14));
+        assert_eq!(tag_end("<a b='1'c=\"2>\">"), Some(14));
+        // Comments as the browser ends them.
+        assert_eq!(tag_end("<!-->x-->"), Some(4));
+        assert_eq!(tag_end("<!--->x-->"), Some(5));
+        assert_eq!(tag_end("<!-- a --!>x-->"), Some(10));
+        assert_eq!(tag_end("<!doctype x='>'>"), Some(13));
+        assert_eq!(tag_end("<?php '>' ?>"), Some(7));
         let out = self_contained_html("<meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\"><p>1 < 2</p>", "n", |_| None, |_| None);
         assert!(out.contains("http-equiv=\"Content-Type\"") && out.contains("<p>1 < 2</p>"));
         assert!(out.contains("base-uri 'none'"));

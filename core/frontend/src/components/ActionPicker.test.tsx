@@ -63,7 +63,7 @@ describe("ActionPicker", () => {
 
   it("says where a script runs", () => {
     render(<Host start={{ type: "shell", command: "ls" }} />);
-    expect(screen.getByText(/only runs on the Mac where it was saved/)).toBeTruthy();
+    expect(screen.getByText(/only run on the Mac where they were saved/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Shell command"), { target: { value: "open -a Safari" } });
     expect((screen.getByLabelText("Shell command") as HTMLTextAreaElement).value).toBe("open -a Safari");
   });

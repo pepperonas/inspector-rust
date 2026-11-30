@@ -218,14 +218,23 @@ impl BindingAction {
         Ok(())
     }
 
-    /// The approval hashes of every script in this action (`actions`).
-    pub fn script_hashes(&self) -> Vec<String> {
+    /// What this action runs or types that needs approval on this Mac
+    /// (`actions`): scripts, and also pasted text and menu clicks — a text
+    /// pasted into a terminal is a command.
+    pub fn guarded(&self) -> Vec<(&'static str, &str)> {
         match self {
-            BindingAction::Shell { command } => vec![crate::actions::script_hash("shell", command)],
-            BindingAction::Applescript { script } => vec![crate::actions::script_hash("applescript", script)],
-            BindingAction::Sequence { steps, .. } => steps.iter().flat_map(|s| s.script_hashes()).collect(),
+            BindingAction::Shell { command } => vec![("shell", command)],
+            BindingAction::Applescript { script } => vec![("applescript", script)],
+            BindingAction::Text { text } => vec![("text", text)],
+            BindingAction::Menu { path } => vec![("menu", path)],
+            BindingAction::Sequence { steps, .. } => steps.iter().flat_map(|s| s.guarded()).collect(),
             _ => Vec::new(),
         }
+    }
+
+    /// The approval hashes of everything guarded in this action.
+    pub fn script_hashes(&self) -> Vec<String> {
+        self.guarded().into_iter().map(|(k, t)| crate::actions::script_hash(k, t)).collect()
     }
 }
 
@@ -739,7 +748,10 @@ mod tests {
         assert_eq!(sh.script_hashes(), vec![crate::actions::script_hash("shell", "say hi")]);
         let seq = BindingAction::Sequence { steps: vec![BindingAction::MuteToggle, sh.clone(), osa.clone()], pause_ms: 0 };
         assert_eq!(seq.script_hashes().len(), 2);
-        assert!(BindingAction::Text { text: "rm -rf".into() }.script_hashes().is_empty(), "pasted text runs nothing");
+        // Pasted text and menu clicks are guarded too; a shortcut is not.
+        assert_eq!(BindingAction::Text { text: "rm -rf".into() }.script_hashes().len(), 1);
+        assert_eq!(BindingAction::Menu { path: "File > Save".into() }.guarded(), vec![("menu", "File > Save")]);
+        assert!(BindingAction::Shortcut { keys: "Meta+KeyS".into() }.script_hashes().is_empty());
         // The stored form is the tag the editor writes.
         assert_eq!(serde_json::to_value(&osa).unwrap()["type"], "applescript");
         let back: BindingAction = serde_json::from_str(r#"{"type":"sequence","steps":[{"type":"window","layout":"left_third"}]}"#).unwrap();
@@ -753,10 +765,13 @@ mod tests {
         let run = include_str!("mod.rs");
         let gate = run.split("fn run_library_action").nth(1).unwrap();
         assert!(gate[..900].contains("crate::actions::is_approved(&db, h)"));
+        assert!(!gate[..900].contains("A::Shell"), "the gate asks the action, it lists no types");
         let cmds = include_str!("../commands.rs");
         // A save approves only what it wrote; the explicit command approves what is stored.
         assert_eq!(cmds.matches("crate::actions::approve(&db, &crate::actions::newly_written(").count(), 2);
         assert_eq!(cmds.matches("crate::actions::approve(&db,").count(), 3);
+        // The explicit approval compares what the user was shown.
+        assert!(cmds.contains("if shown != seen {"));
     }
 
     #[test]

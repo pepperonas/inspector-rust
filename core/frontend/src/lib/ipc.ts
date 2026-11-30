@@ -1550,8 +1550,8 @@ export function gestureBindingsGet(): Promise<GestureBindingsView> {
 }
 /** Save the whole list; the running capture uses it from the next gesture. */
 /** Allow the stored script of one rule on this Mac (`scope`: gesture | logi). */
-export function actionsApprove(scope: "gesture" | "logi", id: string): Promise<void> {
-  return invoke("actions_approve", { scope, id });
+export function actionsApprove(scope: "gesture" | "logi", id: string, seen: string[]): Promise<void> {
+  return invoke("actions_approve", { scope, id, seen });
 }
 
 export function gestureBindingsSet(bindings: GestureBinding[]): Promise<GestureBindingsView> {

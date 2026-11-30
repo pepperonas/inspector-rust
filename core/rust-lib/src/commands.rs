@@ -3390,24 +3390,26 @@ pub fn gesture_bindings_set(
     Ok(bindings_view(&db))
 }
 
-/// The user read a stored script and allows it on this Mac. `scope` =
-/// `gesture` (id = binding id) or `logi` (id = control id). Approves what is
-/// STORED under that id, never text handed in by the caller.
+/// The user read what a stored rule runs and allows it on this Mac. `scope` =
+/// `gesture` (id = binding id) or `logi` (id = control id); `seen` = the texts
+/// the dialog showed. Approves what is STORED under that id, and only when it
+/// is exactly what was shown (it may have changed through a sync meanwhile).
 #[tauri::command]
-pub fn actions_approve(db: State<'_, DbHandle>, scope: String, id: String) -> Result<(), String> {
-    let hashes: Vec<String> = match scope.as_str() {
-        "gesture" => gestures::bindings::load(&db)
-            .iter()
-            .filter(|b| b.id == id)
-            .flat_map(|b| b.action.script_hashes())
-            .collect(),
+pub fn actions_approve(db: State<'_, DbHandle>, scope: String, id: String, seen: Vec<String>) -> Result<(), String> {
+    let actions: Vec<gestures::bindings::BindingAction> = match scope.as_str() {
+        "gesture" => gestures::bindings::load(&db).into_iter().filter(|b| b.id == id).map(|b| b.action).collect(),
         "logi" => crate::logi::load(&db)
             .buttons
             .get(&id)
-            .map(|b| crate::logi::LogiConfig { buttons: [(id.clone(), b.clone())].into(), ..Default::default() }.script_hashes())
+            .map(|b| [&b.press, &b.up, &b.down, &b.left, &b.right].into_iter().flatten().cloned().collect())
             .unwrap_or_default(),
         _ => return Err("unknown scope".into()),
     };
+    let shown: Vec<String> = actions.iter().flat_map(|a| a.guarded()).map(|(_, t)| t.to_string()).collect();
+    if shown != seen {
+        return Err(crate::i18n::t("act.err.changed"));
+    }
+    let hashes: Vec<String> = actions.iter().flat_map(|a| a.script_hashes()).collect();
     crate::actions::approve(&db, &hashes);
     Ok(())
 }

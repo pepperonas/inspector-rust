@@ -671,7 +671,8 @@ fn attr_value<'a>(tag: &'a str, attr: &str) -> Option<(usize, usize, &'a str)> {
     let mut from = 0;
     while let Some(i) = lower[from..].find(attr) {
         let at = from + i;
-        let before_ok = lower[..at].chars().next_back().is_some_and(|c| c.is_whitespace() || c == '"' || c == '\'');
+        // `/` separates attributes too (`<meta/http-equiv=…>`).
+        let before_ok = lower[..at].chars().next_back().is_some_and(|c| c.is_whitespace() || matches!(c, '"' | '\'' | '/'));
         let rest = &tag[at + attr.len()..];
         let trimmed = rest.trim_start();
         if before_ok && trimmed.starts_with('=') {
@@ -718,6 +719,14 @@ pub fn self_contained_html(
     while let Some(lt) = rest.find('<') {
         out.push_str(&rest[..lt]);
         let tail = &rest[lt..];
+        // A `<` only opens a tag before a letter, `/`, `!` or `?` — the way
+        // a browser reads it. Anything else is text, and the next `<` is
+        // looked at on its own (`<<meta …>` hides no tag from us).
+        if !tail[1..].starts_with(|c: char| c.is_ascii_alphabetic() || matches!(c, '/' | '!' | '?')) {
+            out.push('<');
+            rest = &tail[1..];
+            continue;
+        }
         let Some(gt) = tail.find('>') else {
             out.push_str(tail);
             rest = "";
@@ -728,7 +737,11 @@ pub fn self_contained_html(
         let named = |n: &str| lower[1..].starts_with(n) && lower[1 + n.len()..].starts_with(|c: char| c.is_whitespace() || c == '>' || c == '/');
         // Nothing may send the print view elsewhere or bring a second
         // document in: a refresh redirect is not stopped by the policy.
-        let refresh = named("meta") && attr_value(tag, "http-equiv").is_some_and(|(_, _, v)| v.trim().eq_ignore_ascii_case("refresh"));
+        // Every `http-equiv` but the charset declaration goes (a refresh, a
+        // second policy, a cookie).
+        let refresh = named("meta")
+            && lower.contains("http-equiv")
+            && !attr_value(tag, "http-equiv").is_some_and(|(_, _, v)| v.trim().eq_ignore_ascii_case("content-type"));
         if refresh || ["base", "iframe", "frame", "object", "embed"].iter().any(|n| named(n)) {
             // dropped
         } else if named("img") {
@@ -753,7 +766,7 @@ pub fn self_contained_html(
     out.push_str(rest);
 
     let csp = format!(
-        "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; script-src 'nonce-{nonce}'\">"
+        "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; script-src 'nonce-{nonce}'; base-uri 'none'; form-action 'none'\">"
     );
     // The policy only binds what comes after it, so it goes where nothing can
     // stand before it: at the very start, or right behind a doctype the
@@ -1239,6 +1252,24 @@ mod tests {
             assert!(!out.contains(gone), "{gone} survived: {out}");
         }
         assert!(out.contains("<meta charset=\"utf-8\">") && out.contains("<p>kept</p>"));
+    }
+
+    #[test]
+    fn a_tag_cannot_hide_from_the_filter() {
+        for page in [
+            "<<meta http-equiv=refresh content='0;url=https://x.invalid/'>",
+            "<meta/http-equiv=refresh/content='0;url=https://x.invalid/'>",
+            "< x><META HTTP-EQUIV = 'refresh' content=0>",
+            "<meta http-equiv=\"set-cookie\" content=\"a=b\">",
+            "a < b <iframe src=x></iframe>",
+        ] {
+            let out = self_contained_html(page, "n", |_| None, |_| None);
+            let body = out.split_once("\">").map(|(_, rest)| rest).unwrap_or(&out).to_ascii_lowercase();
+            assert!(!body.contains("refresh") && !body.contains("set-cookie") && !body.contains("<iframe"), "{page} → {out}");
+        }
+        let out = self_contained_html("<meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\"><p>1 < 2</p>", "n", |_| None, |_| None);
+        assert!(out.contains("http-equiv=\"Content-Type\"") && out.contains("<p>1 < 2</p>"));
+        assert!(out.contains("base-uri 'none'"));
     }
 
     #[test]

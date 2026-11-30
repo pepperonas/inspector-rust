@@ -13,7 +13,6 @@ import {
   type AppEntry,
 } from "../lib/ipc";
 import {
-  ACTION_TYPES,
   MAX_FINGERS,
   MIN_FINGERS,
   TRIGGER_KINDS,
@@ -21,19 +20,19 @@ import {
   captureFromLog,
   conflictingIds,
   defaultTypingGuard,
-  emptyAction,
   isTipTap,
   latestSeq,
   mayCollideWithSystem,
   missingField,
   newBinding,
+  scriptTexts,
   tipTapHint,
   triggerLabel,
   type ActionContext,
-  type BindingActionType,
   type GestureBinding,
 } from "../lib/gesture-bindings";
-import { HotkeyCapture } from "./HotkeyCapture";
+import { ActionPicker } from "./ActionPicker";
+import { UnapprovedScript } from "./UnapprovedScript";
 import { t, useT } from "../lib/i18n";
 import { InlineMd } from "./InlineMd";
 
@@ -54,6 +53,7 @@ export function GestureBindingsSection() {
   useT();
   const [list, setList] = useState<GestureBinding[] | null>(null);
   const [customised, setCustomised] = useState(false);
+  const [unapproved, setUnapproved] = useState<string[]>([]);
   const [ctx, setCtx] = useState<ActionContext>({});
   const [hotkeys, setHotkeys] = useState<{ id: string; label: string }[]>([]);
   const [tasks, setTasks] = useState<{ id: number; name: string; approved: boolean }[]>([]);
@@ -70,6 +70,7 @@ export function GestureBindingsSection() {
       .then((v) => {
         setList(v.bindings);
         setCustomised(v.customised);
+        setUnapproved(v.unapproved ?? []);
       })
       .catch((e) => setError(String(e)));
     listActionHotkeys()
@@ -96,6 +97,7 @@ export function GestureBindingsSection() {
       const v = await gestureBindingsSet(next);
       setList(v.bindings);
       setCustomised(v.customised);
+        setUnapproved(v.unapproved ?? []);
       return true;
     } catch (e) {
       setError(String(e));
@@ -149,6 +151,7 @@ export function GestureBindingsSection() {
       const v = await gestureBindingsReset();
       setList(v.bindings);
       setCustomised(v.customised);
+        setUnapproved(v.unapproved ?? []);
       cancelEdit();
     } catch (e) {
       setError(String(e));
@@ -187,6 +190,14 @@ export function GestureBindingsSection() {
                 <span className="ml-1.5 rounded bg-[var(--color-surface)] px-1.5 py-0.5 text-[10px] text-[var(--color-muted)]">
                   {t("gesture.only_in", { app: b.app_name ?? b.app })}
                 </span>
+              )}
+              {unapproved.includes(b.id) && (
+                <UnapprovedScript
+                  scope="gesture"
+                  id={b.id}
+                  scripts={scriptTexts(b.action)}
+                  onApproved={() => setUnapproved((u) => u.filter((x) => x !== b.id))}
+                />
               )}
               {!b.typing_guard && (
                 <span
@@ -292,11 +303,6 @@ function BindingEditor({ draft, onChange, hotkeys, tasks, busy, onSave, onCancel
   const missing = missingField(draft);
   const set = (patch: Partial<GestureBinding>) => onChange({ ...draft, ...patch });
 
-  const setActionType = (type: BindingActionType) => {
-    const action = emptyAction(type);
-    onChange({ ...draft, action, typing_guard: defaultTypingGuard(action) });
-  };
-
   return (
     <div className="mt-3 rounded-md border border-[var(--color-accent)]/40 p-3 text-[12px]" data-testid="gesture-binding-editor">
       <div className="mb-1 font-medium">{t("gesture.field.gesture")}</div>
@@ -342,64 +348,18 @@ function BindingEditor({ draft, onChange, hotkeys, tasks, busy, onSave, onCancel
       )}
 
       <div className="mb-1 mt-3 font-medium">{t("gesture.field.action")}</div>
-      <div className="flex flex-wrap items-center gap-2">
-        <select
-          aria-label={t("gesture.field.action")}
-          value={a.type}
-          onChange={(e) => setActionType(e.target.value as BindingActionType)}
-          className={input}
-        >
-          {ACTION_TYPES.map((at) => (
-            <option key={at.type} value={at.type}>
-              {at.label}
-            </option>
-          ))}
-        </select>
-        {a.type === "hotkey" && (
-          <select
-            aria-label={t("gesture.action.hotkey")}
-            value={a.action}
-            onChange={(e) => set({ action: { type: "hotkey", action: e.target.value } })}
-            className={input}
-          >
-            <option value="">{t("common.choose_dash")}</option>
-            {hotkeys.map((h) => (
-              <option key={h.id} value={h.id}>
-                {h.label}
-              </option>
-            ))}
-          </select>
-        )}
-        {a.type === "shortcut" && (
-          <HotkeyCapture value={a.keys} onChange={(keys) => set({ action: { type: "shortcut", keys } })} />
-        )}
-        {a.type === "open" && (
-          <input
-            aria-label={t("gesture.field.target")}
-            value={a.target}
-            spellCheck={false}
-            placeholder={t("gesture.field.target_placeholder")}
-            onChange={(e) => set({ action: { type: "open", target: e.target.value } })}
-            className={`${input} min-w-0 flex-1 font-mono`}
-          />
-        )}
-        {a.type === "task" && (
-          <select
-            aria-label={t("gesture.field.task")}
-            value={a.id}
-            onChange={(e) => set({ action: { type: "task", id: Number(e.target.value) } })}
-            className={input}
-          >
-            <option value={0}>{t("common.choose_dash")}</option>
-            {tasks.map((task) => (
-              <option key={task.id} value={task.id} disabled={!task.approved}>
-                {task.name}
-                {task.approved ? "" : ` ${t("gesture.task_unapproved")}`}
-              </option>
-            ))}
-          </select>
-        )}
-      </div>
+      <ActionPicker
+        required
+        value={a}
+        noneLabel=""
+        label={t("gesture.field.action")}
+        choices={{ hotkeys, tasks }}
+        onChange={(next) => {
+          if (!next) return;
+          // A new action type brings its own typing-guard default.
+          onChange(next.type === a.type ? { ...draft, action: next } : { ...draft, action: next, typing_guard: defaultTypingGuard(next) });
+        }}
+      />
       {a.type === "task" && tasks.length === 0 && (
         <p className="mt-1 text-[11px] text-[var(--color-muted)]">
           <InlineMd text={t("gesture.no_tasks")} />

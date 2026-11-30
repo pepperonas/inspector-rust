@@ -624,14 +624,14 @@ export const COMMAND_DOCS: CommandDoc[] = [
     flags: [],
     examples: [
       { input: "wakelock on", result: "Full keep-awake: screen stays on; red footer LED." },
-      { input: "wakelock dark", result: "Dark wake toggles: screen may sleep, system stays awake — ☾ srv in the footer." },
+      { input: "wakelock dark", result: "Dark wake toggles: screen may sleep, system stays awake — the footer shows \"Mac awake\"." },
       { input: "wakelock off", result: "Back to normal sleep behaviour (either mode)." },
       { input: "caffeine dark on", result: "Same dark mode via the alias." },
     ],
     tips: [
       "`caffeine` is a drop-in alias if that's the muscle memory you have.",
       "Dark wake is the server mode: walk away, let the screen sleep, stay reachable over SSH/Claude Code.",
-      "The ☾ button in the footer toggles dark wake with one click — no typing needed.",
+      "A click on the footer's sleep control steps through normal → Mac awake → display on — no typing needed.",
     ],
     caveats: [
       "Dark wake does NOT survive closing the lid — clamshell sleep is OS-forced.",
@@ -1657,7 +1657,7 @@ export const COMMAND_DOCS: CommandDoc[] = [
     ],
     tips: [
       "For just this session without admin rights, use `wakelock dark` instead.",
-      "The footer's sleep indicator shows \"no-sleep\" while this is active.",
+      "The footer shows \"Mac awake\" while this is active; its tooltip names the power settings as the cause.",
       "Only system sleep is locked — your display still sleeps on its own timer.",
     ],
     caveats: [

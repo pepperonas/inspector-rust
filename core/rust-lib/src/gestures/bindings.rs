@@ -88,6 +88,30 @@ pub enum BindingAction {
     Open { target: String },
     /// Run an approved AI task.
     Task { id: i64 },
+    /// Arrange the focused window (`actions::WindowLayout`).
+    Window { layout: crate::actions::WindowLayout },
+    /// Mission Control, lock, media keys … (`actions::SystemAction`).
+    System { what: crate::actions::SystemAction },
+    /// A middle or right click where the pointer is.
+    Click { button: crate::actions::ClickButton },
+    /// Hide / quit the frontmost app, or switch to the last one.
+    App { what: crate::actions::AppAction },
+    /// Click a menu item of the frontmost app (`File > Export > PDF…`).
+    Menu { path: String },
+    /// Run a shell command (only when saved on this Mac — `actions`).
+    Shell { command: String },
+    /// Run an AppleScript (same rule).
+    Applescript { script: String },
+    /// Paste this text at the cursor.
+    Text { text: String },
+    /// Paste the snippet with this abbreviation.
+    Snippet { abbreviation: String },
+    /// Several actions one after another.
+    Sequence {
+        steps: Vec<BindingAction>,
+        #[serde(default)]
+        pause_ms: u32,
+    },
 }
 
 impl BindingAction {
@@ -104,6 +128,14 @@ impl BindingAction {
             BindingAction::Shortcut { .. } => GestureAction::Shortcut,
             BindingAction::Open { .. } => GestureAction::Open,
             BindingAction::Task { .. } => GestureAction::Task,
+            BindingAction::Window { .. } => GestureAction::Window,
+            BindingAction::System { .. } => GestureAction::System,
+            BindingAction::Click { .. } => GestureAction::Click,
+            BindingAction::App { .. } => GestureAction::App,
+            BindingAction::Menu { .. } => GestureAction::Menu,
+            BindingAction::Shell { .. } | BindingAction::Applescript { .. } => GestureAction::Script,
+            BindingAction::Text { .. } | BindingAction::Snippet { .. } => GestureAction::Text,
+            BindingAction::Sequence { .. } => GestureAction::Sequence,
         }
     }
 
@@ -119,6 +151,82 @@ impl BindingAction {
 
 fn yes() -> bool {
     true
+}
+
+impl BindingAction {
+    /// Check one action and tidy its fields (trimmed targets). The one rule
+    /// set for gestures, mouse buttons and keyboard shortcuts.
+    pub fn check(&mut self) -> Result<(), String> {
+        self.check_at(0)
+    }
+
+    fn check_at(&mut self, depth: usize) -> Result<(), String> {
+        use crate::actions::{MAX_PAUSE_MS, MAX_SCRIPT_CHARS, MAX_SEQUENCE_STEPS, MAX_TEXT_CHARS};
+        let too_long = |n: usize| crate::i18n::tf("act.err.too_long", &[("n", &n.to_string())]);
+        match self {
+            BindingAction::Hotkey { action } => {
+                *action = action.trim().to_string();
+                if crate::hotkey::ActionId::from_key(action).is_none() {
+                    return Err(format!("unbekannte Aktion „{action}“"));
+                }
+            }
+            BindingAction::Shortcut { keys } => {
+                *keys = keys.trim().to_string();
+                parse_chord(keys)?;
+            }
+            BindingAction::Open { target } => {
+                *target = target.trim().to_string();
+                classify_open(target)?;
+            }
+            BindingAction::Task { id } if *id <= 0 => return Err("kein KI-Task gewählt".into()),
+            BindingAction::Menu { path } => {
+                *path = crate::actions::parse_menu_path(path)?.join(" > ");
+            }
+            BindingAction::Shell { command: text } | BindingAction::Applescript { script: text } => {
+                if text.trim().is_empty() {
+                    return Err(crate::i18n::t("act.err.script_empty"));
+                }
+                if text.chars().count() > MAX_SCRIPT_CHARS {
+                    return Err(too_long(MAX_SCRIPT_CHARS));
+                }
+            }
+            BindingAction::Text { text } => {
+                if text.is_empty() {
+                    return Err(crate::i18n::t("act.err.script_empty"));
+                }
+                if text.chars().count() > MAX_TEXT_CHARS {
+                    return Err(too_long(MAX_TEXT_CHARS));
+                }
+            }
+            BindingAction::Snippet { abbreviation } => {
+                *abbreviation = abbreviation.trim().to_string();
+                if abbreviation.is_empty() {
+                    return Err(crate::i18n::t("act.err.snippet_empty"));
+                }
+            }
+            BindingAction::Sequence { steps, pause_ms } => {
+                if depth > 0 || steps.is_empty() || steps.len() > MAX_SEQUENCE_STEPS {
+                    return Err(crate::i18n::tf("act.err.sequence", &[("n", &MAX_SEQUENCE_STEPS.to_string())]));
+                }
+                *pause_ms = (*pause_ms).min(MAX_PAUSE_MS);
+                for s in steps {
+                    s.check_at(depth + 1)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// The approval hashes of every script in this action (`actions`).
+    pub fn script_hashes(&self) -> Vec<String> {
+        match self {
+            BindingAction::Shell { command } => vec![crate::actions::script_hash("shell", command)],
+            BindingAction::Applescript { script } => vec![crate::actions::script_hash("applescript", script)],
+            BindingAction::Sequence { steps, .. } => steps.iter().flat_map(|s| s.script_hashes()).collect(),
+            _ => Vec::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -383,24 +491,7 @@ pub fn validate(mut list: Vec<GestureBinding>) -> Result<Vec<GestureBinding>, St
         } else if !(MIN_FINGERS..=MAX_FINGERS).contains(&b.trigger.fingers) {
             return Err(format!("Fingerzahl muss zwischen {MIN_FINGERS} und {MAX_FINGERS} liegen"));
         }
-        match &mut b.action {
-            BindingAction::Hotkey { action } => {
-                if crate::hotkey::ActionId::from_key(action.trim()).is_none() {
-                    return Err(format!("unbekannte Aktion „{action}“"));
-                }
-                *action = action.trim().to_string();
-            }
-            BindingAction::Shortcut { keys } => {
-                parse_chord(keys)?;
-                *keys = keys.trim().to_string();
-            }
-            BindingAction::Open { target } => {
-                classify_open(target)?;
-                *target = target.trim().to_string();
-            }
-            BindingAction::Task { id } if *id <= 0 => return Err("kein KI-Task gewählt".into()),
-            _ => {}
-        }
+        b.action.check()?;
     }
     // Ids: unique and present (a fresh row from the UI carries none). A
     // generated id must not collide with one kept further down the list.
@@ -613,6 +704,62 @@ mod tests {
     }
 
     #[test]
+    fn library_actions_are_checked_and_tidied() {
+        use crate::actions::*;
+        let ok = |mut a: BindingAction| a.check().map(|()| a);
+        assert!(ok(BindingAction::Window { layout: WindowLayout::Left }).is_ok());
+        assert_eq!(
+            ok(BindingAction::Menu { path: " Datei >Sichern ".into() }).unwrap(),
+            BindingAction::Menu { path: "Datei > Sichern".into() }
+        );
+        assert!(ok(BindingAction::Menu { path: "Datei".into() }).is_err());
+        assert!(ok(BindingAction::Shell { command: "  ".into() }).is_err());
+        assert!(ok(BindingAction::Shell { command: "x".repeat(MAX_SCRIPT_CHARS + 1) }).is_err());
+        assert!(ok(BindingAction::Applescript { script: "beep".into() }).is_ok());
+        assert!(ok(BindingAction::Text { text: String::new() }).is_err());
+        // Text is pasted as written, spaces included.
+        assert_eq!(ok(BindingAction::Text { text: " hi ".into() }).unwrap(), BindingAction::Text { text: " hi ".into() });
+        assert!(ok(BindingAction::Snippet { abbreviation: " ".into() }).is_err());
+        let seq = |steps: Vec<BindingAction>, pause_ms| BindingAction::Sequence { steps, pause_ms };
+        assert!(ok(seq(vec![], 0)).is_err());
+        assert!(ok(seq(vec![BindingAction::MuteToggle; MAX_SEQUENCE_STEPS + 1], 0)).is_err());
+        assert!(ok(seq(vec![seq(vec![BindingAction::MuteToggle], 0)], 0)).is_err(), "no sequence inside a sequence");
+        // A broken step makes the whole sequence invalid; the pause is capped.
+        assert!(ok(seq(vec![BindingAction::MuteToggle, BindingAction::Task { id: 0 }], 0)).is_err());
+        assert_eq!(
+            ok(seq(vec![BindingAction::MuteToggle], 99_999)).unwrap(),
+            seq(vec![BindingAction::MuteToggle], MAX_PAUSE_MS)
+        );
+    }
+
+    #[test]
+    fn scripts_are_found_wherever_they_sit() {
+        let sh = BindingAction::Shell { command: "say hi".into() };
+        let osa = BindingAction::Applescript { script: "beep".into() };
+        assert_eq!(sh.script_hashes(), vec![crate::actions::script_hash("shell", "say hi")]);
+        let seq = BindingAction::Sequence { steps: vec![BindingAction::MuteToggle, sh.clone(), osa.clone()], pause_ms: 0 };
+        assert_eq!(seq.script_hashes().len(), 2);
+        assert!(BindingAction::Text { text: "rm -rf".into() }.script_hashes().is_empty(), "pasted text runs nothing");
+        // The stored form is the tag the editor writes.
+        assert_eq!(serde_json::to_value(&osa).unwrap()["type"], "applescript");
+        let back: BindingAction = serde_json::from_str(r#"{"type":"sequence","steps":[{"type":"window","layout":"left_third"}]}"#).unwrap();
+        assert_eq!(back, BindingAction::Sequence { steps: vec![BindingAction::Window { layout: crate::actions::WindowLayout::LeftThird }], pause_ms: 0 });
+    }
+
+    #[test]
+    fn a_script_runs_only_after_it_was_saved_here() {
+        // The gate sits in the one place every library action goes through,
+        // and the two save commands are what approve.
+        let run = include_str!("mod.rs");
+        let gate = run.split("fn run_library_action").nth(1).unwrap();
+        assert!(gate[..900].contains("crate::actions::is_approved(&db, h)"));
+        let cmds = include_str!("../commands.rs");
+        // A save approves only what it wrote; the explicit command approves what is stored.
+        assert_eq!(cmds.matches("crate::actions::approve(&db, &crate::actions::newly_written(").count(), 2);
+        assert_eq!(cmds.matches("crate::actions::approve(&db,").count(), 3);
+    }
+
+    #[test]
     fn validate_checks_counts_targets_and_fills_ids() {
         assert!(validate(vec![bind(GestureKind::SwipeUp, 2, BindingAction::VolumeUp)]).is_err());
         assert!(validate(vec![bind(GestureKind::SwipeUp, 6, BindingAction::VolumeUp)]).is_err());
@@ -772,10 +919,20 @@ mod tests {
             BindingAction::Shortcut { keys: String::new() },
             BindingAction::Open { target: String::new() },
             BindingAction::Task { id: 0 },
+            BindingAction::Window { layout: crate::actions::WindowLayout::Maximize },
+            BindingAction::System { what: crate::actions::SystemAction::Lock },
+            BindingAction::Click { button: crate::actions::ClickButton::Middle },
+            BindingAction::App { what: crate::actions::AppAction::Hide },
+            BindingAction::Menu { path: String::new() },
+            BindingAction::Shell { command: String::new() },
+            BindingAction::Applescript { script: String::new() },
+            BindingAction::Text { text: String::new() },
+            BindingAction::Snippet { abbreviation: String::new() },
+            BindingAction::Sequence { steps: Vec::new(), pause_ms: 0 },
         ];
         for a in actions {
             let ty = serde_json::to_value(&a).unwrap()["type"].clone();
-            assert!(ts.contains(&format!("{{ type: {ty}, get label()")), "no editor entry for {ty}");
+            assert!(ts.contains(&format!("{{ type: {ty}, group: ")), "no editor entry for {ty}");
         }
     }
 

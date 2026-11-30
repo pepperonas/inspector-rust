@@ -25,6 +25,8 @@ import {
 import { isTyping } from "../lib/panel-keys";
 import { useT, type MessageKey } from "../lib/i18n";
 import { ActionPicker, type ActionChoices } from "./ActionPicker";
+import { UnapprovedScript } from "./UnapprovedScript";
+import { scriptTexts } from "../lib/gesture-bindings";
 import type { BindingAction } from "../lib/gesture-bindings";
 
 /** Changes are saved this long after the last one (a dragged slider, a typed
@@ -61,6 +63,7 @@ export function LogiPanel({
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<Set<number>>(new Set());
   const [choices, setChoices] = useState<ActionChoices>({ hotkeys: [], tasks: [] });
+  const [unapproved, setUnapproved] = useState<string[]>([]);
   const timer = useRef<number | null>(null);
   /** The config the user is editing; a status update must not replace it. */
   const edited = useRef(false);
@@ -70,6 +73,7 @@ export function LogiPanel({
     logiRefresh()
       .then((v) => {
         setStatus(v.status);
+        setUnapproved(v.unapproved ?? []);
         if (!edited.current) setDraft(v.config);
         setError(null);
       })
@@ -81,6 +85,7 @@ export function LogiPanel({
     logiView()
       .then((v) => {
         setStatus(v.status);
+        setUnapproved(v.unapproved ?? []);
         setDraft(v.config);
       })
       .catch((e) => setError(String(e)));
@@ -130,6 +135,7 @@ export function LogiPanel({
       logiSetConfig(next)
         .then((v) => {
           setStatus(v.status);
+          setUnapproved(v.unapproved ?? []);
           setError(null);
         })
         .catch((e) => setError(String(e)));
@@ -328,6 +334,14 @@ export function LogiPanel({
                       choices={choices}
                     />
                   </div>
+                  {unapproved.includes(String(c.cid)) && b && (
+                    <UnapprovedScript
+                      scope="logi"
+                      id={String(c.cid)}
+                      scripts={Object.values(b).flatMap((a) => (a ? scriptTexts(a) : []))}
+                      onApproved={() => setUnapproved((u) => u.filter((x) => x !== String(c.cid)))}
+                    />
+                  )}
                   <button
                     type="button"
                     className="mt-1 flex items-center gap-1 text-[11px] text-[var(--color-muted)] hover:text-[var(--color-fg)]"

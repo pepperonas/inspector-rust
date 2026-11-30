@@ -272,7 +272,7 @@ fn capture_drag_win() {
 }
 
 /// The window's frame (top-left points) over Accessibility, or `None`.
-unsafe fn window_frame(win: AXUIElementRef) -> Option<Rect> {
+pub(crate) unsafe fn window_frame(win: AXUIElementRef) -> Option<Rect> {
     let read = |name: &str, kind: u32, out: *mut c_void| -> bool {
         let attr = cfstr(name);
         let mut v: CFTypeRef = std::ptr::null();

@@ -70,6 +70,14 @@ pub struct SleepStatus {
     /// Deduplicated holder names with counts, first-seen order —
     /// e.g. `["caffeinate ×4", "sharingd"]`. Tooltip material.
     pub holders: Vec<String>,
+    /// The DISPLAY is held on: an assertion against display sleep, or the
+    /// active profile has `displaysleep 0`. A display that stays on keeps the
+    /// Mac awake too.
+    #[serde(default)]
+    pub display_on: bool,
+    /// Who holds the display on (process names; `pmset` for the profile).
+    #[serde(default)]
+    pub display_holders: Vec<String>,
 }
 
 impl SleepStatus {
@@ -81,8 +89,55 @@ impl SleepStatus {
             indefinite: false,
             max_timeout_secs: None,
             holders: Vec::new(),
+            display_on: false,
+            display_holders: Vec::new(),
         }
     }
+}
+
+/// Assertion types that keep the DISPLAY on (`caffeinate -d`, video players,
+/// calls). powerd's `InternalPreventDisplaySleep` is deliberately not one of
+/// them: it only covers the seconds before the display dims.
+const DISPLAY_KINDS: [&str; 2] = ["PreventUserIdleDisplaySleep", "NoDisplaySleepAssertion"];
+
+/// The processes holding the display on, first-seen order, no duplicates.
+/// Pure; reads the same `pmset -g assertions` listing.
+pub fn parse_display_holders(out: &str) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    for line in out.lines() {
+        let Some(rest) = line.trim().strip_prefix("pid ") else { continue };
+        let (Some(open), Some(named_at)) = (rest.find('('), rest.find(" named:")) else { continue };
+        let Some(close) = rest[open..].find(')').map(|c| c + open) else { continue };
+        if close > named_at || !rest[..open].chars().all(|c| c.is_ascii_digit()) {
+            continue;
+        }
+        // The kind is the last word before ` named:` — an exact match, so
+        // `InternalPreventDisplaySleep` never counts.
+        let kind = rest[..named_at].split_whitespace().last().unwrap_or("");
+        let process = rest[open + 1..close].to_string();
+        if DISPLAY_KINDS.contains(&kind) && !found.contains(&process) {
+            found.push(process);
+        }
+    }
+    found
+}
+
+/// The active profile's `displaysleep` minutes (`0` = the display never
+/// sleeps on its own).
+pub fn parse_profile_displaysleep(out: &str) -> Option<u64> {
+    out.lines()
+        .find_map(|l| l.trim().strip_prefix("displaysleep "))
+        .and_then(|rest| rest.split_whitespace().next()?.parse().ok())
+}
+
+/// Add the display side to a status. Pure.
+pub fn with_display(mut st: SleepStatus, mut holders: Vec<String>, profile_displaysleep: Option<u64>) -> SleepStatus {
+    if profile_displaysleep == Some(0) {
+        holders.push("pmset".into());
+    }
+    st.display_on = !holders.is_empty();
+    st.display_holders = holders;
+    st
 }
 
 /// The assertion type we count. Everything else (`UserIsActive`,
@@ -200,6 +255,8 @@ pub fn status_from(assertions: &[Assertion], profile_sleep: Option<u64>) -> Slee
             .into_iter()
             .map(|(name, n)| if n > 1 { format!("{name} ×{n}") } else { name })
             .collect(),
+        display_on: false,
+        display_holders: Vec::new(),
     }
 }
 
@@ -218,8 +275,13 @@ pub fn current() -> SleepStatus {
     };
     // The profile read is best-effort: without it we still know the assertion
     // side, only `sleep_disabled` degrades to false.
-    let profile = pmset(&["-g"]).as_deref().and_then(parse_profile_sleep);
-    status_from(&parse_assertions(&assertions_out), profile)
+    let profile_out = pmset(&["-g"]);
+    let profile = profile_out.as_deref().and_then(parse_profile_sleep);
+    with_display(
+        status_from(&parse_assertions(&assertions_out), profile),
+        parse_display_holders(&assertions_out),
+        profile_out.as_deref().and_then(parse_profile_displaysleep),
+    )
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -455,5 +517,35 @@ Currently in use:\n\
         assert!(s.prevented && !s.indefinite);
         assert_eq!(s.max_timeout_secs, Some(300));
         assert_eq!(s.holders, vec!["caffeinate ×2"]);
+    }
+
+    #[test]
+    fn the_display_is_on_only_for_real_display_assertions() {
+        let out = "   pid 501(caffeinate): [0x1] 00:00:05 PreventUserIdleDisplaySleep named: \"caffeinate command-line tool\"  \n\
+   pid 77(powerd): [0x2] 00:00:10 InternalPreventDisplaySleep named: \"com.apple.powermanagement.delayDisplayOff\"  \n\
+\tTimeout will fire in 209 secs Action=TimeoutActionRelease\n\
+   pid 900(VLC): [0x3] 00:10:00 NoDisplaySleepAssertion named: \"VLC media playback\"  \n\
+   pid 501(caffeinate): [0x4] 00:00:05 PreventUserIdleSystemSleep named: \"caffeinate command-line tool\"  \n\
+   pid 901(VLC): [0x5] 00:10:00 PreventUserIdleDisplaySleep named: \"again\"  \n";
+        assert_eq!(parse_display_holders(out), vec!["caffeinate", "VLC"]);
+        // The captured listing of a normal desk session holds none.
+        assert!(parse_display_holders(REAL_ASSERTIONS).is_empty());
+        // The summary table names the kind without being an assertion.
+        assert!(parse_display_holders("   PreventUserIdleDisplaySleep    1\n").is_empty());
+    }
+
+    #[test]
+    fn a_profile_that_never_dims_counts_as_display_on() {
+        let prof = " displaysleep         0\n sleep                1\n";
+        assert_eq!(parse_profile_displaysleep(prof), Some(0));
+        assert_eq!(parse_profile_displaysleep(" displaysleep         10 (display sleep prevented by x)\n"), Some(10));
+        assert_eq!(parse_profile_displaysleep(" sleep 1\n"), None);
+        let base = || status_from(&[], Some(1));
+        let st = with_display(base(), vec![], Some(0));
+        assert!(st.display_on);
+        assert_eq!(st.display_holders, vec!["pmset"]);
+        assert!(!with_display(base(), vec![], Some(10)).display_on);
+        assert!(!with_display(base(), vec![], None).display_on);
+        assert!(with_display(base(), vec!["VLC".into()], Some(10)).display_on);
     }
 }

@@ -68,6 +68,7 @@ mod mailcheck;
 mod md_paginate;
 mod md_to_pdf;
 mod to_pdf;
+mod actions;
 mod transcribe;
 mod live_transcribe;
 mod meeting;
@@ -1025,6 +1026,7 @@ pub fn run(context: tauri::Context<Wry>) {
             commands::logi_view,
             commands::logi_refresh,
             commands::logi_set_config,
+            commands::actions_approve,
             commands::logi_request_access,
             #[cfg(target_os = "macos")]
             commands::bluetooth_list,

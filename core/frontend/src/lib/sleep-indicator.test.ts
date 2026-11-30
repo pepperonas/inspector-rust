@@ -1,97 +1,66 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { sleepIndicator, indicatorTicks } from "./sleep-indicator";
+import { describe, it, expect } from "vitest";
+import { indicatorTicks, nextWakeMode, sleepIndicator } from "./sleep-indicator";
 import type { SleepStatus } from "./ipc";
-import de from "../locales/de.json";
-import en from "../locales/en.json";
-import { setCatalog } from "./i18n";
 
-// Written against the German text (the original language of this UI).
-beforeEach(() => setCatalog("de", de));
-afterEach(() => setCatalog("en", en));
-
-const base: SleepStatus = {
-  supported: true,
-  sleep_disabled: false,
-  prevented: false,
-  indefinite: false,
-  max_timeout_secs: null,
-  holders: [],
-};
-const s = (p: Partial<SleepStatus> = {}): SleepStatus => ({ ...base, ...p });
+function st(over: Partial<SleepStatus> = {}): SleepStatus {
+  return { supported: true, sleep_disabled: false, prevented: false, indefinite: false, max_timeout_secs: null, holders: [], ...over };
+}
 
 describe("sleepIndicator", () => {
-  it("shows the wakelock even when the profile disables sleep", () => {
-    // ⚠️ THE reported defect: with a stored AC profile of `sleep 0` the old
-    // amber branch returned before assertions were considered, so toggling
-    // the wakelock changed nothing on screen.
-    const withProfileOff = s({ sleep_disabled: true });
-    expect(sleepIndicator(withProfileOff, true, null)?.kind).toBe("wake");
-    // ...and turning it off falls through to the profile, which is still true.
-    expect(sleepIndicator(withProfileOff, false, null)?.kind).toBe("no-sleep");
+  it("knows exactly three states", () => {
+    expect(sleepIndicator(st(), "off", null)?.kind).toBe("normal");
+    expect(sleepIndicator(st(), "dark", null)?.kind).toBe("awake");
+    expect(sleepIndicator(st(), "full", null)?.kind).toBe("display");
   });
 
-  it("says 'off' out loud instead of disappearing", () => {
-    // The old wake LED rendered only while ON, so "off" looked like a broken
-    // indicator. Nothing preventing sleep must still produce a reading.
-    const off = sleepIndicator(s(), false, null);
-    expect(off?.kind).toBe("sleepable");
-    expect(off?.label).toBe("schlaf");
+  it("says nothing when nothing is known", () => {
+    expect(sleepIndicator(null, "off", null)).toBeNull();
+    expect(sleepIndicator(st({ supported: false, prevented: true }), "off", null)).toBeNull();
+    // The own wakelock is known without the system status.
+    expect(sleepIndicator(null, "dark", null)?.kind).toBe("awake");
+    expect(sleepIndicator(st({ supported: false }), "full", null)?.kind).toBe("display");
   });
 
-  it("appears immediately on a wakelock toggle, before the first poll", () => {
-    // status === null = the 10 s poll has not answered yet.
-    expect(sleepIndicator(null, true, null)?.kind).toBe("wake");
+  it("lets the stronger state win, whoever causes it", () => {
+    // Own "Mac awake", but a video player holds the display on.
+    const i = sleepIndicator(st({ display_on: true, display_holders: ["VLC"] }), "dark", null)!;
+    expect(i.kind).toBe("display");
+    expect(i.title).toContain("VLC");
+    // The profile keeps the Mac awake, the own wakelock keeps the display on.
+    expect(sleepIndicator(st({ sleep_disabled: true }), "full", null)?.kind).toBe("display");
   });
 
-  it("stays hidden where there is nothing truthful to say", () => {
-    expect(sleepIndicator(null, false, null)).toBeNull();
-    expect(sleepIndicator(s({ supported: false }), false, null)).toBeNull();
-    // ⚠️ But an unsupported platform must NOT swallow the user's own wakelock.
-    expect(sleepIndicator(s({ supported: false }), true, null)?.kind).toBe("wake");
-  });
-
-  it("distinguishes an endless hold from an expiring one", () => {
-    expect(sleepIndicator(s({ prevented: true, indefinite: true }), false, null)?.label).toBe(
-      "wach ∞",
+  it("names the cause in the tooltip", () => {
+    expect(sleepIndicator(st(), "dark", null)!.title).toContain("Inspector Rust");
+    expect(sleepIndicator(st({ sleep_disabled: true, prevented: true, holders: ["x"] }), "off", null)!.title).toContain("nosleep off");
+    expect(sleepIndicator(st({ prevented: true, indefinite: true, holders: ["sharingd", "caffeinate ×2"] }), "off", null)!.title).toContain(
+      "sharingd, caffeinate ×2",
     );
-    const timed = sleepIndicator(
-      s({ prevented: true, max_timeout_secs: 300 }),
-      false,
-      252,
-    );
-    expect(timed?.kind).toBe("awake-timed");
-    // The LOCAL tick wins over the polled value, so the countdown moves.
-    expect(timed?.label).toBe("wach 4:12");
+    expect(sleepIndicator(st({ display_on: true, display_holders: ["pmset"] }), "off", null)!.title).toContain("display never turns off");
   });
 
-  it("falls back to the polled value when nothing has ticked yet", () => {
-    expect(
-      sleepIndicator(s({ prevented: true, max_timeout_secs: 300 }), false, null)?.label,
-    ).toBe("wach 5:00");
+  it("shows a countdown only when a timer is the whole truth", () => {
+    const timed = st({ prevented: true, max_timeout_secs: 252, holders: ["caffeinate"] });
+    expect(sleepIndicator(timed, "off", null)!.countdown).toBe(252);
+    expect(sleepIndicator(timed, "off", 100)!.countdown).toBe(100);
+    expect(sleepIndicator(timed, "off", 100)!.title).toContain("1:40");
+    expect(indicatorTicks(timed, "off")).toBe(true);
+    for (const [s, own] of [
+      [st({ ...timed, indefinite: true }), "off"],
+      [st({ ...timed, sleep_disabled: true }), "off"],
+      [st({ ...timed, display_on: true }), "off"],
+      [timed, "dark"],
+      [st(), "off"],
+    ] as const) {
+      expect(sleepIndicator(s, own, 100)!.countdown).toBeNull();
+      expect(indicatorTicks(s, own)).toBe(false);
+    }
   });
 
-  it("names the holders in every reading that has them", () => {
-    const held = s({ prevented: true, indefinite: true, holders: ["caffeinate ×4", "sharingd"] });
-    expect(sleepIndicator(held, false, null)?.title).toContain("caffeinate ×4, sharingd");
-    // Also on the wakelock reading — the user should see who else is holding.
-    expect(sleepIndicator(held, true, null)?.title).toContain("sharingd");
-  });
-
-  it("names the CAUSE so the profile is not mistaken for the wakelock", () => {
-    const t = sleepIndicator(s({ sleep_disabled: true }), false, null)?.title ?? "";
-    expect(t).toContain("nosleep off");
-    expect(t).toContain("nicht vom Wakelock");
-  });
-});
-
-describe("indicatorTicks", () => {
-  it("ticks only while an expiring assertion is the reason", () => {
-    expect(indicatorTicks(s({ prevented: true, max_timeout_secs: 300 }), false)).toBe(true);
-    // A wakelock reading has no countdown to run.
-    expect(indicatorTicks(s({ prevented: true, max_timeout_secs: 300 }), true)).toBe(false);
-    expect(indicatorTicks(s({ prevented: true, indefinite: true }), false)).toBe(false);
-    expect(indicatorTicks(s({ sleep_disabled: true, prevented: true }), false)).toBe(false);
-    expect(indicatorTicks(s(), false)).toBe(false);
-    expect(indicatorTicks(null, false)).toBe(false);
+  it("steps off → Mac awake → display on → off, and says so", () => {
+    expect([nextWakeMode("off"), nextWakeMode("dark"), nextWakeMode("full")]).toEqual(["dark", "full", "off"]);
+    expect(sleepIndicator(st(), "off", null)!.title).toContain("keep the Mac awake");
+    expect(sleepIndicator(st(), "dark", null)!.title).toContain("keep the display on too");
+    expect(sleepIndicator(st(), "full", null)!.title).toContain("back to normal");
   });
 });

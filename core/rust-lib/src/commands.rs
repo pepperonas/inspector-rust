@@ -3350,11 +3350,19 @@ pub struct GestureBindingsView {
     pub customised: bool,
     pub min_fingers: u8,
     pub max_fingers: u8,
+    /// Ids of bindings whose script was not approved on this Mac.
+    pub unapproved: Vec<String>,
 }
 
 fn bindings_view(db: &DbHandle) -> GestureBindingsView {
+    let bindings = gestures::bindings::load(db);
     GestureBindingsView {
-        bindings: gestures::bindings::load(db),
+        unapproved: bindings
+            .iter()
+            .filter(|b| crate::actions::unapproved(db, &b.action.script_hashes()))
+            .map(|b| b.id.clone())
+            .collect(),
+        bindings,
         customised: gestures::bindings::is_customised(db),
         min_fingers: gestures::bindings::MIN_FINGERS,
         max_fingers: gestures::bindings::MAX_FINGERS,
@@ -3373,8 +3381,35 @@ pub fn gesture_bindings_set(
     db: State<'_, DbHandle>,
     bindings: Vec<gestures::bindings::GestureBinding>,
 ) -> Result<GestureBindingsView, String> {
+    // A script WRITTEN in this save may run here; one that was already stored
+    // (a sync, a backup) is not approved by saving something else.
+    let before: Vec<String> = gestures::bindings::load(&db).iter().flat_map(|b| b.action.script_hashes()).collect();
+    let after: Vec<String> = bindings.iter().flat_map(|b| b.action.script_hashes()).collect();
     gestures::bindings::save(&db, bindings)?;
+    crate::actions::approve(&db, &crate::actions::newly_written(&before, &after));
     Ok(bindings_view(&db))
+}
+
+/// The user read a stored script and allows it on this Mac. `scope` =
+/// `gesture` (id = binding id) or `logi` (id = control id). Approves what is
+/// STORED under that id, never text handed in by the caller.
+#[tauri::command]
+pub fn actions_approve(db: State<'_, DbHandle>, scope: String, id: String) -> Result<(), String> {
+    let hashes: Vec<String> = match scope.as_str() {
+        "gesture" => gestures::bindings::load(&db)
+            .iter()
+            .filter(|b| b.id == id)
+            .flat_map(|b| b.action.script_hashes())
+            .collect(),
+        "logi" => crate::logi::load(&db)
+            .buttons
+            .get(&id)
+            .map(|b| crate::logi::LogiConfig { buttons: [(id.clone(), b.clone())].into(), ..Default::default() }.script_hashes())
+            .unwrap_or_default(),
+        _ => return Err("unknown scope".into()),
+    };
+    crate::actions::approve(&db, &hashes);
+    Ok(())
 }
 
 /// Back to the built-in set.
@@ -9676,16 +9711,17 @@ pub async fn mailcheck_run(email: String) -> Result<crate::mailcheck::MailCheckR
 /// Cached status + stored configuration; no device traffic.
 #[tauri::command]
 pub fn logi_view(db: State<'_, DbHandle>) -> crate::logi::LogiView {
-    crate::logi::LogiView { status: crate::logi::status(), config: crate::logi::load(db.inner()) }
+    let config = crate::logi::load(db.inner());
+    crate::logi::LogiView { unapproved: crate::logi::unapproved_buttons(db.inner(), &config), status: crate::logi::status(), config }
 }
 
 /// Read battery and settings from the mouse again (blocks on the device).
 #[tauri::command]
 pub async fn logi_refresh(db: State<'_, DbHandle>) -> Result<crate::logi::LogiView, String> {
     let db = db.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || crate::logi::LogiView {
-        status: crate::logi::refresh(),
-        config: crate::logi::load(&db),
+    tauri::async_runtime::spawn_blocking(move || {
+        let config = crate::logi::load(&db);
+        crate::logi::LogiView { unapproved: crate::logi::unapproved_buttons(&db, &config), status: crate::logi::refresh(), config }
     })
     .await
     .map_err(|e| format!("logi task: {e}"))
@@ -9699,9 +9735,11 @@ pub async fn logi_set_config(
 ) -> Result<crate::logi::LogiView, String> {
     let db = db.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
+        let before = crate::logi::load(&db).script_hashes();
         let config = crate::logi::save(&db, config)?;
+        crate::actions::approve(&db, &crate::actions::newly_written(&before, &config.script_hashes()));
         let status = crate::logi::apply(config.clone());
-        Ok(crate::logi::LogiView { status, config })
+        Ok(crate::logi::LogiView { unapproved: crate::logi::unapproved_buttons(&db, &config), status, config })
     })
     .await
     .map_err(|e| format!("logi task: {e}"))?

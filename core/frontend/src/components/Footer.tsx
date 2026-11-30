@@ -1,7 +1,8 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { Folder, HardDrive, Moon } from "lucide-react";
+import { Coffee, Folder, HardDrive, MonitorUp, Moon } from "lucide-react";
 import { IS_MAC } from "../lib/platform";
-import { indicatorTicks, sleepIndicator, type SleepKind } from "../lib/sleep-indicator";
+import { indicatorTicks, nextWakeMode, sleepIndicator, type SleepKind, type WakeMode } from "../lib/sleep-indicator";
+import { formatSleepCountdown } from "../lib/sleep-status";
 import type { FinderContext, FreeSpace, SleepStatus } from "../lib/ipc";
 import type { AudioRouteView } from "../lib/audio-route";
 import { contextTitle, selectionLabel, shortDir } from "../lib/finder-context";
@@ -43,7 +44,8 @@ interface Props {
    *  mounts). Coexists with `wakelockActive` (the FULL wakelock's red LED)
    *  on purpose — they are two modes of one backend, never shown both. */
   darkWake?: boolean;
-  onDarkWakeToggle?: () => void;
+  /** A click on the sleep control asks for the next own wakelock mode. */
+  onWakeMode?: (next: WakeMode) => void;
   /** Free space on the home disk (v0.195.0) — always shown when known. */
   freeSpace?: FreeSpace | null;
   /** Working folder + selection of the front Finder window (v0.202.0) —
@@ -69,7 +71,7 @@ export function Footer({
   dictating,
   sleepStatus,
   darkWake,
-  onDarkWakeToggle,
+  onWakeMode,
   freeSpace,
   finderContext,
   onRevealFolder,
@@ -91,10 +93,6 @@ export function Footer({
     <div className="flex flex-col gap-y-0.5 border-t border-[var(--color-border)] px-4 py-1 text-[11px] text-[var(--color-muted)]">
       <div data-testid="footer-row-top" className="flex min-h-6 flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          {/* ⚠️ The toggle comes FIRST. Before v0.152.0 the always-visible badge
-              sat after it, so with the wakelock off this was the footer's
-              leftmost item; merging the indicators moved it behind a labelled,
-              coloured badge and it stopped being findable (field report). */}
           {audio && (
             <Suspense fallback={null}>
               <AudioMenu
@@ -105,8 +103,11 @@ export function Footer({
               />
             </Suspense>
           )}
-          {onDarkWakeToggle && <DarkWakeButton on={!!darkWake} onToggle={onDarkWakeToggle} />}
-          <SleepLed status={sleepStatus ?? null} wakelockActive={!!wakelockActive} />
+          <SleepControl
+            status={sleepStatus ?? null}
+            own={wakelockActive ? "full" : darkWake ? "dark" : "off"}
+            onWakeMode={onWakeMode}
+          />
           {dictating && <DictationLed />}
           {trackingActive && <TrackingLed paused={!!trackingPaused} />}
           {activeTimerCount != null && activeTimerCount > 0 && (
@@ -257,56 +258,34 @@ function TrackingLed({ paused }: { paused: boolean }) {
 
 
 /**
- * The single "will this Mac sleep?" indicator (macOS, v0.152.0 — replaces the
- * wake LED and the separate sleep badge that used to sit side by side).
+ * The one "what happens when I walk away?" control (macOS). Three states, each
+ * with its own icon, word and colour — decided by the pure `sleepIndicator`:
+ * normal (moon, muted) · Mac awake (coffee, blue) · display on (monitor,
+ * amber). A click steps Inspector's own wakelock to the next state.
  *
- * ⚠️ Two badges answering one question is what read as inconsistent: the red
- * LED followed Inspector's wakelock, the amber badge followed the pmset
- * profile, and on a machine whose stored AC profile is `sleep 0` the amber one
- * could never react to the wakelock — toggling it changed nothing on screen.
- * The decision now lives in the pure, tested `sleepIndicator`; this component
- * only paints it.
- *
- * ⚠️ It is never absent on macOS. The old LED rendered only while ON, so "off"
- * looked identical to a broken indicator; `sleepable` says it out loud.
+ * It is never absent while the state is known: "normal" is said out loud, so
+ * it cannot be mistaken for a broken indicator.
  */
-const SLEEP_STYLE: Record<SleepKind, { dot: string; glow: string | undefined; pulse: boolean }> = {
-  wake: {
-    dot: "rgb(239, 68, 68)",
-    glow: "0 0 4px rgba(239, 68, 68, 0.85), 0 0 8px rgba(239, 68, 68, 0.45)",
-    pulse: true,
-  },
-  "no-sleep": {
-    dot: "rgb(245, 158, 11)",
-    glow: "0 0 4px rgba(245, 158, 11, 0.85), 0 0 8px rgba(245, 158, 11, 0.45)",
-    pulse: false,
-  },
-  "awake-infinite": {
-    dot: "rgb(56, 189, 248)",
-    glow: "0 0 4px rgba(56, 189, 248, 0.85), 0 0 8px rgba(56, 189, 248, 0.45)",
-    pulse: false,
-  },
-  "awake-timed": {
-    dot: "rgb(56, 189, 248)",
-    glow: "0 0 4px rgba(56, 189, 248, 0.85), 0 0 8px rgba(56, 189, 248, 0.45)",
-    pulse: false,
-  },
-  // Quiet on purpose: a resting state must be readable without drawing the eye.
-  sleepable: { dot: "var(--color-muted)", glow: undefined, pulse: false },
+const SLEEP_STYLE: Record<SleepKind, { Icon: typeof Moon; color: string; glow: string | undefined }> = {
+  // Quiet on purpose: the resting state must be readable without drawing the eye.
+  normal: { Icon: Moon, color: "var(--color-muted)", glow: undefined },
+  awake: { Icon: Coffee, color: "rgb(56, 189, 248)", glow: "drop-shadow(0 0 3px rgba(56, 189, 248, 0.7))" },
+  display: { Icon: MonitorUp, color: "rgb(245, 158, 11)", glow: "drop-shadow(0 0 3px rgba(245, 158, 11, 0.75))" },
 };
 
-function SleepLed({
+function SleepControl({
   status,
-  wakelockActive,
+  own,
+  onWakeMode,
 }: {
   status: SleepStatus | null;
-  wakelockActive: boolean;
+  own: WakeMode;
+  onWakeMode?: (next: WakeMode) => void;
 }) {
   useT();
-  const ticking = indicatorTicks(status, wakelockActive);
+  const ticking = indicatorTicks(status, own);
   // Locally ticking remainder, anchored to the moment THIS status arrived
-  // (re-anchors per poll). Lives in an effect — render stays pure (no
-  // Date.now() during render; react-compiler lint enforces this).
+  // (re-anchors per poll). Lives in an effect — render stays pure.
   const [remaining, setRemaining] = useState<number | null>(null);
   useEffect(() => {
     if (!ticking) {
@@ -323,77 +302,27 @@ function SleepLed({
     return () => window.clearInterval(id);
   }, [status, ticking]);
 
-  const ind = sleepIndicator(status, wakelockActive, remaining);
+  const ind = sleepIndicator(status, own, remaining);
   if (!ind) return null;
-  const style = SLEEP_STYLE[ind.kind];
-  return (
-    <span title={ind.title} className="flex shrink-0 items-center gap-1">
-      {/* Keyed on the state kind: a state change (wake → sleep …) remounts
-          the dot so it fades in as a CHANGE instead of silently recolouring
-          (colour itself is not transitioned — not an allowed property). */}
-      <span
-        key={ind.kind}
-        aria-hidden
-        className="confirm-enter h-2 w-2 rounded-full"
-        style={{
-          backgroundColor: style.dot,
-          boxShadow: style.glow,
-          animation: style.pulse ? "wakelockPulse 1.6s ease-in-out infinite" : undefined,
-        }}
-      />
-      <span className="font-[var(--font-mono)] text-[10px] uppercase tracking-wider">
-        {ind.label}
-      </span>
-    </span>
-  );
-}
-
-/**
- * Dark-wake toggle (v0.116.0) — the one CLICKABLE element among the footer
- * LEDs: ☾ keeps the SYSTEM awake while the display may sleep (`caffeinate
- * -is`), so remote connections (SSH / Claude Code) stay reachable with the
- * screen dark. Always rendered (a toggle must be findable), muted while off,
- * violet + "srv" label + glow while on. Clicking from the FULL wakelock
- * switches to dark (the user explicitly wants the screen off); clicking while
- * dark turns everything off. ⚠️ Does not survive a lid close (OS-forced
- * clamshell sleep — no assertion prevents that).
- */
-function DarkWakeButton({ on, onToggle }: { on: boolean; onToggle: () => void }) {
-  const t = useT();
+  const { Icon, color, glow } = SLEEP_STYLE[ind.kind];
   return (
     <button
       type="button"
-      onClick={onToggle}
-      title={on ? t("footer.darkwake.on_title") : t("footer.darkwake.off_title")}
-      className={
-        // ⚠️ No `opacity-60` in the resting state. An 11 px glyph at 60 % of an
-        // already-muted colour, with no label, next to labelled glowing
-        // indicators, is invisible in practice -- that is how this control got
-        // lost. It is a BUTTON and has to read as one.
-        "flex shrink-0 cursor-pointer items-center gap-1 rounded px-0.5 transition-colors " +
-        (on
-          ? "text-violet-400"
-          : "text-[var(--color-muted)] hover:text-[var(--color-fg)]")
-      }
+      data-testid="sleep-control"
+      data-kind={ind.kind}
+      title={ind.title}
+      aria-label={`${ind.label}. ${ind.title}`}
+      disabled={!onWakeMode}
+      onClick={() => onWakeMode?.(nextWakeMode(own))}
+      className="flex shrink-0 cursor-pointer items-center gap-1 rounded px-0.5 hover:opacity-80"
+      style={{ color }}
     >
-      <Moon
-        size={11}
-        aria-hidden
-        style={
-          on
-            ? {
-                filter:
-                  "drop-shadow(0 0 3px rgba(167, 139, 250, 0.9)) drop-shadow(0 0 7px rgba(167, 139, 250, 0.5))",
-                animation: "wakelockPulse 1.6s ease-in-out infinite",
-              }
-            : undefined
-        }
-      />
-      {/* ⚠️ Labelled in BOTH states. Every other footer item is glyph + an
-          uppercase mono label; this one carried text only while active, so
-          when off it was a bare 11 px moon nobody could place. */}
+      {/* Keyed on the state: a change remounts the icon so it fades in as a
+          CHANGE instead of silently recolouring. */}
+      <Icon key={ind.kind} size={12} aria-hidden className="confirm-enter" style={{ filter: glow }} />
       <span className="font-[var(--font-mono)] text-[10px] uppercase tracking-wider">
-        {on ? t("footer.darkwake.on") : t("footer.darkwake.off")}
+        {ind.label}
+        {ind.countdown != null && <span className="ml-1 opacity-80">{formatSleepCountdown(ind.countdown)}</span>}
       </span>
     </button>
   );

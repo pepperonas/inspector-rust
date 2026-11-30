@@ -361,6 +361,8 @@ fn export_totp_entries(db: &DbHandle) -> Result<Vec<TotpBackupEntry>> {
 /// backup workers belongs to the run that wrote it.
 pub fn machine_bound_setting(key: &str) -> bool {
     key == crate::device_sync::KEY_DEVICE_ID
+        // Which scripts may run is decided on each Mac (`actions`).
+        || key == crate::actions::KEY_APPROVED
         || matches!(key.rsplit('.').next(), Some("last_ms" | "last_check_ms" | "last_error" | "last_hash"))
 }
 

@@ -6,6 +6,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.268.0] — 2026-11-30
+
+First step of bringing BetterTouchTool's functions into the app: one library of actions for trackpad gestures and mouse buttons (keyboard shortcuts follow).
+
+### Added
+- **Many more actions for gestures and mouse buttons**, in one grouped list:
+  - **Arrange window**: maximize, halves, quarters, thirds and two thirds, center, next display, previous size.
+  - **System and media**: Mission Control, windows of this app, show desktop, Launchpad / Apps, lock screen, display off, play / pause, next and previous track, brightness up and down.
+  - **Apps**: hide or quit the frontmost app, switch to the last app, click a menu item by its path (`File > Export > PDF…`).
+  - **Keys, mouse, text**: middle click, right click, insert a text, insert a snippet.
+  - **Automation**: shell command, AppleScript, and several actions in a row (up to eight steps with an optional pause).
+- A shell command or AppleScript only runs on the Mac where it was saved in the editor. A rule that arrives through device sync or a backup has to be opened and saved once before its script runs.
+
+### Changed
+- **Footer: one sleep control with three clear states** instead of the `dark` button plus a badge with five wordings. It shows **normal** (the display goes dark and the Mac sleeps), **Mac awake** (the Mac stays awake, the display may go dark) or **display on** (display and Mac stay on) — each with its own icon and colour. The stronger state wins whoever causes it; a display held on by another program (a video player, a call) or by the power settings is now recognised. The tooltip names the cause, a countdown shows when only a time limit holds the Mac, and a click steps Inspector Rust's own setting: normal → Mac awake → display on → normal.
+- The action list of the gesture editor and of the Logitech buttons is the same list, sorted into groups.
+
+### Security
+- `2pdf` and HTML files: a `>` inside a quoted attribute no longer ends a tag for the filter, and a `<meta>` that names `http-equiv` more than once or looks like a redirect is removed.
+
 ## [0.267.1] — 2026-11-30
 
 ### Security

@@ -71,16 +71,17 @@ describe("AudioMenu", () => {
     expect(screen.queryByTestId("audio-menu-boom")).toBeNull();
   });
 
-  it("sits in the footer's top row BEFORE the dark toggle", async () => {
+  it("sits in the footer's top row BEFORE the sleep control", async () => {
     render(
       <Footer
-        onDarkWakeToggle={() => {}}
+        wakelockActive
+        onWakeMode={() => {}}
         audio={{ view: view(), onSelect: () => {}, onToggleBoom: () => {} }}
       />,
     );
     const row = screen.getByTestId("footer-row-top");
     const audio = await screen.findByTestId("audio-menu"); // lazy chunk
-    const dark = screen.getByText("dark");
+    const dark = screen.getByTestId("sleep-control");
     expect(row.contains(audio)).toBe(true);
     expect(audio.compareDocumentPosition(dark) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });

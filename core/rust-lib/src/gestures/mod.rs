@@ -362,6 +362,15 @@ pub enum GestureAction {
     Open,
     /// Run an approved AI task (user binding).
     Task,
+    /// The action library (`actions`): arrange a window, …
+    Window,
+    System,
+    Click,
+    App,
+    Menu,
+    Script,
+    Text,
+    Sequence,
 }
 
 // ── Trace recorder (gesture-guard Phase 1) ──────────────────────────────────
@@ -1078,6 +1087,57 @@ fn perform(app: &tauri::AppHandle, binding: &bindings::GestureBinding, step: i32
             });
             return;
         }
+        bindings::BindingAction::Window { .. }
+        | bindings::BindingAction::System { .. }
+        | bindings::BindingAction::Click { .. }
+        | bindings::BindingAction::App { .. }
+        | bindings::BindingAction::Menu { .. }
+        | bindings::BindingAction::Shell { .. }
+        | bindings::BindingAction::Applescript { .. }
+        | bindings::BindingAction::Text { .. }
+        | bindings::BindingAction::Snippet { .. } => {
+            let (app, action) = (app.clone(), binding.action.clone());
+            // Off the capture thread: scripts, menus and pastes take time.
+            std::thread::spawn(move || {
+                if let Err(e) = run_library_action(&app, &action) {
+                    tracing::warn!("action {:?} failed: {e}", action.kind());
+                    announce_failure(&app, &crate::i18n::t("act.failed"), &e);
+                }
+            });
+            return;
+        }
+        bindings::BindingAction::Sequence { steps, pause_ms } => {
+            let (app, steps, pause) = (app.clone(), steps.clone(), *pause_ms);
+            std::thread::spawn(move || {
+                for (i, step) in steps.iter().enumerate() {
+                    if i > 0 {
+                        std::thread::sleep(std::time::Duration::from_millis(u64::from(pause.max(SEQUENCE_MIN_GAP_MS))));
+                    }
+                    if matches!(
+                        step,
+                        bindings::BindingAction::Window { .. }
+                            | bindings::BindingAction::System { .. }
+                            | bindings::BindingAction::Click { .. }
+                            | bindings::BindingAction::App { .. }
+                            | bindings::BindingAction::Menu { .. }
+                            | bindings::BindingAction::Shell { .. }
+                            | bindings::BindingAction::Applescript { .. }
+                            | bindings::BindingAction::Text { .. }
+                            | bindings::BindingAction::Snippet { .. }
+                    ) {
+                        // In order: the next step waits for this one.
+                        if let Err(e) = run_library_action(&app, step) {
+                            tracing::warn!("sequence step {} ({:?}) failed: {e}", i + 1, step.kind());
+                            announce_failure(&app, &crate::i18n::t("act.failed"), &e);
+                            return;
+                        }
+                    } else {
+                        perform_action(&app, step);
+                    }
+                }
+            });
+            return;
+        }
         _ => {}
     }
     // Tab switching: send the frontmost app's OWN tab-nav shortcut (data-driven
@@ -1156,7 +1216,15 @@ fn perform(app: &tauri::AppHandle, binding: &bindings::GestureBinding, step: i32
             | GestureAction::Hotkey
             | GestureAction::Shortcut
             | GestureAction::Open
-            | GestureAction::Task => return,
+            | GestureAction::Task
+            | GestureAction::Window
+            | GestureAction::System
+            | GestureAction::Click
+            | GestureAction::App
+            | GestureAction::Menu
+            | GestureAction::Script
+            | GestureAction::Text
+            | GestureAction::Sequence => return,
         };
         let app2 = app.clone();
         let _ = app.run_on_main_thread(move || {
@@ -1166,6 +1234,86 @@ fn perform(app: &tauri::AppHandle, binding: &bindings::GestureBinding, step: i32
             crate::status_toast::show_passive(&app2, toast);
         });
     });
+}
+
+/// Steps of a sequence never run closer together than this: a keystroke
+/// needs the previous one to have arrived.
+const SEQUENCE_MIN_GAP_MS: u32 = 40;
+
+/// Run something on the main thread and wait for its result.
+fn on_main<T: Send + 'static>(app: &tauri::AppHandle, f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.run_on_main_thread(move || {
+        let _ = tx.send(f());
+    })
+    .map_err(|e| e.to_string())?;
+    rx.recv_timeout(std::time::Duration::from_secs(10)).map_err(|e| e.to_string())
+}
+
+/// Carry out one action of the library (`actions`). Blocking; called from a
+/// worker thread.
+fn run_library_action(app: &tauri::AppHandle, action: &bindings::BindingAction) -> Result<(), String> {
+    use bindings::BindingAction as A;
+    let db = app.state::<DbHandle>().inner().clone();
+    match action {
+        A::Shell { .. } | A::Applescript { .. } => {
+            // Only a script saved in the editor on THIS Mac runs.
+            if !action.script_hashes().iter().all(|h| crate::actions::is_approved(&db, h)) {
+                return Err(crate::i18n::t("act.err.not_approved"));
+            }
+        }
+        _ => {}
+    }
+    #[cfg(target_os = "macos")]
+    match action {
+        A::Window { layout } => {
+            let layout = *layout;
+            on_main(app, move || crate::actions::macos::arrange(layout))?
+        }
+        A::System { what } => {
+            let what = *what;
+            on_main(app, move || crate::actions::macos::system(what))?
+        }
+        A::Click { button } => {
+            crate::actions::macos::click(*button);
+            Ok(())
+        }
+        A::App { what } => {
+            match what {
+                crate::actions::AppAction::Hide => on_main(app, || crate::actions::macos::frontmost(false))?,
+                crate::actions::AppAction::Quit => on_main(app, || crate::actions::macos::frontmost(true))?,
+                crate::actions::AppAction::LastApp => send_chord("Meta+Tab")?,
+            }
+            Ok(())
+        }
+        A::Menu { path } => crate::actions::macos::menu(&crate::actions::parse_menu_path(path)?),
+        A::Shell { command } => crate::actions::macos::script(command, true),
+        A::Applescript { script } => crate::actions::macos::script(script, false),
+        A::Text { text } => {
+            let text = text.clone();
+            on_main(app, move || crate::paste::paste_text(&text).map_err(|e| e.to_string()))?
+        }
+        A::Snippet { abbreviation } => {
+            let found = crate::snippets::list_all_cached(&db)
+                .map_err(|e| e.to_string())?
+                .iter()
+                .find(|s| s.abbreviation.eq_ignore_ascii_case(abbreviation))
+                .map(|s| s.id);
+            let id = found.ok_or_else(|| crate::i18n::tf("act.err.no_snippet", &[("name", abbreviation)]))?;
+            let app2 = app.clone();
+            on_main(app, move || {
+                let db = app2.state::<DbHandle>().inner().clone();
+                let watcher = app2.try_state::<crate::clipboard_watcher::WatcherState>();
+                crate::expander::paste_snippet_body(&db, id, watcher.as_deref()).map_err(|e| e.to_string())
+            })?
+        }
+        _ => Ok(()),
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (&db, action);
+        Err("this action is only available on macOS".into())
+    }
 }
 
 /// A user binding failed where the user can't see it (no window of ours is

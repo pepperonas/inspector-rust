@@ -1549,6 +1549,11 @@ export function gestureBindingsGet(): Promise<GestureBindingsView> {
   return invoke("gesture_bindings_get");
 }
 /** Save the whole list; the running capture uses it from the next gesture. */
+/** Allow the stored script of one rule on this Mac (`scope`: gesture | logi). */
+export function actionsApprove(scope: "gesture" | "logi", id: string): Promise<void> {
+  return invoke("actions_approve", { scope, id });
+}
+
 export function gestureBindingsSet(bindings: GestureBinding[]): Promise<GestureBindingsView> {
   return invoke("gesture_bindings_set", { bindings });
 }
@@ -3897,6 +3902,10 @@ export interface SleepStatus {
   indefinite: boolean;
   /** Largest assertion timeout in seconds = time until sleep is possible. */
   max_timeout_secs: number | null;
+  /** The display is held on (an assertion, or the profile's `displaysleep 0`). */
+  display_on?: boolean;
+  /** Who holds the display on. */
+  display_holders?: string[];
   /** Deduplicated holder names with counts, e.g. ["caffeinate ×4", "sharingd"]. */
   holders: string[];
 }

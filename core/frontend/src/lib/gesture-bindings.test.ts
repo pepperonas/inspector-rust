@@ -140,3 +140,58 @@ describe("show the gesture", () => {
     expect(six && "error" in six && six.error).toMatch(/höchstens 5/);
   });
 });
+
+import { ACTION_GROUPS, actionComplete, emptyAction as empty, firstLine, isScript } from "./gesture-bindings";
+
+describe("action library", () => {
+  beforeEach(() => setCatalog("en", en));
+  it("puts every action type in one group", () => {
+    const seen = new Set<string>();
+    for (const a of ACTION_TYPES) {
+      expect(ACTION_GROUPS).toContain(a.group);
+      expect(seen.has(a.type)).toBe(false);
+      seen.add(a.type);
+      expect(a.label).not.toBe("");
+      expect(a.label).not.toContain("gesture.action.");
+    }
+  });
+
+  it("starts every action in a state its fields can complete", () => {
+    for (const a of ACTION_TYPES) {
+      const e = empty(a.type);
+      expect(e.type).toBe(a.type);
+      expect(actionLabel(e)).not.toMatch(/^(act|gesture)\./);
+    }
+    expect(actionComplete(empty("window"))).toBe(true);
+    expect(actionComplete(empty("shell"))).toBe(false);
+    expect(actionComplete(empty("sequence"))).toBe(false);
+  });
+
+  it("knows when an action still misses something", () => {
+    expect(actionComplete({ type: "menu", path: "File > Save" })).toBe(true);
+    expect(actionComplete({ type: "menu", path: "File" })).toBe(false);
+    expect(actionComplete({ type: "menu", path: "File > " })).toBe(false);
+    expect(actionComplete({ type: "text", text: " " })).toBe(true);
+    expect(actionComplete({ type: "sequence", steps: [{ type: "mute_toggle" }], pause_ms: 0 })).toBe(true);
+    expect(actionComplete({ type: "sequence", steps: [{ type: "shell", command: "" }], pause_ms: 0 })).toBe(false);
+    expect(
+      actionComplete({ type: "sequence", steps: [{ type: "sequence", steps: [{ type: "mute_toggle" }], pause_ms: 0 }], pause_ms: 0 }),
+    ).toBe(false);
+  });
+
+  it("names what an action does", () => {
+    expect(actionLabel({ type: "window", layout: "left_third" })).toBe("Left third");
+    expect(actionLabel({ type: "system", what: "play_pause" })).toBe("Play / pause");
+    expect(actionLabel({ type: "shell", command: "open -a Safari\nsecond line" })).toBe("Shell: open -a Safari");
+    expect(actionLabel({ type: "sequence", steps: [{ type: "mute_toggle" }, { type: "click", button: "right" }], pause_ms: 0 })).toBe(
+      "Mute on/off → Right click",
+    );
+    expect(firstLine("x".repeat(60))).toHaveLength(40);
+  });
+
+  it("finds a script inside a sequence", () => {
+    expect(isScript({ type: "applescript", script: "beep" })).toBe(true);
+    expect(isScript({ type: "text", text: "rm -rf" })).toBe(false);
+    expect(isScript({ type: "sequence", steps: [{ type: "shell", command: "ls" }], pause_ms: 0 })).toBe(true);
+  });
+});

@@ -19,7 +19,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::db::DbHandle;
-use crate::gestures::bindings::{classify_open, parse_chord, BindingAction};
+use crate::gestures::bindings::BindingAction;
 
 #[cfg(target_os = "macos")]
 mod macos;
@@ -341,6 +341,16 @@ impl Default for LogiConfig {
 }
 
 impl LogiConfig {
+    /// The approval hashes of every script a button runs (`actions`).
+    pub fn script_hashes(&self) -> Vec<String> {
+        self.buttons
+            .values()
+            .flat_map(|b| [&b.press, &b.up, &b.down, &b.left, &b.right])
+            .flatten()
+            .flat_map(|a| a.script_hashes())
+            .collect()
+    }
+
     /// What button `cid` does: its own actions, else — for the two side
     /// buttons while `nav_buttons` is on — back / forward. `None` leaves the
     /// button to the mouse.
@@ -358,25 +368,7 @@ impl LogiConfig {
 }
 
 fn check_action(a: &mut BindingAction) -> Result<(), String> {
-    match a {
-        BindingAction::Hotkey { action } => {
-            *action = action.trim().to_string();
-            if crate::hotkey::ActionId::from_key(action).is_none() {
-                return Err(format!("unknown action “{action}”"));
-            }
-        }
-        BindingAction::Shortcut { keys } => {
-            *keys = keys.trim().to_string();
-            parse_chord(keys)?;
-        }
-        BindingAction::Open { target } => {
-            *target = target.trim().to_string();
-            classify_open(target)?;
-        }
-        BindingAction::Task { id } if *id <= 0 => return Err("no task chosen".into()),
-        _ => {}
-    }
-    Ok(())
+    a.check()
 }
 
 /// Clean a configuration before it is saved: clamps, drops empty buttons and
@@ -539,6 +531,20 @@ pub fn refused_status(name: String, access: u32, secure_input: bool) -> LogiStat
 pub struct LogiView {
     pub status: LogiStatus,
     pub config: LogiConfig,
+    /// Control ids whose script was not approved on this Mac.
+    #[serde(default)]
+    pub unapproved: Vec<String>,
+}
+
+pub fn unapproved_buttons(db: &DbHandle, cfg: &LogiConfig) -> Vec<String> {
+    cfg.buttons
+        .iter()
+        .filter(|(k, b)| {
+            let one = LogiConfig { buttons: [((*k).clone(), (*b).clone())].into(), ..Default::default() };
+            crate::actions::unapproved(db, &one.script_hashes())
+        })
+        .map(|(k, _)| k.clone())
+        .collect()
 }
 
 pub fn start(app: &tauri::AppHandle) {

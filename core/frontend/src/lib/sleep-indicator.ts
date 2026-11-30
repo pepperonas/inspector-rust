@@ -3,106 +3,93 @@ import { formatHolders, formatSleepCountdown } from "./sleep-status";
 import { t } from "./i18n";
 
 /**
- * One footer indicator for "will this Mac sleep?", replacing the two that used
- * to sit side by side (v0.152.0).
+ * The footer's one answer to "what does this Mac do when I walk away?" —
+ * exactly three states, each with its own icon, word and colour:
  *
- * ⚠️ Two badges answering the SAME question is what made the footer read as
- * inconsistent: the red wake LED followed Inspector's own wakelock, while the
- * amber `no-sleep` badge followed the pmset profile — and on a machine whose
- * stored AC profile is `sleep 0` the amber one could never react to the
- * wakelock at all (its branch returned before assertions were even looked at).
- * Toggling the wakelock visibly changed nothing, which is exactly the reported
- * defect. One indicator, priority-ordered by CAUSE, cannot contradict itself.
+ *  * `normal`  — nothing holds it: the display goes dark, then the Mac sleeps;
+ *  * `awake`   — the Mac stays awake, the display may go dark;
+ *  * `display` — the display stays on (and the Mac with it).
  *
- * ⚠️ It is also never absent on macOS. The old wake LED rendered only while ON,
- * so "off" was indistinguishable from a broken indicator — the `sleepable`
- * state exists to say "the Mac may sleep" out loud.
+ * Until v0.267 this was a `dark` button next to a badge with five wordings
+ * (wake, no-sleep, awake ∞, awake 4:12, sleep): nobody could tell which of the
+ * three situations they were in, and `dark` read as a colour theme. The CAUSE
+ * (own wakelock, power profile, another program) now lives in the tooltip.
  */
-export type SleepKind =
-  /** Inspector's own wakelock holds the Mac awake. */
-  | "wake"
-  /** The active pmset profile has `sleep 0` — idle sleep never happens. */
-  | "no-sleep"
-  /** Someone holds an assertion without a timeout. */
-  | "awake-infinite"
-  /** Assertions hold, but they expire. */
-  | "awake-timed"
-  /** Nothing prevents sleep. */
-  | "sleepable";
+export type SleepKind = "normal" | "awake" | "display";
+
+/** What Inspector's own wakelock is set to. */
+export type WakeMode = "off" | "dark" | "full";
 
 export interface SleepIndicator {
   kind: SleepKind;
   label: string;
   title: string;
+  /** Seconds until the Mac may sleep again; only when a timer is the sole cause. */
+  countdown: number | null;
+}
+
+/** A click steps Inspector's own wakelock: off → Mac awake → display on → off. */
+export function nextWakeMode(mode: WakeMode): WakeMode {
+  return mode === "off" ? "dark" : mode === "dark" ? "full" : "off";
+}
+
+/** Is the countdown the whole truth — only timed holders, nothing permanent? */
+function timedOnly(status: SleepStatus | null, own: WakeMode): status is SleepStatus {
+  return (
+    own === "off" &&
+    !!status?.supported &&
+    !status.display_on &&
+    !status.sleep_disabled &&
+    status.prevented &&
+    !status.indefinite &&
+    status.max_timeout_secs != null
+  );
 }
 
 /**
  * Decide what the footer shows. Pure — `remainingSecs` is the locally ticked
  * countdown (null = use the status value).
  *
- * ⚠️ The wakelock outranks everything, including `sleep_disabled`: it is the
- * one cause the user just triggered themselves, and showing it is the whole
- * point of the indicator. The profile state is still reachable — turn the
- * wakelock off and the badge falls through to it.
- *
- * Returns `null` only where there is nothing truthful to say: a platform
- * without support, or a status that has not loaded yet AND no wakelock.
+ * The STRONGER state wins: a display held on by anything outranks "awake",
+ * whoever causes it. Returns `null` only where nothing truthful can be said: a
+ * platform without support (or a status not loaded yet) AND no own wakelock.
  */
 export function sleepIndicator(
   status: SleepStatus | null,
-  wakelockActive: boolean,
+  own: WakeMode,
   remainingSecs: number | null,
 ): SleepIndicator | null {
-  const holders = status?.holders.length
-    ? " " + t("sleep.holders", { holders: formatHolders(status.holders) })
-    : "";
+  const known = !!status?.supported;
+  if (!known && own === "off") return null;
+  const click = " " + t(`sleep.click.${nextWakeMode(own)}`);
 
-  if (wakelockActive) {
-    return {
-      kind: "wake",
-      label: t("sleep.wake.label"),
-      title: t("sleep.wake.title") + holders,
-    };
+  if (own === "full" || (known && status!.display_on)) {
+    const cause =
+      own === "full"
+        ? t("sleep.cause.own")
+        : status!.display_holders?.includes("pmset")
+          ? t("sleep.cause.display_profile")
+          : t("sleep.cause.other", { holders: formatHolders(status!.display_holders ?? []) });
+    return { kind: "display", label: t("sleep.display.label"), title: `${t("sleep.display.title")} ${cause}${click}`, countdown: null };
   }
-  if (!status?.supported) return null;
 
-  if (status.sleep_disabled) {
-    return {
-      kind: "no-sleep",
-      label: t("sleep.nosleep.label"),
-      title: t("sleep.nosleep.title") + holders,
-    };
+  if (own === "dark" || (known && (status!.sleep_disabled || status!.prevented))) {
+    const timed = timedOnly(status, own);
+    const cause =
+      own === "dark"
+        ? t("sleep.cause.own")
+        : status!.sleep_disabled
+          ? t("sleep.cause.profile")
+          : t("sleep.cause.other", { holders: formatHolders(status!.holders) });
+    const countdown = timed ? (remainingSecs ?? status.max_timeout_secs ?? 0) : null;
+    const until = countdown != null ? " " + t("sleep.awake.until", { time: formatSleepCountdown(countdown) }) : "";
+    return { kind: "awake", label: t("sleep.awake.label"), title: `${t("sleep.awake.title")} ${cause}${until}${click}`, countdown };
   }
-  if (status.prevented && status.indefinite) {
-    return {
-      kind: "awake-infinite",
-      label: t("sleep.infinite.label"),
-      title: t("sleep.infinite.title") + holders,
-    };
-  }
-  if (status.prevented) {
-    const secs = remainingSecs ?? status.max_timeout_secs ?? 0;
-    return {
-      kind: "awake-timed",
-      label: t("sleep.timed.label", { time: formatSleepCountdown(secs) }),
-      title: t("sleep.timed.title") + holders,
-    };
-  }
-  return {
-    kind: "sleepable",
-    label: t("sleep.sleepable.label"),
-    title: t("sleep.sleepable.title"),
-  };
+
+  return { kind: "normal", label: t("sleep.normal.label"), title: t("sleep.normal.title") + click, countdown: null };
 }
 
 /** Does this state tick a local countdown between polls? */
-export function indicatorTicks(status: SleepStatus | null, wakelockActive: boolean): boolean {
-  return (
-    !wakelockActive &&
-    !!status?.supported &&
-    !status.sleep_disabled &&
-    status.prevented &&
-    !status.indefinite &&
-    status.max_timeout_secs != null
-  );
+export function indicatorTicks(status: SleepStatus | null, own: WakeMode): boolean {
+  return timedOnly(status, own);
 }

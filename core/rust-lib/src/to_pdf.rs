@@ -665,6 +665,37 @@ fn after_open_tag(lower: &str, name: &str) -> Option<usize> {
     None
 }
 
+/// Index of the `>` that ends the tag starting at `tail[0]`, read the way a
+/// browser does: a `>` inside a quoted attribute value does not end the tag,
+/// and a comment runs to `-->`. `None` = the tag never ends.
+fn tag_end(tail: &str) -> Option<usize> {
+    if tail.starts_with("<!--") {
+        return tail.find("-->").map(|i| i + 2);
+    }
+    let mut quote: Option<char> = None;
+    // A quote only opens a value right after `=` (as in the HTML tokenizer's
+    // attribute-value states); elsewhere it is an ordinary character.
+    let mut after_eq = false;
+    for (i, c) in tail.char_indices().skip(1) {
+        match quote {
+            Some(q) => {
+                if c == q {
+                    quote = None;
+                }
+            }
+            None => match c {
+                '>' => return Some(i),
+                '"' | '\'' if after_eq => quote = Some(c),
+                _ => {}
+            },
+        }
+        if quote.is_none() {
+            after_eq = c == '=' || (after_eq && c.is_whitespace());
+        }
+    }
+    None
+}
+
 /// The value of attribute `attr` inside one tag's text (`<img src="…">`).
 fn attr_value<'a>(tag: &'a str, attr: &str) -> Option<(usize, usize, &'a str)> {
     let lower = tag.to_ascii_lowercase();
@@ -727,7 +758,7 @@ pub fn self_contained_html(
             rest = &tail[1..];
             continue;
         }
-        let Some(gt) = tail.find('>') else {
+        let Some(gt) = tag_end(tail) else {
             out.push_str(tail);
             rest = "";
             break;
@@ -739,9 +770,14 @@ pub fn self_contained_html(
         // document in: a refresh redirect is not stopped by the policy.
         // Every `http-equiv` but the charset declaration goes (a refresh, a
         // second policy, a cookie).
+        // Fail closed: the tag is kept only when it names `http-equiv` once,
+        // as the charset declaration, and nothing in it looks like a redirect.
         let refresh = named("meta")
             && lower.contains("http-equiv")
-            && !attr_value(tag, "http-equiv").is_some_and(|(_, _, v)| v.trim().eq_ignore_ascii_case("content-type"));
+            && !(lower.matches("http-equiv").count() == 1
+                && attr_value(tag, "http-equiv").is_some_and(|(_, _, v)| v.trim().eq_ignore_ascii_case("content-type"))
+                && !lower.contains("refresh")
+                && !lower.contains("url="));
         if refresh || ["base", "iframe", "frame", "object", "embed"].iter().any(|n| named(n)) {
             // dropped
         } else if named("img") {
@@ -1267,6 +1303,21 @@ mod tests {
             let body = out.split_once("\">").map(|(_, rest)| rest).unwrap_or(&out).to_ascii_lowercase();
             assert!(!body.contains("refresh") && !body.contains("set-cookie") && !body.contains("<iframe"), "{page} → {out}");
         }
+        // A `>` in a quoted value does not end the tag, so what follows it
+        // inside the same tag cannot slip through as text.
+        for page in [
+            "<meta name=\"a>\" http-equiv=\"refresh\" content=\"0;url=https://x.invalid/\">",
+            "<meta data-x='http-equiv=\"content-type\"' http-equiv=refresh content='0;url=https://x.invalid/'>",
+            "<meta http-equiv=content-type http-equiv=refresh content='0;url=https://x.invalid/'>",
+        ] {
+            let out = self_contained_html(page, "n", |_| None, |_| None);
+            let body = out.split_once("\">").map(|(_, rest)| rest).unwrap_or(&out).to_ascii_lowercase();
+            assert!(!body.contains("x.invalid"), "{page} → {out}");
+        }
+        assert_eq!(tag_end("<a title=\"x>y\" href=z>rest"), Some(21));
+        assert_eq!(tag_end("<!-- a > b -->x"), Some(13));
+        assert_eq!(tag_end("<p class=it's>x"), Some(13), "a quote inside an unquoted value opens nothing");
+        assert_eq!(tag_end("<p never"), None);
         let out = self_contained_html("<meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\"><p>1 < 2</p>", "n", |_| None, |_| None);
         assert!(out.contains("http-equiv=\"Content-Type\"") && out.contains("<p>1 < 2</p>"));
         assert!(out.contains("base-uri 'none'"));

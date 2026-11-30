@@ -6796,14 +6796,14 @@ function App() {
           sleepStatus={sleepStatus}
           freeSpace={freeSpace}
           darkWake={darkWake}
-          onDarkWakeToggle={() => {
-            // Click semantics: off OR full → dark on (the user wants the
-            // screen dark + system awake); dark → everything off. keepPopup:
+          onWakeMode={(next) => {
+            // One click = the next state: off → Mac awake (dark) → display
+            // on (full) → off. keepPopup:
             // the user is mid-session in the popup — it STAYS OPEN, the toast
             // flourish still pops, and the LED/tooltip update via the
             // `wakelock-changed` event (v0.130.0). The typed `wakelock`
             // command keeps the historical hide-then-toast flow.
-            void wakelockSet(!darkWakeRef.current, "wakelock", "dark", true);
+            void wakelockSet(next !== "off", "wakelock", next === "full" ? "full" : "dark", true);
           }}
         />
           </>

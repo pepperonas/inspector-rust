@@ -311,7 +311,7 @@ unsafe fn zoom_hit(cursor: (f64, f64)) -> Option<(Rect, AXUIElementRef)> {
 
 /// Set a specific window's frame (top-left coords): position, then size, then
 /// position again — a fixed-size window simply keeps its size (move-only).
-unsafe fn set_window_frame(win: AXUIElementRef, rect: Rect) {
+pub(crate) unsafe fn set_window_frame(win: AXUIElementRef, rect: Rect) {
     let set_pos = |w: AXUIElementRef| {
         let p = CGPoint { x: rect.x, y: rect.y };
         let v = AXValueCreate(KAX_VALUE_CGPOINT, &p as *const _ as *const c_void);

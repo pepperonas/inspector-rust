@@ -6,7 +6,7 @@
  */
 import type { GestureKindName, GestureLogEntry } from "./ipc";
 import { formatHotkey } from "./platform";
-import { t as tr } from "./i18n";
+import { t as tr, type MessageKey } from "./i18n";
 
 /** Swipes and taps take 3–5 fingers (mirrors `MIN_FINGERS`/`MAX_FINGERS`). */
 export const MIN_FINGERS = 3;
@@ -30,7 +30,45 @@ export type BindingAction =
   | { type: "hotkey"; action: string }
   | { type: "shortcut"; keys: string }
   | { type: "open"; target: string }
-  | { type: "task"; id: number };
+  | { type: "task"; id: number }
+  | { type: "window"; layout: WindowLayout }
+  | { type: "system"; what: SystemAction }
+  | { type: "click"; button: ClickButton }
+  | { type: "app"; what: AppAction }
+  | { type: "menu"; path: string }
+  | { type: "shell"; command: string }
+  | { type: "applescript"; script: string }
+  | { type: "text"; text: string }
+  | { type: "snippet"; abbreviation: string }
+  | { type: "sequence"; steps: BindingAction[]; pause_ms: number };
+
+/** Mirrors `actions::WindowLayout` (Rust), in the editor's order. */
+export const WINDOW_LAYOUTS = [
+  "maximize", "left", "right", "top", "bottom", "top_left", "top_right", "bottom_left", "bottom_right",
+  "left_third", "center_third", "right_third", "left_two_thirds", "right_two_thirds", "center", "next_display", "restore",
+] as const;
+export type WindowLayout = (typeof WINDOW_LAYOUTS)[number];
+
+/** Mirrors `actions::SystemAction`. */
+export const SYSTEM_ACTIONS = [
+  "mission_control", "app_expose", "show_desktop", "launchpad", "lock", "display_sleep",
+  "play_pause", "next_track", "prev_track", "brightness_up", "brightness_down",
+] as const;
+export type SystemAction = (typeof SYSTEM_ACTIONS)[number];
+
+export const CLICK_BUTTONS = ["middle", "right"] as const;
+export type ClickButton = (typeof CLICK_BUTTONS)[number];
+
+export const APP_ACTIONS = ["hide", "quit", "last_app"] as const;
+export type AppAction = (typeof APP_ACTIONS)[number];
+
+/** Mirrors the limits in `actions.rs`. */
+export const MAX_SEQUENCE_STEPS = 8;
+export const MAX_PAUSE_MS = 5000;
+export const MAX_SCRIPT_CHARS = 4000;
+
+export type ActionGroup = "sound" | "navigate" | "window" | "system" | "apps" | "keys" | "automation";
+export const ACTION_GROUPS: ActionGroup[] = ["sound", "navigate", "window", "system", "apps", "keys", "automation"];
 
 export type BindingActionType = BindingAction["type"];
 
@@ -52,6 +90,8 @@ export interface GestureBindingsView {
   customised: boolean;
   min_fingers: number;
   max_fingers: number;
+  /** Ids of bindings whose script is not approved on this Mac. */
+  unapproved?: string[];
 }
 
 export const TRIGGER_KINDS: { kind: GestureKindName; label: string }[] = [
@@ -64,18 +104,28 @@ export const TRIGGER_KINDS: { kind: GestureKindName; label: string }[] = [
   { kind: "tip_tap_right", get label() { return tr("gesture.kind.tip_tap_right"); } },
 ];
 
-export const ACTION_TYPES: { type: BindingActionType; label: string }[] = [
-  { type: "volume_up", get label() { return tr("gesture.action.volume_up"); } },
-  { type: "volume_down", get label() { return tr("gesture.action.volume_down"); } },
-  { type: "mute_toggle", get label() { return tr("gesture.action.mute_toggle"); } },
-  { type: "next_tab", get label() { return tr("gesture.action.next_tab"); } },
-  { type: "prev_tab", get label() { return tr("gesture.action.prev_tab"); } },
-  { type: "nav_back", get label() { return tr("gesture.action.nav_back"); } },
-  { type: "nav_forward", get label() { return tr("gesture.action.nav_forward"); } },
-  { type: "shortcut", get label() { return tr("gesture.action.shortcut"); } },
-  { type: "hotkey", get label() { return tr("gesture.action.hotkey"); } },
-  { type: "open", get label() { return tr("gesture.action.open"); } },
-  { type: "task", get label() { return tr("gesture.action.task"); } },
+export const ACTION_TYPES: { type: BindingActionType; group: ActionGroup; label: string }[] = [
+  { type: "volume_up", group: "sound", get label() { return tr("gesture.action.volume_up"); } },
+  { type: "volume_down", group: "sound", get label() { return tr("gesture.action.volume_down"); } },
+  { type: "mute_toggle", group: "sound", get label() { return tr("gesture.action.mute_toggle"); } },
+  { type: "next_tab", group: "navigate", get label() { return tr("gesture.action.next_tab"); } },
+  { type: "prev_tab", group: "navigate", get label() { return tr("gesture.action.prev_tab"); } },
+  { type: "nav_back", group: "navigate", get label() { return tr("gesture.action.nav_back"); } },
+  { type: "nav_forward", group: "navigate", get label() { return tr("gesture.action.nav_forward"); } },
+  { type: "window", group: "window", get label() { return tr("gesture.action.window"); } },
+  { type: "system", group: "system", get label() { return tr("gesture.action.system"); } },
+  { type: "app", group: "apps", get label() { return tr("gesture.action.app"); } },
+  { type: "open", group: "apps", get label() { return tr("gesture.action.open"); } },
+  { type: "menu", group: "apps", get label() { return tr("gesture.action.menu"); } },
+  { type: "shortcut", group: "keys", get label() { return tr("gesture.action.shortcut"); } },
+  { type: "click", group: "keys", get label() { return tr("gesture.action.click"); } },
+  { type: "text", group: "keys", get label() { return tr("gesture.action.text"); } },
+  { type: "snippet", group: "keys", get label() { return tr("gesture.action.snippet"); } },
+  { type: "hotkey", group: "automation", get label() { return tr("gesture.action.hotkey"); } },
+  { type: "task", group: "automation", get label() { return tr("gesture.action.task"); } },
+  { type: "shell", group: "automation", get label() { return tr("gesture.action.shell"); } },
+  { type: "applescript", group: "automation", get label() { return tr("gesture.action.applescript"); } },
+  { type: "sequence", group: "automation", get label() { return tr("gesture.action.sequence"); } },
 ];
 
 export function isTipTap(kind: GestureKindName): boolean {
@@ -112,9 +162,79 @@ export function actionLabel(a: BindingAction, ctx: ActionContext = {}): string {
       return a.target ? tr("gesture.label.open", { target: shortTarget(a.target) }) : tr("gesture.label.open_empty");
     case "task":
       return tr("gesture.label.task", { name: ctx.tasks?.[a.id] ?? `#${a.id}` });
+    case "window":
+      return tr(`act.window.${a.layout}` as MessageKey);
+    case "system":
+      return tr(`act.system.${a.what}` as MessageKey);
+    case "click":
+      return tr(`act.click.${a.button}` as MessageKey);
+    case "app":
+      return tr(`act.app.${a.what}` as MessageKey);
+    case "menu":
+      return a.path.trim() ? tr("act.label.menu", { path: a.path.trim() }) : tr("gesture.action.menu");
+    case "shell":
+      return a.command.trim() ? tr("act.label.shell", { text: firstLine(a.command) }) : tr("gesture.action.shell");
+    case "applescript":
+      return a.script.trim() ? tr("act.label.applescript", { text: firstLine(a.script) }) : tr("gesture.action.applescript");
+    case "text":
+      return a.text ? tr("act.label.text", { text: firstLine(a.text) }) : tr("gesture.action.text");
+    case "snippet":
+      return a.abbreviation ? tr("act.label.snippet", { name: a.abbreviation }) : tr("gesture.action.snippet");
+    case "sequence":
+      return a.steps.length
+        ? a.steps.map((s) => actionLabel(s, ctx)).join(" → ")
+        : tr("gesture.action.sequence");
     default:
       return ACTION_TYPES.find((t) => t.type === a.type)?.label ?? a.type;
   }
+}
+
+/** The first line of a script or text, cut to 40 characters. */
+export function firstLine(text: string): string {
+  const line = text.trim().split("\n")[0].trim();
+  const chars = [...line];
+  return chars.length > 40 ? `${chars.slice(0, 39).join("")}…` : line;
+}
+
+/** Whether an action has everything it needs (the backend refuses the rest). */
+export function actionComplete(a: BindingAction): boolean {
+  switch (a.type) {
+    case "hotkey":
+      return a.action !== "";
+    case "shortcut":
+      return a.keys !== "";
+    case "open":
+      return a.target.trim() !== "";
+    case "task":
+      return a.id > 0;
+    case "menu":
+      return a.path.split(/[>→]/).filter((p) => p.trim()).length >= 2 && !/[>→]\s*([>→]|$)/.test(a.path.trim());
+    case "shell":
+      return a.command.trim() !== "";
+    case "applescript":
+      return a.script.trim() !== "";
+    case "text":
+      return a.text !== "";
+    case "snippet":
+      return a.abbreviation.trim() !== "";
+    case "sequence":
+      return a.steps.length > 0 && a.steps.every((s) => s.type !== "sequence" && actionComplete(s));
+    default:
+      return true;
+  }
+}
+
+/** A script the user has to have typed on this Mac (see `actions.rs`). */
+export function isScript(a: BindingAction): boolean {
+  return a.type === "shell" || a.type === "applescript" || (a.type === "sequence" && a.steps.some(isScript));
+}
+
+/** Every script an action would run, for the approval question. */
+export function scriptTexts(a: BindingAction): string[] {
+  if (a.type === "shell") return [a.command];
+  if (a.type === "applescript") return [a.script];
+  if (a.type === "sequence") return a.steps.flatMap(scriptTexts);
+  return [];
 }
 
 /** `https://www.example.com/a` → `example.com/a`; a path keeps its last part. */
@@ -137,6 +257,26 @@ export function emptyAction(type: BindingActionType): BindingAction {
       return { type, target: "" };
     case "task":
       return { type, id: 0 };
+    case "window":
+      return { type, layout: "maximize" };
+    case "system":
+      return { type, what: "mission_control" };
+    case "click":
+      return { type, button: "middle" };
+    case "app":
+      return { type, what: "hide" };
+    case "menu":
+      return { type, path: "" };
+    case "shell":
+      return { type, command: "" };
+    case "applescript":
+      return { type, script: "" };
+    case "text":
+      return { type, text: "" };
+    case "snippet":
+      return { type, abbreviation: "" };
+    case "sequence":
+      return { type, steps: [], pause_ms: 0 };
     default:
       return { type };
   }
@@ -194,6 +334,7 @@ export function missingField(b: GestureBinding): string | null {
   if (a.type === "shortcut" && !a.keys) return tr("gesture.missing.keys");
   if (a.type === "open" && !a.target.trim()) return tr("gesture.missing.target");
   if (a.type === "task" && a.id <= 0) return tr("gesture.missing.task");
+  if (!actionComplete(a)) return tr("gesture.missing.details");
   if (!isTipTap(b.trigger.kind) && (b.trigger.fingers < MIN_FINGERS || b.trigger.fingers > MAX_FINGERS))
     return tr("gesture.missing.fingers", { min: MIN_FINGERS, max: MAX_FINGERS });
   return null;

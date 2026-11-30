@@ -3,7 +3,9 @@
  * `core/rust-lib/src/logi/`). The constants below mirror the Rust side and
  * are pinned against it in `logi.test.ts`.
  */
-import type { BindingAction } from "./gesture-bindings";
+import { actionComplete, type BindingAction } from "./gesture-bindings";
+
+export { actionComplete };
 import type { MessageKey } from "./i18n";
 
 export const SMART_MIN = 1;
@@ -74,6 +76,8 @@ export interface LogiStatus {
 export interface LogiView {
   status: LogiStatus;
   config: LogiConfig;
+  /** Control ids whose script is not approved on this Mac. */
+  unapproved?: string[];
 }
 
 /** Control id → catalogue key. Same names as Rust's `control_name`. */
@@ -123,22 +127,6 @@ export function withAction(cfg: LogiConfig, cid: number, slot: ButtonSlot, actio
 
 export function hasDirections(b: ButtonConfig | undefined): boolean {
   return !!b && DIRECTION_SLOTS.some((s) => b[s]);
-}
-
-/** An action the backend would refuse (a target still to be filled in). */
-export function actionComplete(a: BindingAction): boolean {
-  switch (a.type) {
-    case "hotkey":
-      return a.action !== "";
-    case "shortcut":
-      return a.keys !== "";
-    case "open":
-      return a.target.trim() !== "";
-    case "task":
-      return a.id > 0;
-    default:
-      return true;
-  }
 }
 
 /** Whether `cfg` can be saved as it stands. */

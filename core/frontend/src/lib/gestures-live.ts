@@ -129,6 +129,14 @@ const ACTION_LABEL: Record<string, string> = {
   prev_tab: "vorheriger Tab",
   nav_back: "zurück",
   nav_forward: "vor",
+  window: "Fenster anordnen",
+  system: "Systemfunktion",
+  click: "Mausklick",
+  app: "Programm",
+  menu: "Menüeintrag",
+  script: "Skript",
+  text: "Text einfügen",
+  sequence: "Aktionsfolge",
 };
 
 const LEVEL_LABEL: Record<GestureLogEntry["level"], string> = {

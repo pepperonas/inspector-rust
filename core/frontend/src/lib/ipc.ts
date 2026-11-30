@@ -1549,8 +1549,8 @@ export function gestureBindingsGet(): Promise<GestureBindingsView> {
   return invoke("gesture_bindings_get");
 }
 /** Save the whole list; the running capture uses it from the next gesture. */
-/** Allow the stored script of one rule on this Mac (`scope`: gesture | logi). */
-export function actionsApprove(scope: "gesture" | "logi", id: string, seen: string[]): Promise<void> {
+/** Allow the stored script of one rule on this Mac (`scope`: gesture | logi | keys). */
+export function actionsApprove(scope: "gesture" | "logi" | "keys", id: string, seen: string[]): Promise<void> {
   return invoke("actions_approve", { scope, id, seen });
 }
 
@@ -6340,4 +6340,22 @@ export function logiSetConfig(config: import("./logi").LogiConfig): Promise<impo
 /** Asks for Input Monitoring; opens its settings pane when not granted. */
 export function logiRequestAccess(): Promise<boolean> {
   return invoke("logi_request_access");
+}
+
+/** Keyboard rules (shortcut → action) with what the editor shows about them. */
+export interface KeysView {
+  rules: import("./key-rules").KeyRule[];
+  /** Ids of rules whose script was not approved on this Mac. */
+  unapproved: string[];
+  /** Ids of rules whose shortcut the system refused. */
+  failed: string[];
+  per_app: boolean;
+  tap_ok: boolean;
+}
+export function keysGet(): Promise<KeysView> {
+  return invoke("keys_get");
+}
+/** Save the whole list; the shortcuts are registered at once. */
+export function keysSet(rules: import("./key-rules").KeyRule[]): Promise<KeysView> {
+  return invoke("keys_set", { rules });
 }

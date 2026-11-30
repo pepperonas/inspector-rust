@@ -3391,7 +3391,8 @@ pub fn gesture_bindings_set(
 }
 
 /// The user read what a stored rule runs and allows it on this Mac. `scope` =
-/// `gesture` (id = binding id) or `logi` (id = control id); `seen` = the texts
+/// `gesture` (id = binding id), `logi` (id = control id) or `keys` (id = rule
+/// id); `seen` = the texts
 /// the dialog showed. Approves what is STORED under that id, and only when it
 /// is exactly what was shown (it may have changed through a sync meanwhile).
 #[tauri::command]
@@ -3403,6 +3404,7 @@ pub fn actions_approve(db: State<'_, DbHandle>, scope: String, id: String, seen:
             .get(&id)
             .map(|b| [&b.press, &b.up, &b.down, &b.left, &b.right].into_iter().flatten().cloned().collect())
             .unwrap_or_default(),
+        "keys" => crate::keys::load(&db).into_iter().filter(|r| r.id == id).map(|r| r.action).collect(),
         _ => return Err("unknown scope".into()),
     };
     let shown: Vec<String> = actions.iter().flat_map(|a| a.guarded()).map(|(_, t)| t.to_string()).collect();
@@ -3412,6 +3414,54 @@ pub fn actions_approve(db: State<'_, DbHandle>, scope: String, id: String, seen:
     let hashes: Vec<String> = actions.iter().flat_map(|a| a.script_hashes()).collect();
     crate::actions::approve(&db, &hashes);
     Ok(())
+}
+
+/// The keyboard rules (shortcut → action) and what the editor needs to know
+/// about them.
+#[derive(serde::Serialize)]
+pub struct KeysView {
+    pub rules: Vec<crate::keys::KeyRule>,
+    /// Ids of rules whose script was not approved on this Mac.
+    pub unapproved: Vec<String>,
+    /// Ids of rules whose shortcut the system refused (another app has it).
+    pub failed: Vec<String>,
+    /// Rules for a single app are possible on this system.
+    pub per_app: bool,
+    /// The keyboard tap that rules for a single app need is running.
+    pub tap_ok: bool,
+}
+
+fn keys_view(app: &tauri::AppHandle, db: &DbHandle) -> KeysView {
+    let rules = crate::keys::load(db);
+    KeysView {
+        unapproved: rules
+            .iter()
+            .filter(|r| crate::actions::unapproved(db, &r.action.script_hashes()))
+            .map(|r| r.id.clone())
+            .collect(),
+        rules,
+        failed: app.try_state::<crate::keys::KeyRuleState>().map(|s| s.failed()).unwrap_or_default(),
+        per_app: cfg!(target_os = "macos"),
+        tap_ok: crate::auto_expand::tap_live(),
+    }
+}
+
+#[tauri::command]
+pub fn keys_get(app: tauri::AppHandle, db: State<'_, DbHandle>) -> KeysView {
+    keys_view(&app, &db)
+}
+
+/// Save the keyboard rules and register them. Refused when a shortcut is
+/// already used elsewhere in the app.
+#[tauri::command]
+pub fn keys_set(app: tauri::AppHandle, db: State<'_, DbHandle>, rules: Vec<crate::keys::KeyRule>) -> Result<KeysView, String> {
+    let before: Vec<String> = crate::keys::load(&db).iter().flat_map(|r| r.action.script_hashes()).collect();
+    let after: Vec<String> = rules.iter().flat_map(|r| r.action.script_hashes()).collect();
+    let taken = crate::hotkey::live_bindings(&app, Some(crate::hotkey::BindingOwner::KeyRules));
+    crate::keys::save(&db, rules, &taken)?;
+    crate::keys::apply(&app);
+    crate::actions::approve(&db, &crate::actions::newly_written(&before, &after));
+    Ok(keys_view(&app, &db))
 }
 
 /// Back to the built-in set.

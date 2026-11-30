@@ -1196,6 +1196,18 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
     case "get_window_size_preference": return "medium";
     case "get_window_snap_config": return { enabled: true, dwell_ms: 350 };
     case "list_action_hotkeys": return [];
+    case "keys_get":
+    case "keys_set":
+      return {
+        rules: [
+          { id: "k1", keys: "Ctrl+Alt+KeyM", action: { type: "mute_toggle" }, app: null, app_name: null, enabled: true },
+          { id: "k2", keys: "Ctrl+KeyJ", action: { type: "shortcut", keys: "ArrowDown" }, app: "com.googlecode.iterm2", app_name: "iTerm", enabled: true },
+        ],
+        unapproved: [],
+        failed: [],
+        per_app: true,
+        tap_ok: true,
+      };
     case "gesture_bindings_get": return {
       bindings: [
         { id: "volume-up", trigger: { kind: "swipe_up", fingers: 3 }, action: { type: "volume_up" }, app: null, app_name: null, enabled: true, typing_guard: true },

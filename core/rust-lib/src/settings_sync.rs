@@ -145,6 +145,7 @@ pub struct Plan {
     pub hotkeys: bool,
     pub expander: bool,
     pub gestures: bool,
+    pub keys: bool,
     pub window_snap: bool,
     pub window_palette: bool,
     pub cursor_wrap: bool,
@@ -171,6 +172,9 @@ pub fn plan(changed: &[String]) -> Plan {
         }
         if k.starts_with("gestures.") {
             p.gestures = true;
+        }
+        if k.starts_with("keys.") {
+            p.keys = true;
         }
         if k.starts_with("windowsnap.") {
             p.window_snap = true;
@@ -293,6 +297,10 @@ pub fn reapply(app: &AppHandle, db: &DbHandle, changed: &[String]) {
         let app2 = app.clone();
         let db2 = db.clone();
         let _ = app.run_on_main_thread(move || reregister_hotkeys(&app2, &db2));
+    }
+    if p.keys {
+        let app2 = app.clone();
+        let _ = app.run_on_main_thread(move || crate::keys::apply(&app2));
     }
     let _ = app.emit("settings-synced", changed);
 }

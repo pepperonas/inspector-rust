@@ -15,7 +15,7 @@ export function UnapprovedScript({
   scripts,
   onApproved,
 }: {
-  scope: "gesture" | "logi";
+  scope: "gesture" | "logi" | "keys";
   id: string;
   scripts: string[];
   onApproved: () => void;

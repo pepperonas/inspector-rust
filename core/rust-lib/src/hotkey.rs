@@ -1090,6 +1090,8 @@ pub enum BindingOwner {
     History,
     DirectSlots,
     Action(ActionId),
+    /// The user's keyboard rules (`keys.rs`), checked as one set.
+    KeyRules,
 }
 
 /// Every shortcut bound anywhere **right now** (popup, history, expander,
@@ -1136,6 +1138,9 @@ pub fn live_bindings(app: &AppHandle, owner: Option<BindingOwner>) -> Vec<(Short
                 out.push((s, format!("{} ({spec})", id.label())));
             }
         }
+    }
+    if owner != Some(BindingOwner::KeyRules) {
+        out.extend(crate::keys::live_chords());
     }
     out
 }

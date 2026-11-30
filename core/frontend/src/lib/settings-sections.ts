@@ -92,6 +92,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   sec("meeting", ["meeting", "transkription", "transcription", "live transcription", "mitschrift", "whisper", "ticker", "laufband"]),
   sec("md2pdf", ["md2pdf", "2pdf", "pdf", "markdown", "fusszeile", "fußzeile", "footer", "sign", "seitenumbruch", "pagebreak", "smart"]),
   sec("logi", ["logi", "logitech", "maus", "mouse", "mx master", "dpi", "smartshift", "scrollrad", "maustasten", "options+"]),
+  sec("key-rules", ["key rules", "keyboard rules", "tastatur-regeln", "tastenregeln", "eigene kurzbefehle", "custom shortcuts", "remap", "umbelegen", "bettertouchtool"]),
 ];
 
 export interface SettingsCategory {
@@ -110,7 +111,7 @@ export interface SettingsCategory {
  */
 export const SETTINGS_CATEGORIES: readonly SettingsCategory[] = [
   cat("general", ["behavior", "language", "appearance", "sounds", "startup"]),
-  cat("keyboard", ["popup-hotkey", "history-hotkey", "global-shortcuts", "input-lock", "linux-shortcuts", "keyboard-shortcuts"]),
+  cat("keyboard", ["popup-hotkey", "history-hotkey", "global-shortcuts", "key-rules", "input-lock", "linux-shortcuts", "keyboard-shortcuts"]),
   cat("clipboard", ["clipboard-history", "clipboard-privacy", "paste", "capture"]),
   cat("snippets", ["snippets", "expander", "auto-expand", "direct-slots"]),
   cat("desktop", ["gestures", "window", "window-palette", "cursor-wrap", "logi"]),

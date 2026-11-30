@@ -61,6 +61,7 @@ mod fx_rates;
 mod limits_forecast;
 mod iris;
 mod keepalive;
+mod keys;
 mod loc;
 mod loc_export;
 mod logging;
@@ -386,6 +387,7 @@ pub fn run(context: tauri::Context<Wry>) {
             app.manage(window_palette::WindowPaletteState);
             app.manage(cursor_wrap::CursorWrapState);
             app.manage(hotkey::ActionShortcutState::default());
+            app.manage(keys::KeyRuleState::default());
 
             // App-launcher cache. Manage an empty index immediately, then fill
             // it from a background thread — scanning ~200-400 .app bundles (or
@@ -518,6 +520,10 @@ pub fn run(context: tauri::Context<Wry>) {
                 let ae_state = app.state::<auto_expand::AutoExpandState>();
                 auto_expand::apply(app.handle(), &db_handle, &ae_state);
             }
+            // Keyboard rules (shortcut → action): after every built-in
+            // shortcut is registered, so those win a collision; re-arms the
+            // tap when a rule for a single app exists.
+            keys::apply(app.handle());
 
             // Touchpad gestures (opt-in; off by default). Starts the OS capture
             // source only when enabled + supported on this platform.
@@ -1027,6 +1033,8 @@ pub fn run(context: tauri::Context<Wry>) {
             commands::logi_refresh,
             commands::logi_set_config,
             commands::actions_approve,
+            commands::keys_get,
+            commands::keys_set,
             commands::logi_request_access,
             #[cfg(target_os = "macos")]
             commands::bluetooth_list,

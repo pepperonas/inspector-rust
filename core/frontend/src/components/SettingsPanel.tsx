@@ -254,6 +254,7 @@ import { HotkeyCapture } from "./HotkeyCapture";
 import { LogiPanel } from "./LogiPanel";
 import { GlobalShortcutsSection } from "./GlobalShortcutsSection";
 import { GestureBindingsSection } from "./GestureBindingsSection";
+import { KeyRulesSection } from "./KeyRulesSection";
 
 // Must match `expander::DEFAULT_HOTKEY` in the Rust core. `Digit1` is the
 // `1`-row key (not the numpad) — layout-stable everywhere, no dead-key /
@@ -1508,6 +1509,19 @@ export function SettingsPanel({ onBackupImported, jumpTo }: Props = {}) {
             </Section>
           </div>
         )
+    ),
+    /* Keyboard rules — a shortcut of your own runs an action. */
+    "key-rules": (
+        <div className="mb-6">
+          <Section
+            icon={<Keyboard size={16} className="text-[var(--color-accent)]" />}
+            id="key-rules"
+            title={t("settings.section.key-rules")}
+            subtitle={t("set.keys.subtitle")}
+          >
+            <KeyRulesSection />
+          </Section>
+        </div>
     ),
     /* Logitech mouse — the `logi` panel, embedded (macOS). */
     "logi": (

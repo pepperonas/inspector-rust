@@ -781,15 +781,15 @@ mod tests {
     #[test]
     fn a_script_runs_only_after_it_was_saved_here() {
         // The gate sits in the one place every library action goes through,
-        // and the two save commands are what approve.
+        // and the three save commands are what approve.
         let run = include_str!("mod.rs");
         let gate = run.split("fn run_library_action").nth(1).unwrap();
         assert!(gate[..900].contains("crate::actions::is_approved(&db, h)"));
         assert!(!gate[..900].contains("A::Shell"), "the gate asks the action, it lists no types");
         let cmds = include_str!("../commands.rs");
         // A save approves only what it wrote; the explicit command approves what is stored.
-        assert_eq!(cmds.matches("crate::actions::approve(&db, &crate::actions::newly_written(").count(), 2);
-        assert_eq!(cmds.matches("crate::actions::approve(&db,").count(), 3);
+        assert_eq!(cmds.matches("crate::actions::approve(&db, &crate::actions::newly_written(").count(), 3);
+        assert_eq!(cmds.matches("crate::actions::approve(&db,").count(), 4);
         // The explicit approval compares what the user was shown.
         assert!(cmds.contains("if shown != seen {"));
     }

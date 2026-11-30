@@ -898,7 +898,8 @@ pub fn apply(app: &tauri::AppHandle, db: &DbHandle, state: &AutoExpandState) {
         let g = crate::gestures::GestureConfig::load(db);
         g.enabled && g.typing_guard
     };
-    let want_monitor = auto_enabled || hotkey_enabled || gestures_want;
+    // Keyboard rules for a single app are matched in this tap as well.
+    let want_monitor = auto_enabled || hotkey_enabled || gestures_want || crate::keys::wants_tap();
     if want_monitor {
         // On macOS we need Accessibility to read/write keystrokes; without it
         // installing the tap is pointless. Mirror the expander's behaviour:
@@ -955,6 +956,10 @@ mod platform {
     const EVT_TAP_DISABLED_TIMEOUT: u32 = 0xFFFFFFFE;
     const EVT_TAP_DISABLED_USER_INPUT: u32 = 0xFFFFFFFF;
     const KEYCODE_FIELD: u32 = 9;
+    /// `kCGKeyboardEventAutorepeat`.
+    const AUTOREPEAT_FIELD: u32 = 8;
+    /// `kCGEventSourceUnixProcessID`.
+    const SOURCE_PID_FIELD: u32 = 41;
     // Modifier flags we treat as "this is a shortcut, not text" → reset.
     const FLAG_MASK_COMMAND: u64 = 0x0010_0000;
     const FLAG_MASK_CONTROL: u64 = 0x0004_0000;
@@ -1062,6 +1067,15 @@ mod platform {
             EVT_KEY_DOWN => {
                 let kc = unsafe { CGEventGetIntegerValueField(event, KEYCODE_FIELD) };
                 let flags = unsafe { CGEventGetFlags(event) };
+                // A keyboard rule for the app in front takes the press away
+                // from that app. Keys this process posted never run a rule.
+                let own_event = unsafe { CGEventGetIntegerValueField(event, SOURCE_PID_FIELD) } == i64::from(std::process::id());
+                if !own_event {
+                    let repeat = unsafe { CGEventGetIntegerValueField(event, AUTOREPEAT_FIELD) } != 0;
+                    if crate::keys::on_tap_key(kc, flags, repeat) {
+                        return std::ptr::null_mut();
+                    }
+                }
                 // Gesture guard: only the TIME and whether it was a shortcut —
                 // never the key. Our own synthetic keystrokes don't count.
                 if !INJECTING.load(Ordering::SeqCst) {

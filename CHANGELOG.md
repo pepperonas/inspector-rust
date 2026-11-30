@@ -6,6 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.269.0] — 2026-11-30
+
+Second step of the BetterTouchTool programme: shortcuts of your own.
+
+### Added
+- **Keyboard rules** (Settings → Keyboard rules, or `settings key rules`): record a shortcut, pick an action, choose where it applies. The action list is the one gestures and mouse buttons use — window layouts, media keys, app functions, scripts, pasted text, sequences, or sending another shortcut (remapping).
+- A rule can apply everywhere or only while one app is in front (macOS). A rule for one app leaves the keys alone in every other app.
+- Saving refuses a shortcut the app already uses, two active rules on the same shortcut in the same place, and rules that would trigger each other. The other shortcut fields of the app refuse the shortcut of a rule in the same way.
+- Rules travel with device sync; scripts, pasted text and menu clicks from another Mac need the one-time approval here before they run.
+
 ## [0.268.2] — 2026-11-30
 
 ### Security

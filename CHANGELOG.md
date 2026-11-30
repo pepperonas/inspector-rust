@@ -6,10 +6,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.267.0] — 2026-11-30
+
+### Added
+- **Screenshots of Inspector Rust itself.** The screenshot shortcut (and the tray entry) no longer closes an open popup: it stays on screen while you drag the region, so the app can be in the picture. Escape cancels the screenshot, not the popup. A screenshot started from inside the popup (`shot`, the footer button) still hides it first.
+- **`figlet`: save the banner as a PNG.** Two buttons under the banner write it into Downloads — "Save PNG" in the colours shown, "Save transparent PNG" with only the characters. (Shift+Enter still copies the picture.)
+
+### Fixed
+- `2pdf`: pictures in Word documents are embedded in the PDF (they were left out).
+
+### Security
+- `2pdf` and HTML files: the rule that blocks scripts is placed at the very start of the document; redirects (`meta refresh`), `<base>`, frames and embedded objects are removed; a page can only pull in pictures and stylesheets from its own folder.
+- `2pdf` and pandoc: the converter runs sandboxed, so a document cannot make it read other files. Spreadsheets over 25 MB are refused.
+
 ## [0.266.0] — 2026-11-30
 
 ### Added
-- **`2pdf` converts any document to PDF**, not only Markdown. `2pdf [--smart] [--dark] [--sign] [path]` (the Finder selection without a path, `Ctrl+Shift+M` as before) now also takes Word documents (`.docx`, `.doc`, `.odt`, `.rtf`; with pandoc installed also `.epub`, `.rst`, `.org`, `.ipynb`), Excel and OpenDocument spreadsheets (`.xlsx`, `.xls`, `.ods` — one table per sheet, each sheet a bookmark), CSV and TSV files (delimiter detected, number columns right-aligned, the header repeated on every page), HTML pages (printed as they are; their scripts never run and nothing is loaded from the network), JSON (re-indented), log files (errors red, warnings amber) and source code in about forty languages as a listing with line numbers and syntax colours. Images are put on a page, and a file with an unknown ending is listed when it is plain text. Everything lands on the same A4 pages with page numbers, and `--dark`, `--sign` and `--smart` work as they do for Markdown. `md2pdf` stays as a second name for the command.
+- **`2pdf` converts any document to PDF**, not only Markdown. `2pdf [--smart] [--dark] [--sign] [path]` (the Finder selection without a path, `Ctrl+Shift+M` as before) now also takes Word documents (`.docx`, `.doc`, `.odt`, `.rtf`; with pandoc installed also `.epub`, `.rst`, `.org`, `.ipynb`), Excel and OpenDocument spreadsheets (`.xlsx`, `.xls`, `.ods` — one table per sheet, each sheet a bookmark), CSV and TSV files (delimiter detected, number columns right-aligned, the header repeated on every page), HTML pages (printed as they are; their scripts never run, nothing is loaded from the network, redirects and embedded frames are removed, and a page only reaches pictures and stylesheets in its own folder), JSON (re-indented), log files (errors red, warnings amber) and source code in about forty languages as a listing with line numbers and syntax colours. Images are put on a page, and a file with an unknown ending is listed when it is plain text. Everything lands on the same A4 pages with page numbers, and `--dark`, `--sign` and `--smart` work as they do for Markdown. `md2pdf` stays as a second name for the command.
 - **Back and forward buttons of a Logitech mouse navigate.** In `logi` (Settings → Logitech mouse) the new switch "Back and forward buttons navigate" is on by default: the two side buttons go back and forward in Finder, Safari, Xcode and other apps, which ignore these buttons on macOS. Browsers and editors that read the buttons themselves (Chrome, Firefox, VS Code, JetBrains IDEs and others) keep getting the plain button press. A side button with an action of its own keeps that action.
 - "Go back" and "Go forward" are also actions for any mouse button and any trackpad gesture.
 

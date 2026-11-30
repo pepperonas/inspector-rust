@@ -395,6 +395,11 @@ pub fn parse_shortcut(s: &str) -> Result<Shortcut> {
 
 pub const POPUP_LABEL: &str = "popup";
 
+/// A screenshot is being taken with the popup left open (see
+/// `commands::run_screenshot_pipeline_keeping_popup`): losing focus must not
+/// arm the popup's Esc watcher — Escape cancels the capture.
+pub static CAPTURE_KEEPS_POPUP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Cheap, TCC-free check: is our popup currently visible? Used by the
 /// global hotkey handlers to bail out when the user is interacting with
 /// our own window. **Crucially does not call AppleScript / NSWorkspace
@@ -798,7 +803,7 @@ pub fn dispatch_action(app: &AppHandle, id: ActionId) {
             SCREENSHOT_IN_PROGRESS.store(true, Ordering::SeqCst);
             let app = app.clone();
             std::thread::spawn(move || {
-                let result = crate::commands::run_screenshot_pipeline(&app);
+                let result = crate::commands::run_screenshot_pipeline_keeping_popup(&app);
                 SCREENSHOT_IN_PROGRESS.store(false, Ordering::SeqCst);
                 match result {
                     Ok(r) if !r.cancelled && r.bytes > 0 => {

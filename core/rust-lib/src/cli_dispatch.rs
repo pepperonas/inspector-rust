@@ -114,7 +114,7 @@ pub fn dispatch(app: &AppHandle, action: CliAction) {
         }
         CliAction::Screenshot => {
             let app = app.clone();
-            std::thread::spawn(move || match commands::run_screenshot_pipeline(&app) {
+            std::thread::spawn(move || match commands::run_screenshot_pipeline_keeping_popup(&app) {
                 Ok(r) if !r.cancelled && r.bytes > 0 => {
                     tracing::info!("--screenshot: {} bytes", r.bytes);
                 }

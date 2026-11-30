@@ -9,8 +9,8 @@
  * (text, font, opts) so re-selecting or re-rendering never flickers.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Type, AlignLeft, AlignCenter, AlignRight, Square, AlertTriangle } from "lucide-react";
-import { figletRender } from "../lib/ipc";
+import { Type, AlignLeft, AlignCenter, AlignRight, Square, AlertTriangle, Download } from "lucide-react";
+import { figletRender, figletSavePng } from "../lib/ipc";
 import type { FigletBanner, FigletComment, FigletOpts } from "../lib/figlet";
 import { t, tn, useT } from "../lib/i18n";
 
@@ -68,6 +68,25 @@ export function FigletPreview({
       window.clearTimeout(t);
     };
   }, [key, text, font, opts]);
+
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  /** Write the banner on screen as a PNG into Downloads (shown in Finder). */
+  const savePng = async (transparent: boolean) => {
+    if (!banner || saving) return;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const { bannerPngBase64, themePngColors } = await import("../lib/figlet-png");
+      const png = bannerPngBase64(banner.text, themePngColors(transparent));
+      if (!png) throw new Error(t("figlet.save_empty"));
+      await figletSavePng(png, text);
+    } catch (e) {
+      setSaveError(String(e instanceof Error ? e.message : e));
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const chip = (active: boolean) =>
     "rounded px-2 py-0.5 text-[11px] font-medium transition-colors " +
@@ -155,6 +174,31 @@ export function FigletPreview({
             {t("figlet.type_text_to_see_it")}
           </p>
         )}
+      </div>
+
+      {/* Save as a picture */}
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          className={chip(false)}
+          disabled={!banner || saving}
+          title={t("figlet.save_png_hint")}
+          onClick={() => void savePng(false)}
+        >
+          <Download size={12} className="mr-1 inline" />
+          {t("figlet.save_png")}
+        </button>
+        <button
+          type="button"
+          className={chip(false)}
+          disabled={!banner || saving}
+          title={t("figlet.save_png_transparent_hint")}
+          onClick={() => void savePng(true)}
+        >
+          <Download size={12} className="mr-1 inline" />
+          {t("figlet.save_png_transparent")}
+        </button>
+        {saveError && <span className="text-[11px] text-rose-500" role="alert">{saveError}</span>}
       </div>
     </div>
   );

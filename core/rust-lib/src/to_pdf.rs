@@ -191,6 +191,8 @@ pub fn looks_like_text(head: &[u8]) -> bool {
 
 /// Largest text input (source, CSV, JSON, log).
 pub const MAX_TEXT_BYTES: u64 = 4 * 1024 * 1024;
+/// Largest spreadsheet file.
+pub const MAX_SHEET_BYTES: u64 = 25 * 1024 * 1024;
 /// Rows of a table that are printed; the rest is counted in a note.
 pub const MAX_TABLE_ROWS: usize = 5000;
 /// Columns of a table that are printed.
@@ -604,6 +606,10 @@ pub fn excel_date(serial: f64) -> String {
 /// used range of each sheet is cut to its last filled row and column.
 pub fn read_workbook(path: &Path) -> Result<Vec<Sheet>, String> {
     use calamine::{Data, Reader};
+    // The reader loads a sheet whole; a file this large is refused first.
+    if std::fs::metadata(path).map(|m| m.len()).unwrap_or(0) > MAX_SHEET_BYTES {
+        return Err(crate::i18n::tf("topdf.too_large", &[("mb", &(MAX_SHEET_BYTES / 1024 / 1024).to_string())]));
+    }
     let mut book = calamine::open_workbook_auto(path).map_err(|e| crate::i18n::tf("topdf.unreadable", &[("reason", &e.to_string())]))?;
     let mut out = Vec::new();
     for name in book.sheet_names().to_vec() {
@@ -720,7 +726,12 @@ pub fn self_contained_html(
         let tag = &tail[..=gt];
         let lower = tag.to_ascii_lowercase();
         let named = |n: &str| lower[1..].starts_with(n) && lower[1 + n.len()..].starts_with(|c: char| c.is_whitespace() || c == '>' || c == '/');
-        if named("img") {
+        // Nothing may send the print view elsewhere or bring a second
+        // document in: a refresh redirect is not stopped by the policy.
+        let refresh = named("meta") && attr_value(tag, "http-equiv").is_some_and(|(_, _, v)| v.trim().eq_ignore_ascii_case("refresh"));
+        if refresh || ["base", "iframe", "frame", "object", "embed"].iter().any(|n| named(n)) {
+            // dropped
+        } else if named("img") {
             match attr_value(tag, "src").and_then(|(s, e, v)| embed_image(v).map(|data| (s, e, data))) {
                 Some((s, e, data)) => {
                     out.push_str(&tag[..s]);
@@ -885,8 +896,13 @@ fn word_document(input: &Path, opts: &RenderOpts) -> Result<Document, String> {
             .arg("--from")
             .arg(reader)
             .arg("--to")
-            .arg("gfm+tex_math_dollars")
+            // Without raw HTML: pictures come as Markdown images, which is
+            // what gets embedded (an `<img>` tag would stay a blocked path).
+            .arg("gfm-raw_html+tex_math_dollars")
             .arg("--wrap=none")
+            // Readers may touch nothing but the input file: no include
+            // directives (rst, org) reading other files, no network.
+            .arg("--sandbox")
             .arg(format!("--extract-media={}", work.0.display()))
             .arg("--")
             .arg(input));
@@ -1213,6 +1229,16 @@ mod tests {
         let out = self_contained_html("<script>evil()</script><!-- <head> --><html><head></head><body>x</body></html>", "n", |_| None, |_| None);
         assert!(out.starts_with("<meta http-equiv=\"Content-Security-Policy\""));
         assert!(out.find("Content-Security-Policy").unwrap() < out.find("evil()").unwrap());
+    }
+
+    #[test]
+    fn redirects_and_embedded_documents_are_taken_out() {
+        let page = r#"<head><meta http-equiv="Refresh" content="0;url=https://x.invalid/"><meta charset="utf-8"><base href="https://x.invalid/"></head><body><iframe src="file:///etc/passwd"></iframe><object data="x"></object><embed src="y"><p>kept</p></body>"#;
+        let out = self_contained_html(page, "n", |_| None, |_| None);
+        for gone in ["Refresh", "<base", "<iframe", "<object", "<embed"] {
+            assert!(!out.contains(gone), "{gone} survived: {out}");
+        }
+        assert!(out.contains("<meta charset=\"utf-8\">") && out.contains("<p>kept</p>"));
     }
 
     #[test]

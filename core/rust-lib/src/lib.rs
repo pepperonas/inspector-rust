@@ -689,7 +689,9 @@ pub fn run(context: tauri::Context<Wry>) {
                             // webview keeps its own Esc semantics (inline-panel
                             // "back" etc.) when IR has focus.
                             #[cfg(target_os = "macos")]
-                            if win_for_events.is_visible().unwrap_or(false) {
+                            if win_for_events.is_visible().unwrap_or(false)
+                                && !hotkey::CAPTURE_KEEPS_POPUP.load(Ordering::Relaxed)
+                            {
                                 // Only linger-mode (close_on_blur OFF) also lets
                                 // Enter paste the selected row; in ON mode the
                                 // popup auto-hides on blur, so Enter during the

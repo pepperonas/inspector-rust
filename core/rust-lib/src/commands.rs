@@ -4716,9 +4716,74 @@ pub fn run_capture_pipeline(
     mode: region_picker::CaptureMode,
     delay_seconds: u32,
 ) -> Result<ScreenshotResult, String> {
+    run_capture_pipeline_with(app, mode, delay_seconds, false)
+}
+
+/// The global shortcut (and tray / CLI): an open popup STAYS open, so the
+/// app itself can be in the picture. A screenshot started from inside the
+/// popup (`shot`, the footer button) hides it as before — there the popup is
+/// only the way to ask for the shot.
+pub fn run_screenshot_pipeline_keeping_popup(app: &AppHandle) -> Result<ScreenshotResult, String> {
+    run_capture_pipeline_with(app, region_picker::CaptureMode::Region, 0, true)
+}
+
+/// Whether a capture leaves the popup on screen. Pure.
+pub fn capture_keeps_popup(asked: bool, popup_visible: bool) -> bool {
+    asked && popup_visible
+}
+
+/// While alive, the visible popup survives losing focus to the capture and
+/// Escape belongs to the capture (not to the popup's Esc watcher). Restores
+/// the previous state when dropped — on every way out of the pipeline.
+struct KeepPopup {
+    app: AppHandle,
+    was_suppressed: bool,
+}
+
+impl KeepPopup {
+    fn start(app: &AppHandle) -> Self {
+        let was_suppressed = app
+            .try_state::<UiState>()
+            .map(|s| s.suppress_hide.swap(true, Ordering::Relaxed))
+            .unwrap_or(false);
+        hotkey::CAPTURE_KEEPS_POPUP.store(true, Ordering::Relaxed);
+        #[cfg(target_os = "macos")]
+        crate::esc_watch::disarm();
+        Self { app: app.clone(), was_suppressed }
+    }
+}
+
+impl Drop for KeepPopup {
+    fn drop(&mut self) {
+        hotkey::CAPTURE_KEEPS_POPUP.store(false, Ordering::Relaxed);
+        if let Some(s) = self.app.try_state::<UiState>() {
+            s.suppress_hide.store(self.was_suppressed, Ordering::Relaxed);
+        }
+        // The popup is still open but no longer has the keys: Escape must
+        // close it again (the watcher was kept off during the capture).
+        #[cfg(target_os = "macos")]
+        if let Some(w) = self.app.get_webview_window(hotkey::POPUP_LABEL) {
+            if w.is_visible().unwrap_or(false) && !w.is_focused().unwrap_or(true) {
+                crate::esc_watch::arm(&self.app, false);
+            }
+        }
+    }
+}
+
+fn run_capture_pipeline_with(
+    app: &AppHandle,
+    mode: region_picker::CaptureMode,
+    delay_seconds: u32,
+    keep_popup: bool,
+) -> Result<ScreenshotResult, String> {
     if !screen_recording::screen_recording_granted() {
         return Err(ERR_NO_SCREEN_RECORDING.to_string());
     }
+    let popup_visible = app
+        .get_webview_window(hotkey::POPUP_LABEL)
+        .and_then(|w| w.is_visible().ok())
+        .unwrap_or(false);
+    let keep = capture_keeps_popup(keep_popup, popup_visible).then(|| KeepPopup::start(app));
 
     // Capture the frontmost app name BEFORE hiding the popup or
     // starting screencapture — once those run, focus may already
@@ -4726,7 +4791,9 @@ pub fn run_capture_pipeline(
     // best-effort, never fails the pipeline.
     let captured_app_name = crate::frontmost_app::name();
 
-    hotkey::hide_popup(app);
+    if keep.is_none() {
+        hotkey::hide_popup(app);
+    }
 
     // Self-timer: wait before capturing so the user can set up the shot.
     // Capped at 60 s defensively. The popup is already hidden.
@@ -4746,6 +4813,8 @@ pub fn run_capture_pipeline(
             return Err(format!("{} capture failed: {e:#}", mode.as_str()));
         }
     };
+    // The capture is over: focus rules and Escape are the popup's again.
+    drop(keep);
 
     // Stage the PNG to the OS cache dir under a timestamped name. The
     // preview window reads it via a `convertFileSrc`-style URL; the
@@ -10134,4 +10203,29 @@ pub async fn meeting_input_devices() -> Result<Vec<String>, String> {
 #[tauri::command]
 pub fn meeting_displays(app: AppHandle) -> Vec<String> {
     crate::ticker::display_names(&app)
+}
+
+#[cfg(test)]
+mod capture_popup_tests {
+    use super::capture_keeps_popup;
+
+    #[test]
+    fn only_the_shortcut_keeps_an_open_popup() {
+        assert!(capture_keeps_popup(true, true));
+        assert!(!capture_keeps_popup(true, false), "nothing to keep");
+        assert!(!capture_keeps_popup(false, true), "a shot asked for inside the popup hides it");
+    }
+
+    #[test]
+    fn the_shortcut_and_the_tray_keep_the_popup_the_popups_own_commands_do_not() {
+        let hotkey = include_str!("hotkey.rs");
+        let cli = include_str!("cli_dispatch.rs");
+        assert!(hotkey.contains("run_screenshot_pipeline_keeping_popup(&app)"));
+        assert!(cli.contains("run_screenshot_pipeline_keeping_popup(&app)"));
+        let own = include_str!("commands.rs");
+        let ipc = own.split("pub async fn screenshot_region").nth(1).unwrap();
+        assert!(ipc[..300].contains("run_screenshot_pipeline(&app)"));
+        // While the popup is kept, losing focus must not arm its Esc watcher.
+        assert!(include_str!("lib.rs").contains("!hotkey::CAPTURE_KEEPS_POPUP.load(Ordering::Relaxed)"));
+    }
 }

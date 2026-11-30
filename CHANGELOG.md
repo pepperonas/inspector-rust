@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.268.2] — 2026-11-30
+
+### Security
+- `2pdf` and HTML files: a closing tag that is not followed by a letter (`</ …>`) is read as a comment, as browsers do.
+
 ## [0.268.1] — 2026-11-30
 
 ### Security

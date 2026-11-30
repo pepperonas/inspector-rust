@@ -228,7 +228,27 @@ impl BindingAction {
             BindingAction::Text { text } => vec![("text", text)],
             BindingAction::Menu { path } => vec![("menu", path)],
             BindingAction::Sequence { steps, .. } => steps.iter().flat_map(|s| s.guarded()).collect(),
-            _ => Vec::new(),
+            // No `_` arm on purpose: a new action has to be sorted in here.
+            // Not guarded: fixed built-in functions; `Open` and `Shortcut`
+            // (as since v0.193: validated targets, a single key chord);
+            // `Snippet` (pastes what the local snippet library holds, exactly
+            // like typing its abbreviation); `Task` (has its own approval).
+            BindingAction::VolumeUp
+            | BindingAction::VolumeDown
+            | BindingAction::MuteToggle
+            | BindingAction::NextTab
+            | BindingAction::PrevTab
+            | BindingAction::NavBack
+            | BindingAction::NavForward
+            | BindingAction::Hotkey { .. }
+            | BindingAction::Shortcut { .. }
+            | BindingAction::Open { .. }
+            | BindingAction::Task { .. }
+            | BindingAction::Window { .. }
+            | BindingAction::System { .. }
+            | BindingAction::Click { .. }
+            | BindingAction::App { .. }
+            | BindingAction::Snippet { .. } => Vec::new(),
         }
     }
 

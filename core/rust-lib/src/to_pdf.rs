@@ -686,7 +686,9 @@ fn tag_end(tail: &str) -> Option<usize> {
             (a, b) => a.or(b),
         };
     }
-    if tail.starts_with("<!") || tail.starts_with("<?") {
+    // `<!…`, `<?…` and `</` before anything but a letter are bogus comments.
+    let bogus_end_tag = tail.strip_prefix("</").is_some_and(|r| !r.starts_with(|c: char| c.is_ascii_alphabetic()));
+    if tail.starts_with("<!") || tail.starts_with("<?") || bogus_end_tag {
         return tail.find('>');
     }
     #[derive(PartialEq)]
@@ -1368,6 +1370,8 @@ mod tests {
         assert_eq!(tag_end("<!-- a --!>x-->"), Some(10));
         assert_eq!(tag_end("<!doctype x='>'>"), Some(13));
         assert_eq!(tag_end("<?php '>' ?>"), Some(7));
+        assert_eq!(tag_end("</ a='>'>"), Some(6));
+        assert_eq!(tag_end("</p a='>'>x"), Some(9));
         let out = self_contained_html("<meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\"><p>1 < 2</p>", "n", |_| None, |_| None);
         assert!(out.contains("http-equiv=\"Content-Type\"") && out.contains("<p>1 < 2</p>"));
         assert!(out.contains("base-uri 'none'"));

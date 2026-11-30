@@ -899,17 +899,28 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
     requiresArg: false,
     platform: ["mac"],
   },
-  // ── Markdown → PDF ─────────────────────────────────────────────────
+  // ── Files → PDF ────────────────────────────────────────────────────
   {
     kind: "md2pdf",
-    keyword: "md2pdf",
-    syntax: "md2pdf [--smart] [--dark] [--sign] [pfad]",
+    keyword: "2pdf",
+    syntax: "2pdf [--smart] [--dark] [--sign] [pfad]",
     description:
-      "Markdown → A4 PDF in mrxdown style (like Ctrl+Shift+M), --smart for planned page breaks, --dark for GitHub's dark theme, --sign for your footer line. Without a path: Finder selection; taken → “Name 2.pdf”",
-    description_de: "Markdown → A4-PDF im mrxdown-Stil (wie Ctrl+Shift+M), --smart für geplante Seitenumbrüche, --dark für GitHubs dunkles Farbschema, --sign für deine Fußzeile. Ohne Pfad: Finder-Auswahl; belegt → „Name 2.pdf“",
+      "File → A4 PDF: Markdown, Word, Excel, CSV, HTML, JSON, logs, source code with line numbers, images (like Ctrl+Shift+M). --smart for planned page breaks, --dark for the dark theme, --sign for your footer line. Without a path: Finder selection; taken → “Name 2.pdf”",
+    description_de:
+      "Datei → A4-PDF: Markdown, Word, Excel, CSV, HTML, JSON, Logs, Quelltext mit Zeilennummern, Bilder (wie Ctrl+Shift+M). --smart für geplante Seitenumbrüche, --dark für das dunkle Farbschema, --sign für deine Fußzeile. Ohne Pfad: Finder-Auswahl; belegt → „Name 2.pdf“",
     requiresArg: false,
     // macOS: WKWebView (selection or path). Windows: Edge headless (path).
     // Linux has no PDF backend yet.
+    platform: ["mac", "win"],
+  },
+  {
+    // The command's first name (Markdown only, until 0.266.0) keeps working.
+    kind: "md2pdf",
+    keyword: "md2pdf",
+    syntax: "md2pdf [--smart] [--dark] [--sign] [pfad]",
+    description: "Same as 2pdf: file → A4 PDF (Markdown, Word, Excel, CSV, HTML, source code …)",
+    description_de: "Wie 2pdf: Datei → A4-PDF (Markdown, Word, Excel, CSV, HTML, Quelltext …)",
+    requiresArg: false,
     platform: ["mac", "win"],
   },
   {

@@ -318,6 +318,7 @@ const LOGI: { status: import("../lib/logi").LogiStatus; config: import("../lib/l
     wheel: null,
     invert: null,
     buttons: { "195": { up: { type: "volume_up" }, down: { type: "volume_down" }, press: { type: "mute_toggle" } } },
+    nav_buttons: true,
   },
 };
 

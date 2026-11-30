@@ -18,7 +18,7 @@ const status: LogiStatus = {
   ],
   options_running: false,
 };
-const empty: LogiConfig = { dpi: null, wheel: null, invert: null, buttons: {} };
+const empty: LogiConfig = { dpi: null, wheel: null, invert: null, buttons: {}, nav_buttons: true };
 
 const ipc = vi.hoisted(() => ({
   logiView: vi.fn(),
@@ -107,6 +107,20 @@ describe("LogiPanel", () => {
     fireEvent.change(screen.getByLabelText("Back: press"), { target: { value: "prev_tab" } });
     await settle();
     expect(ipc.logiSetConfig.mock.calls[0][0].buttons).toEqual({ "83": { press: { type: "prev_tab" } } });
+  });
+
+  it("offers the navigation switch and names what the side buttons do", async () => {
+    await open();
+    const box = screen.getByLabelText("Back and forward buttons navigate") as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    // The "no own action" entry of a side button says what it then does.
+    const back = screen.getByLabelText("Back: press") as HTMLSelectElement;
+    expect(back.options[back.selectedIndex].textContent).toBe("Go back");
+    fireEvent.click(box);
+    await settle();
+    expect(ipc.logiSetConfig.mock.calls[0][0].nav_buttons).toBe(false);
+    const after = screen.getByLabelText("Back: press") as HTMLSelectElement;
+    expect(after.options[after.selectedIndex].textContent).toBe("Mouse default");
   });
 
   it("holds back an action that still misses its target", async () => {

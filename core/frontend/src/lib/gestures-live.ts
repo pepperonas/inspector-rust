@@ -127,6 +127,8 @@ const ACTION_LABEL: Record<string, string> = {
   mute_toggle: "stumm",
   next_tab: "nächster Tab",
   prev_tab: "vorheriger Tab",
+  nav_back: "zurück",
+  nav_forward: "vor",
 };
 
 const LEVEL_LABEL: Record<GestureLogEntry["level"], string> = {

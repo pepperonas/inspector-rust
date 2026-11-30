@@ -466,7 +466,7 @@ impl Worker {
         let (down, up) = press_edges(&self.pressed, &now);
         self.pressed = now;
         for cid in down {
-            let Some(b) = self.config.button(cid).cloned() else { continue };
+            let Some(b) = self.config.button(cid) else { continue };
             if fires_on_press(&b) {
                 if let Some(a) = &b.press {
                     self.perform(a);
@@ -476,7 +476,7 @@ impl Worker {
             }
         }
         for cid in up {
-            let (Some(h), Some(b)) = (self.held.remove(&cid), self.config.button(cid).cloned()) else { continue };
+            let (Some(h), Some(b)) = (self.held.remove(&cid), self.config.button(cid)) else { continue };
             let p = cursor();
             if let Some((action, dir)) = release_action(&b, p.x - h.start.x, p.y - h.start.y) {
                 if dir.is_some() {

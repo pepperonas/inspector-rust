@@ -31,6 +31,7 @@ pub mod calibrate;
 pub mod guard;
 pub mod keys;
 pub mod live;
+pub mod nav;
 pub mod ptp;
 pub mod trace;
 #[cfg(test)]
@@ -350,6 +351,9 @@ pub enum GestureAction {
     MuteToggle,
     NextTab,
     PrevTab,
+    /// Back / forward in the frontmost app (`nav`).
+    NavBack,
+    NavForward,
     /// One of the app's global actions (user binding).
     Hotkey,
     /// A key chord (user binding).
@@ -1085,6 +1089,18 @@ fn perform(app: &tauri::AppHandle, binding: &bindings::GestureBinding, step: i32
         dispatch_tab_switch(app, matches!(action, GestureAction::NextTab));
         return;
     }
+    // Back / forward: the navigation swipe, or the mouse buttons for apps
+    // that read those themselves. Inline, like the tab switch.
+    if matches!(action, GestureAction::NavBack | GestureAction::NavForward) {
+        let forward = matches!(action, GestureAction::NavForward);
+        #[cfg(target_os = "macos")]
+        nav::go(forward, &frontmost_bundle_id().unwrap_or_default());
+        #[cfg(not(target_os = "macos"))]
+        if let Err(e) = send_chord(if forward { "Alt+ArrowRight" } else { "Alt+ArrowLeft" }) {
+            tracing::warn!("navigation: {e}");
+        }
+        return;
+    }
     let app = app.clone();
     std::thread::spawn(move || {
         let toast = match action {
@@ -1135,6 +1151,8 @@ fn perform(app: &tauri::AppHandle, binding: &bindings::GestureBinding, step: i32
             // Handled above (early return) — kept for match exhaustiveness.
             GestureAction::NextTab
             | GestureAction::PrevTab
+            | GestureAction::NavBack
+            | GestureAction::NavForward
             | GestureAction::Hotkey
             | GestureAction::Shortcut
             | GestureAction::Open

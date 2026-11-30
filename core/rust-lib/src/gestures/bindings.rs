@@ -76,6 +76,9 @@ pub enum BindingAction {
     MuteToggle,
     NextTab,
     PrevTab,
+    /// Go back in the frontmost app (Finder, browser, …) — see `gestures::nav`.
+    NavBack,
+    NavForward,
     /// One of the app's global actions (`hotkey::ActionId::key`).
     Hotkey { action: String },
     /// Send a key chord, in the spec format the hotkey fields record
@@ -95,6 +98,8 @@ impl BindingAction {
             BindingAction::MuteToggle => GestureAction::MuteToggle,
             BindingAction::NextTab => GestureAction::NextTab,
             BindingAction::PrevTab => GestureAction::PrevTab,
+            BindingAction::NavBack => GestureAction::NavBack,
+            BindingAction::NavForward => GestureAction::NavForward,
             BindingAction::Hotkey { .. } => GestureAction::Hotkey,
             BindingAction::Shortcut { .. } => GestureAction::Shortcut,
             BindingAction::Open { .. } => GestureAction::Open,
@@ -105,7 +110,10 @@ impl BindingAction {
     /// Tab switching sends keystrokes itself and is used in bursts — the
     /// historic exemption from the typing guard is its default.
     pub fn default_typing_guard(&self) -> bool {
-        !matches!(self, BindingAction::NextTab | BindingAction::PrevTab)
+        !matches!(
+            self,
+            BindingAction::NextTab | BindingAction::PrevTab | BindingAction::NavBack | BindingAction::NavForward
+        )
     }
 }
 
@@ -758,6 +766,8 @@ mod tests {
             BindingAction::MuteToggle,
             BindingAction::NextTab,
             BindingAction::PrevTab,
+            BindingAction::NavBack,
+            BindingAction::NavForward,
             BindingAction::Hotkey { action: String::new() },
             BindingAction::Shortcut { keys: String::new() },
             BindingAction::Open { target: String::new() },

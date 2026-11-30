@@ -27,6 +27,26 @@ export interface LogiConfig {
   invert: boolean | null;
   /** Control id (decimal) → actions. */
   buttons: Record<string, ButtonConfig>;
+  /** Back / forward buttons navigate in the frontmost app unless they have
+   *  an action of their own (Rust: `LogiConfig.nav_buttons`, default on). */
+  nav_buttons: boolean;
+}
+
+/** Control ids of the two side buttons (Rust: `CID_BACK` / `CID_FORWARD`). */
+export const CID_BACK = 0x53;
+export const CID_FORWARD = 0x56;
+
+export function isSideButton(cid: number): boolean {
+  return cid === CID_BACK || cid === CID_FORWARD;
+}
+
+/** What a side button without an own action does: navigate (switch on) or
+ *  whatever the mouse does itself. `null` for every other button. */
+export function sideButtonDefault(cfg: LogiConfig, cid: number): "nav_back" | "nav_forward" | null {
+  if (!cfg.nav_buttons) return null;
+  if (cid === CID_BACK) return "nav_back";
+  if (cid === CID_FORWARD) return "nav_forward";
+  return null;
 }
 
 export interface LogiControl {
@@ -149,4 +169,4 @@ export function batteryLevel(percent: number): BatteryLevel {
   return "ok";
 }
 
-export const EMPTY_CONFIG: LogiConfig = { dpi: null, wheel: null, invert: null, buttons: {} };
+export const EMPTY_CONFIG: LogiConfig = { dpi: null, wheel: null, invert: null, buttons: {}, nav_buttons: true };

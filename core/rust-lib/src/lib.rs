@@ -67,6 +67,7 @@ mod logging;
 mod mailcheck;
 mod md_paginate;
 mod md_to_pdf;
+mod to_pdf;
 mod transcribe;
 mod live_transcribe;
 mod meeting;

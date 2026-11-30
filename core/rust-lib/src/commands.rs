@@ -5451,22 +5451,25 @@ fn md_to_pdf_run_blocking(app: AppHandle, path: Option<String>) -> Result<(), St
             return Err(e.clone());
         }
     }
-    let paths = crate::md_to_pdf::choose_inputs(arg_path, selection, |p| p.is_file())?;
+    let paths = crate::md_to_pdf::choose_inputs(arg_path, selection, |p| p.is_file(), |p| crate::to_pdf::resolve_kind(p).is_some())?;
 
     let app2 = app.clone();
     std::thread::spawn(move || {
         // macOS: WKWebView render must run on the main thread; bounce
         // through a oneshot channel. Other platforms convert in-thread.
+        // Reading and building (pandoc, spreadsheets) stays on this thread;
+        // only the printing goes to the main thread.
+        let prepared = crate::md_to_pdf::prepare(&paths, &opts, false);
         #[cfg(target_os = "macos")]
         let summary = {
             let (tx, rx) = std::sync::mpsc::channel::<crate::md_to_pdf::ConvertSummary>();
             let _ = app2.run_on_main_thread(move || {
-                let _ = tx.send(crate::md_to_pdf::convert_files(&paths, &opts));
+                let _ = tx.send(crate::md_to_pdf::write_prepared(prepared));
             });
             rx.recv().unwrap_or_default()
         };
         #[cfg(not(target_os = "macos"))]
-        let summary = crate::md_to_pdf::convert_files(&paths, &opts);
+        let summary = crate::md_to_pdf::write_prepared(prepared);
 
         tracing::info!(
             "md2pdf: {} converted, {} skipped, {} failed",

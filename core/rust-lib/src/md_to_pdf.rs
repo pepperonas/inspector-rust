@@ -28,7 +28,6 @@
 
 use std::path::{Path, PathBuf};
 
-const MD_EXTENSIONS: &[&str] = &["md", "markdown"];
 
 /// Result of a batch conversion call. `skipped` covers Finder
 /// selections that aren't markdown (PNG, folder, …) — we don't treat
@@ -47,64 +46,80 @@ pub struct ConvertSummary {
     pub backend_unavailable: bool,
 }
 
-/// **Synchronous, runs on the caller's thread.** The macOS WKWebView
-/// rendering MUST run on the main thread; the caller (hotkey worker)
-/// is responsible for dispatching there via `app.run_on_main_thread`.
-///
-/// Non-md paths land in `skipped`. Per-file failures land in
-/// `failed`. Never panics; one bad file doesn't stop the rest.
-pub fn convert_files(paths: &[PathBuf], opts: &RenderOpts) -> ConvertSummary {
-    let mut summary = ConvertSummary::default();
-    let mut md_files = Vec::new();
+/// Documents built and waiting to be printed (see [`prepare`]).
+#[derive(Debug, Default)]
+pub struct Prepared {
+    docs: Vec<(PathBuf, Result<Document, String>)>,
+    skipped: Vec<PathBuf>,
+    backend_unavailable: bool,
+}
+
+/// First half of a conversion, for any thread: read every file and build its
+/// document (this is where `pandoc` runs and spreadsheets are read — never on
+/// the main thread). `by_name_only` is for a Finder selection: only files
+/// whose NAME says they are convertible are taken; a typed path may also be
+/// any plain-text file. Never panics; one bad file doesn't stop the rest.
+pub fn prepare(paths: &[PathBuf], opts: &RenderOpts, by_name_only: bool) -> Prepared {
+    let mut out = Prepared::default();
+    let mut inputs = Vec::new();
     for p in paths {
-        if is_markdown(p) {
-            md_files.push(p.clone());
+        let ok = if by_name_only { crate::to_pdf::is_supported(p) } else { crate::to_pdf::resolve_kind(p).is_some() };
+        if ok {
+            inputs.push(p.clone());
         } else {
-            summary.skipped.push(p.clone());
+            out.skipped.push(p.clone());
         }
     }
-    if md_files.is_empty() {
-        return summary;
+    if inputs.is_empty() {
+        return out;
     }
     if !backend_available() {
-        summary.backend_unavailable = true;
-        for p in md_files {
-            summary
-                .failed
-                .push((p, crate::i18n::t("mdpdf.backend_unimpl")));
-        }
-        return summary;
+        out.backend_unavailable = true;
+        out.docs = inputs.into_iter().map(|p| (p, Err(crate::i18n::t("mdpdf.backend_unimpl")))).collect();
+        return out;
     }
-    for p in md_files {
-        match convert_single(&p, opts) {
+    // Planned page breaks need the print path that can measure (macOS).
+    let opts = &RenderOpts { smart: opts.smart && cfg!(target_os = "macos"), ..opts.clone() };
+    out.docs = inputs
+        .into_iter()
+        .map(|p| {
+            let doc = crate::to_pdf::build(&p, opts);
+            (p, doc)
+        })
+        .collect();
+    out
+}
+
+/// Second half: print every prepared document. **On macOS this MUST run on
+/// the main thread** (WKWebView); the caller dispatches there via
+/// `app.run_on_main_thread`.
+pub fn write_prepared(prepared: Prepared) -> ConvertSummary {
+    let mut summary = ConvertSummary {
+        skipped: prepared.skipped,
+        backend_unavailable: prepared.backend_unavailable,
+        ..Default::default()
+    };
+    for (input, doc) in prepared.docs {
+        let written = doc.and_then(|doc| {
+            // Never overwrite: `foo.pdf` taken → `foo 2.pdf`, `foo 3.pdf` …
+            // (Finder's "keep both" naming).
+            let output = free_pdf_path(&input, |p| p.exists());
+            write_document_pdf(&doc, &output).map(|()| output)
+        });
+        match written {
             Ok(out) => {
-                summary.converted.push(p);
+                summary.converted.push(input);
                 summary.outputs.push(out);
             }
-            Err(e) => summary.failed.push((p, e)),
+            Err(e) => summary.failed.push((input, e)),
         }
     }
     summary
 }
 
+#[cfg(test)]
 fn is_markdown(p: &Path) -> bool {
-    p.extension()
-        .and_then(|e| e.to_str())
-        .map(|ext| MD_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()))
-        .unwrap_or(false)
-}
-
-fn convert_single(input: &Path, opts: &RenderOpts) -> Result<PathBuf, String> {
-    let md_text =
-        std::fs::read_to_string(input).map_err(|e| format!("can't read {input:?}: {e}"))?;
-    // Planned page breaks need the print path that can measure (macOS).
-    let opts = &RenderOpts { smart: opts.smart && cfg!(target_os = "macos"), ..opts.clone() };
-    let doc = build_document_with(&md_text, input.parent(), opts);
-    // Never overwrite: `foo.pdf` taken → `foo 2.pdf`, `foo 3.pdf` … (Finder's
-    // "keep both" naming).
-    let output = free_pdf_path(input, |p| p.exists());
-    write_document_pdf(&doc, &output)?;
-    Ok(output)
+    crate::to_pdf::kind_of(p) == Some(crate::to_pdf::Kind::Markdown)
 }
 
 /// The PDF path for `input`: same folder, same name, `.pdf` — and when that
@@ -136,27 +151,30 @@ pub fn free_pdf_path(input: &Path, exists: impl Fn(&Path) -> bool) -> PathBuf {
     dir.join(format!("{stem} {ts}.pdf"))
 }
 
-/// Which files `md2pdf` converts. An explicit path wins (typing it is the more
-/// specific intent); otherwise the Markdown files of the Finder selection.
-/// A path that isn't Markdown or doesn't exist is an error with a reason — the
-/// command never silently falls through to something else. Pure (the file
-/// check is injected).
+/// Which files `2pdf` converts. An explicit path wins (typing it is the more
+/// specific intent); otherwise the convertible files of the Finder selection
+/// (by name — see `to_pdf::kind_of`). A typed path that doesn't exist or is a
+/// format `2pdf` can't read is an error with a reason — the command never
+/// silently falls through to something else. `convertible` answers for a
+/// typed path (it may look into the file: any plain text can be listed).
+/// Pure (the file checks are injected).
 pub fn choose_inputs(
     arg: Option<PathBuf>,
     selection: Result<Vec<PathBuf>, String>,
     is_file: impl Fn(&Path) -> bool,
+    convertible: impl Fn(&Path) -> bool,
 ) -> Result<Vec<PathBuf>, String> {
     if let Some(p) = arg {
-        if !is_markdown(&p) {
-            return Err(crate::i18n::tf("mdpdf.not_markdown", &[("path", &p.display().to_string())]));
-        }
         if !is_file(&p) {
             return Err(crate::i18n::tf("mdpdf.not_found", &[("path", &p.display().to_string())]));
+        }
+        if !convertible(&p) {
+            return Err(crate::i18n::tf("mdpdf.not_markdown", &[("path", &p.display().to_string())]));
         }
         return Ok(vec![p]);
     }
     let selected = selection.unwrap_or_default();
-    let md: Vec<PathBuf> = selected.into_iter().filter(|p| is_markdown(p)).collect();
+    let md: Vec<PathBuf> = selected.into_iter().filter(|p| crate::to_pdf::is_supported(p)).collect();
     if md.is_empty() {
         return Err(crate::i18n::t("mdpdf.no_selection"));
     }
@@ -207,6 +225,20 @@ pre code { white-space: pre-wrap; }
 .footnote-definition-label { flex-shrink: 0; }
 .ir-outline { font-size: 1px; line-height: 1px; height: 1px; margin: 0; padding: 0; }
 .ir-outline a { color: transparent !important; text-decoration: none !important; }
+/* 2pdf: source files with line numbers, data tables. */
+pre.ir-src { break-inside: auto; padding: 0.7em 0.8em 0.7em 0; font-size: 0.86em; }
+pre.ir-src > code { display: block; counter-reset: irln; font-size: 0.92em; }
+.ir-line { display: block; position: relative; padding-left: 4.2em; min-height: 1.2em; counter-increment: irln; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ir-line::before { content: counter(irln); position: absolute; left: 0; width: 3.2em; text-align: right; color: #aaa; font-style: normal; font-weight: 400; -webkit-user-select: none; user-select: none; }
+.ir-log-error { color: #c62828 !important; }
+.ir-log-warn { color: #b26a00 !important; }
+.ir-log-debug { color: #8a8a8a !important; }
+.ir-file { font-size: 0.8em; color: #777; margin: -0.6em 0 1.2em; overflow-wrap: anywhere; }
+table.ir-data { font-size: 0.78em; }
+table.ir-data th, table.ir-data td { padding: 4px 7px; vertical-align: top; }
+table.ir-data td.n, table.ir-data th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.ir-data tbody tr:nth-child(even) td { background: rgba(127,127,127,0.06); }
+.ir-note { font-size: 0.85em; color: #777; }
 "#;
 
 /// The page colour of the dark theme (GitHub's dark canvas), also painted
@@ -246,6 +278,10 @@ hr { border-top-color: #3d444d; }
 .hljs-function .hljs-title, .hljs-title.function_ { color: #d2a8ff; }
 .hljs-class .hljs-title, .hljs-title.class_, .hljs-type, .hljs-params, .hljs-variable, .hljs-template-variable { color: #ffa657; }
 .hljs-meta, .hljs-tag { color: #7ee787; }
+.ir-log-error { color: #ff7b72 !important; }
+.ir-log-warn { color: #d29922 !important; }
+.ir-log-debug, .ir-file, .ir-note { color: #8b949e !important; }
+.ir-line::before { color: #6e7681; }
 "##;
 
 /// Lucide icons + German labels, 1:1 from mrxdown `callouts.js`.
@@ -260,7 +296,7 @@ fn callout_meta(kind: pulldown_cmark::BlockQuoteKind) -> (&'static str, &'static
     }
 }
 
-fn esc(s: &str) -> String {
+pub(crate) fn esc(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
@@ -312,7 +348,7 @@ fn title_page(fm: &std::collections::HashMap<String, String>) -> String {
 }
 
 /// Percent-decode a URL path (`%20` → space). Invalid sequences stay literal.
-fn percent_decode(s: &str) -> String {
+pub(crate) fn percent_decode(s: &str) -> String {
     let b = s.as_bytes();
     let hex = |c: u8| (c as char).to_digit(16).map(|d| d as u8);
     let mut out = Vec::with_capacity(b.len());
@@ -331,7 +367,7 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8(out).unwrap_or_else(|_| s.to_string())
 }
 
-fn image_mime(p: &Path) -> Option<&'static str> {
+pub(crate) fn image_mime(p: &Path) -> Option<&'static str> {
     let ext = p.extension()?.to_str()?.to_ascii_lowercase();
     Some(match ext.as_str() {
         "png" => "image/png",
@@ -348,7 +384,7 @@ fn image_mime(p: &Path) -> Option<&'static str> {
 /// as a data URI — the page is loaded from a string, so a file path could
 /// never resolve (mrxdown embeds the same way). Remote URLs and unknown types
 /// stay untouched; the CSP then keeps remote ones from loading.
-fn embed_image(dest: &str, base: Option<&Path>) -> Option<String> {
+pub(crate) fn embed_image(dest: &str, base: Option<&Path>) -> Option<String> {
     use base64::Engine;
     let raw = dest.trim();
     if raw.is_empty() || raw.starts_with("data:") {
@@ -657,7 +693,6 @@ pub fn build_document(md: &str, base: Option<&Path>, dark: bool) -> Document {
 }
 
 pub fn build_document_with(md: &str, base: Option<&Path>, opts: &RenderOpts) -> Document {
-    let dark = opts.dark;
     use pulldown_cmark::{html, CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
     let mut options = Options::empty();
     options.insert(Options::ENABLE_TABLES);
@@ -780,6 +815,30 @@ pub fn build_document_with(md: &str, base: Option<&Path>, opts: &RenderOpts) -> 
     let mut body = String::new();
     html::push_html(&mut body, events.into_iter());
     let fm = parse_frontmatter(&frontmatter);
+    assemble(Parts { body, fm, headings, has_code, has_math, has_mermaid }, opts)
+}
+
+/// A document body before it is wrapped: what the Markdown parser produces,
+/// and what `to_pdf`'s converters (source code, tables, spreadsheets) build
+/// directly.
+#[derive(Debug, Default)]
+pub struct Parts {
+    /// Body HTML. Headings listed in `headings` must carry their `id`.
+    pub body: String,
+    /// Frontmatter (`title`, `author`, …) — a title page when filled.
+    pub fm: std::collections::HashMap<String, String>,
+    pub headings: Vec<Heading>,
+    /// Ship highlight.js (the body has `<code class="language-…">`).
+    pub has_code: bool,
+    pub has_math: bool,
+    pub has_mermaid: bool,
+}
+
+/// Wrap a body in the document shell: stylesheet, scripts, CSP, outline
+/// anchors, footer.
+pub fn assemble(parts: Parts, opts: &RenderOpts) -> Document {
+    let Parts { mut body, fm, headings, has_code, has_math, has_mermaid } = parts;
+    let dark = opts.dark;
     let doc_title = fm.get("title").cloned().or_else(|| headings.first().map(|h| h.title.clone())).filter(|t| !t.trim().is_empty());
     let title = doc_title.clone().unwrap_or_else(|| "Markdown".into());
     // One tiny, invisible jump link per heading: WebKit resolves each to a
@@ -999,9 +1058,24 @@ const SMART_JS: &str = r#"(() => {
 /// Runs after the libraries: highlight, typeset math, draw diagrams, wait for
 /// fonts and images — then flag completion. Every step is guarded; a failure
 /// leaves that element as plain text instead of blocking the PDF.
-const READY_JS: &str = r#"window.__irDone = false;
+pub(crate) const READY_JS: &str = r#"window.__irDone = false;
 (async () => {
   try { if (window.hljs) document.querySelectorAll('pre code[class*="language-"]').forEach(el => { try { hljs.highlightElement(el); } catch (e) {} }); } catch (e) {}
+  try { document.querySelectorAll('pre.ir-src > code').forEach(el => {
+    if (el.querySelector('.ir-line')) return;
+    const lines = ['']; const stack = [];
+    const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const walk = n => n.childNodes.forEach(c => {
+      if (c.nodeType === 3) c.data.split('\n').forEach((p, i) => {
+        if (i > 0) { lines[lines.length - 1] += '</span>'.repeat(stack.length); lines.push(stack.map(k => '<span class="' + k + '">').join('')); }
+        lines[lines.length - 1] += esc(p);
+      });
+      else if (c.nodeType === 1) { const k = c.className.replace(/"/g, ''); stack.push(k); lines[lines.length - 1] += '<span class="' + k + '">'; walk(c); lines[lines.length - 1] += '</span>'; stack.pop(); }
+    });
+    walk(el);
+    if (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
+    el.innerHTML = lines.map(l => '<span class="ir-line">' + (l === '' ? ' ' : l) + '</span>').join('');
+  }); } catch (e) {}
   try { if (window.katex) document.querySelectorAll('.ir-math').forEach(el => { try { katex.render(el.textContent, el, { displayMode: el.classList.contains('ir-math-display'), throwOnError: false }); } catch (e) {} }); } catch (e) {}
   try { if (window.mermaid) { mermaid.initialize({ startOnLoad: false, theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'neutral', securityLevel: 'strict' }); await mermaid.run({ querySelector: '.mermaid' }); } } catch (e) {}
   try { await document.fonts.ready; } catch (e) {}
@@ -2398,15 +2472,14 @@ pub fn dev_main(args: Vec<String>) -> i32 {
             return Ok(());
         }
         if args.len() < 2 {
-            return Err("usage: <in.md> <out.pdf> [--smart] [--dark] [--sign] | probe <in.html> <out.pdf>".into());
+            return Err("usage: <in file> <out.pdf> [--smart] [--dark] [--sign] | probe <in.html> <out.pdf>".into());
         }
         let input = PathBuf::from(&args[0]);
         let out = PathBuf::from(&args[1]);
         let flags = split_flags(&args[2..].join(" "));
         let mut opts = render_opts(flags.dark, flags.sign, None);
         opts.smart = flags.smart.unwrap_or(false);
-        let md = std::fs::read_to_string(&input).map_err(|e| e.to_string())?;
-        let doc = build_document_with(&md, input.parent(), &opts);
+        let doc = crate::to_pdf::build(&input, &opts)?;
         if std::env::var("IR_MD_HTML").is_ok() {
             std::fs::write(out.with_extension("html"), &doc.html).map_err(|e| e.to_string())?;
         }
@@ -2593,7 +2666,7 @@ mod tests {
         };
         assert_eq!(
             build_notification_message(&s),
-            "No Markdown files in the selection (2 skipped)"
+            "No convertible files in the selection (2 skipped)"
         );
     }
 
@@ -2670,38 +2743,52 @@ mod tests {
             Some(PathBuf::from("/x/a.md")),
             Ok(vec![PathBuf::from("/y/b.md")]),
             |_| true,
+            |_| true,
         )
         .unwrap();
         assert_eq!(got, vec![PathBuf::from("/x/a.md")]);
     }
 
     #[test]
-    fn without_a_path_the_selected_markdown_files_are_used() {
+    fn without_a_path_the_convertible_files_of_the_selection_are_used() {
         let got = choose_inputs(
             None,
-            Ok(vec![PathBuf::from("/y/b.md"), PathBuf::from("/y/c.png"), PathBuf::from("/y/d.markdown")]),
+            Ok(vec![
+                PathBuf::from("/y/b.md"),
+                PathBuf::from("/y/c.pdf"),
+                PathBuf::from("/y/d.docx"),
+                PathBuf::from("/y/e.xlsx"),
+                PathBuf::from("/y/f.rs"),
+                PathBuf::from("/y/folder"),
+                PathBuf::from("/y/g.zip"),
+            ]),
             |_| true,
+            // A selection is judged by name alone, never by this answer.
+            |_| panic!("the selection must not be sniffed"),
         )
         .unwrap();
-        assert_eq!(got, vec![PathBuf::from("/y/b.md"), PathBuf::from("/y/d.markdown")]);
+        let names: Vec<_> = got.iter().map(|p| p.file_name().unwrap().to_str().unwrap()).collect();
+        assert_eq!(names, ["b.md", "d.docx", "e.xlsx", "f.rs"]);
     }
 
     #[test]
-    fn no_markdown_anywhere_is_an_actionable_error() {
-        let e = choose_inputs(None, Ok(vec![PathBuf::from("/y/c.png")]), |_| true).unwrap_err();
-        assert!(e.contains("md2pdf <path>"), "{e}");
-        let e = choose_inputs(None, Err("osascript".into()), |_| true).unwrap_err();
-        assert!(e.contains("No Markdown file"), "{e}");
+    fn nothing_convertible_is_an_actionable_error() {
+        let e = choose_inputs(None, Ok(vec![PathBuf::from("/y/c.pdf")]), |_| true, |_| true).unwrap_err();
+        assert!(e.contains("2pdf <path>"), "{e}");
+        let e = choose_inputs(None, Err("osascript".into()), |_| true, |_| true).unwrap_err();
+        assert!(e.contains("No convertible file"), "{e}");
     }
 
     #[test]
-    fn a_typed_path_must_be_existing_markdown() {
-        assert!(choose_inputs(Some(PathBuf::from("/x/a.txt")), Ok(vec![]), |_| true)
+    fn a_typed_path_must_exist_and_be_convertible() {
+        assert!(choose_inputs(Some(PathBuf::from("/x/a.bin")), Ok(vec![]), |_| true, |_| false)
             .unwrap_err()
-            .contains("Not a Markdown file"));
-        assert!(choose_inputs(Some(PathBuf::from("/x/a.md")), Ok(vec![]), |_| false)
+            .contains("cannot convert"));
+        assert!(choose_inputs(Some(PathBuf::from("/x/a.md")), Ok(vec![]), |_| false, |_| true)
             .unwrap_err()
             .contains("not found"));
+        // An unknown name passes when the file itself is convertible (plain text).
+        assert!(choose_inputs(Some(PathBuf::from("/x/notes")), Ok(vec![]), |_| true, |_| true).is_ok());
     }
 
     // ── md2pdf: mrxdown rendering ───────────────────────────────────

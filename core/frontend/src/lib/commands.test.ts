@@ -49,7 +49,7 @@ describe("COMMANDS catalogue", () => {
     // +2 for `benchmark` and its `performance` spelling (v0.150.0).
     // +4 for `btsniff` and its `btcap`/`btcapture`/`blecap` aliases.
     // +4 for `mailcheck` and its `emailcheck`/`mailverify`/`mxcheck` aliases.
-    expect(COMMANDS.length).toBe(137);
+    expect(COMMANDS.length).toBe(138);
   });
 
   it("every keyword is unique", () => {
@@ -1397,6 +1397,27 @@ describe("canonicalKeyword", () => {
   it("uses the keyword when it differs from the kind", () => {
     expect(canonicalKeyword("repo-export")).toBe("export");
     expect(canonicalKeyword("repo")).toBe("repo");
+  });
+});
+
+describe("2pdf", () => {
+  it("is the same command under both names", () => {
+    const a = parseCommand("2pdf --dark ~/Documents/Angebot.docx");
+    const b = parseCommand("md2pdf --dark ~/Documents/Angebot.docx");
+    expect(a?.spec.kind).toBe("md2pdf");
+    expect(a?.spec.keyword).toBe("2pdf");
+    expect(a?.arg).toBe("--dark ~/Documents/Angebot.docx");
+    expect(b?.spec.kind).toBe("md2pdf");
+    expect(b?.arg).toBe(a?.arg);
+    // Bare: the Finder selection.
+    expect(parseCommand("2pdf")?.spec.kind).toBe("md2pdf");
+  });
+
+  it("is suggested from its first characters, the new name first", () => {
+    const names = commandSuggestions("2p").map((s) => s.keyword);
+    expect(names[0]).toBe("2pdf");
+    const md = commandSuggestions("md2").map((s) => s.keyword);
+    expect(md).toContain("md2pdf");
   });
 });
 

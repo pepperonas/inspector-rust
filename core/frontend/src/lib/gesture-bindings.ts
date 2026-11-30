@@ -25,6 +25,8 @@ export type BindingAction =
   | { type: "mute_toggle" }
   | { type: "next_tab" }
   | { type: "prev_tab" }
+  | { type: "nav_back" }
+  | { type: "nav_forward" }
   | { type: "hotkey"; action: string }
   | { type: "shortcut"; keys: string }
   | { type: "open"; target: string }
@@ -68,6 +70,8 @@ export const ACTION_TYPES: { type: BindingActionType; label: string }[] = [
   { type: "mute_toggle", get label() { return tr("gesture.action.mute_toggle"); } },
   { type: "next_tab", get label() { return tr("gesture.action.next_tab"); } },
   { type: "prev_tab", get label() { return tr("gesture.action.prev_tab"); } },
+  { type: "nav_back", get label() { return tr("gesture.action.nav_back"); } },
+  { type: "nav_forward", get label() { return tr("gesture.action.nav_forward"); } },
   { type: "shortcut", get label() { return tr("gesture.action.shortcut"); } },
   { type: "hotkey", get label() { return tr("gesture.action.hotkey"); } },
   { type: "open", get label() { return tr("gesture.action.open"); } },
@@ -140,7 +144,7 @@ export function emptyAction(type: BindingActionType): BindingAction {
 
 /** Tabs send keystrokes themselves and run in bursts — exempt by default. */
 export function defaultTypingGuard(a: BindingAction): boolean {
-  return a.type !== "next_tab" && a.type !== "prev_tab";
+  return a.type !== "next_tab" && a.type !== "prev_tab" && a.type !== "nav_back" && a.type !== "nav_forward";
 }
 
 export function newBinding(): GestureBinding {

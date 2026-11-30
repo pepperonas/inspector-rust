@@ -886,8 +886,11 @@ pub fn dispatch_action(app: &AppHandle, id: ActionId) {
                     }
                 };
                 let (tx, rx) = std::sync::mpsc::channel::<crate::md_to_pdf::ConvertSummary>();
+                // A selection is taken by file name; building stays off the
+                // main thread, only the printing goes there.
+                let prepared = crate::md_to_pdf::prepare(&paths, &opts, true);
                 let _ = app.run_on_main_thread(move || {
-                    let summary = crate::md_to_pdf::convert_files(&paths, &opts);
+                    let summary = crate::md_to_pdf::write_prepared(prepared);
                     let _ = tx.send(summary);
                 });
                 let summary = match rx.recv() {

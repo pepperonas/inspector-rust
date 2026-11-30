@@ -143,6 +143,8 @@ extern "C" {
 /// fingers on a multitouch surface (trackpad / Magic Mouse) — a wheel mouse,
 /// incl. smooth-scrolling ones, reports 0.
 const CG_FIELD_SCROLL_PHASE: u32 = 99;
+/// `kCGEventSourceUserData`.
+const CG_FIELD_USER_DATA: u32 = 42;
 
 /// Resolved MultitouchSupport entry points.
 #[derive(Clone, Copy)]
@@ -879,7 +881,10 @@ extern "C" fn scroll_tap_callback(
         }
         CG_EVT_GESTURE => {
             let now = START.get().map(|s| s.elapsed().as_millis() as u64).unwrap_or(0);
-            if now > 0 {
+            // Our own navigation swipe (a mouse side button) is no finger on
+            // the trackpad — it must not count as proof that the pad is in use.
+            let ours = unsafe { CGEventGetIntegerValueField(event, CG_FIELD_USER_DATA) } == super::nav::EVENT_TAG;
+            if now > 0 && !ours {
                 LAST_TRACKPAD_TOUCH_MS.store(now, Ordering::Relaxed);
                 ACT_TOUCH_EVENTS.fetch_add(1, Ordering::Relaxed);
                 if !TOUCH_EVENT_LOGGED.swap(true, Ordering::Relaxed) {

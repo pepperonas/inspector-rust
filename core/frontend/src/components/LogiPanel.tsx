@@ -10,8 +10,10 @@ import {
   configComplete,
   DIRECTION_SLOTS,
   hasDirections,
+  isSideButton,
   shownDpi,
   shownWheel,
+  sideButtonDefault,
   SMART_MAX,
   SMART_MIN,
   withAction,
@@ -288,11 +290,26 @@ export function LogiPanel({
         <section className={card} aria-label={t("logi.buttons")}>
           <div className="mb-1 font-medium">{t("logi.buttons")}</div>
           <p className="mb-2 text-[11px] text-[var(--color-muted)]">{t("logi.buttons_hint")}</p>
+          {controls.some((c) => isSideButton(c.cid)) && (
+            <div className="mb-2 border-b border-[var(--color-border)] pb-2">
+              <label className="flex cursor-pointer items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={draft.nav_buttons}
+                  onChange={(e) => change({ ...draft, nav_buttons: e.target.checked })}
+                  className="accent-[var(--color-accent)]"
+                />
+                <span>{t("logi.nav")}</span>
+              </label>
+              <p className="mt-1 text-[11px] text-[var(--color-muted)]">{t("logi.nav_hint")}</p>
+            </div>
+          )}
           <div className="flex flex-col gap-2">
             {controls.map((c) => {
               const b = draft.buttons[String(c.cid)];
               const expanded = open.has(c.cid) || hasDirections(b);
               const name = t(buttonLabelKey(c.cid));
+              const nav = sideButtonDefault(draft, c.cid);
               return (
                 <div key={c.cid} className="border-t border-[var(--color-border)] pt-2 first:border-t-0 first:pt-0">
                   <div className="flex flex-wrap items-center gap-2">
@@ -300,7 +317,13 @@ export function LogiPanel({
                     <ActionPicker
                       value={b?.press ?? null}
                       onChange={(a) => setSlot(c.cid, "press", a)}
-                      noneLabel={b && hasDirections(b) ? t("logi.none") : t("logi.default")}
+                      noneLabel={
+                        b && hasDirections(b)
+                          ? t("logi.none")
+                          : nav
+                            ? t(`logi.default_${nav}` as MessageKey)
+                            : t("logi.default")
+                      }
                       label={t("logi.press_of", { button: name })}
                       choices={choices}
                     />

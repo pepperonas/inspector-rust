@@ -62,6 +62,8 @@ tungstenite = { workspace = true }
 # HTML→PDF (WKWebView on macOS) to keep the whole pipeline standalone
 # (no mrxdown CLI required) without bundling Chromium.
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+# 2pdf: reads Excel / OpenDocument spreadsheets (pure Rust).
+calamine = "0.39"
 # TOTP (RFC 6238) generator + otpauth URI parser. Used by the
 # `2fa` overlay / `otp <issuer>` autocomplete (v0.47.0+).
 # ~30 KB binary impact, MIT, well-maintained.

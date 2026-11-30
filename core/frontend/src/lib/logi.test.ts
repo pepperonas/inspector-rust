@@ -9,7 +9,11 @@ import {
   buttonName,
   clampThreshold,
   configComplete,
+  CID_BACK,
+  CID_FORWARD,
   EMPTY_CONFIG,
+  isSideButton,
+  sideButtonDefault,
   hasDirections,
   shownDpi,
   shownWheel,
@@ -150,5 +154,21 @@ describe("small rules", () => {
     expect(batteryLevel(15)).toBe("low");
     expect(batteryLevel(40)).toBe("mid");
     expect(batteryLevel(41)).toBe("ok");
+  });
+});
+
+describe("side buttons", () => {
+  it("navigate by default, and only they", () => {
+    expect(sideButtonDefault(EMPTY_CONFIG, CID_BACK)).toBe("nav_back");
+    expect(sideButtonDefault(EMPTY_CONFIG, CID_FORWARD)).toBe("nav_forward");
+    expect(sideButtonDefault(EMPTY_CONFIG, 0xc3)).toBeNull();
+    expect(sideButtonDefault({ ...EMPTY_CONFIG, nav_buttons: false }, CID_BACK)).toBeNull();
+    expect(isSideButton(CID_BACK) && isSideButton(CID_FORWARD)).toBe(true);
+    expect(isSideButton(0x52)).toBe(false);
+  });
+
+  it("uses the control ids Rust uses", () => {
+    expect(RUST).toContain(`pub const CID_BACK: u16 = 0x${CID_BACK.toString(16)};`);
+    expect(RUST).toContain(`pub const CID_FORWARD: u16 = 0x${CID_FORWARD.toString(16)};`);
   });
 });

@@ -306,7 +306,15 @@ impl ButtonConfig {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// Control ids of the two side buttons.
+pub const CID_BACK: u16 = 0x53;
+pub const CID_FORWARD: u16 = 0x56;
+
+fn yes() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LogiConfig {
     /// Pointer speed in DPI; `None` leaves the mouse as it is.
     #[serde(default)]
@@ -319,11 +327,33 @@ pub struct LogiConfig {
     /// Control id (decimal) → what the button does.
     #[serde(default)]
     pub buttons: BTreeMap<String, ButtonConfig>,
+    /// The back and forward buttons navigate in the frontmost app (Finder,
+    /// Safari, …) unless they were given an action of their own. On unless
+    /// switched off — macOS itself gives those buttons no meaning.
+    #[serde(default = "yes")]
+    pub nav_buttons: bool,
+}
+
+impl Default for LogiConfig {
+    fn default() -> Self {
+        Self { dpi: None, wheel: None, invert: None, buttons: BTreeMap::new(), nav_buttons: true }
+    }
 }
 
 impl LogiConfig {
-    pub fn button(&self, cid: u16) -> Option<&ButtonConfig> {
-        self.buttons.get(&cid.to_string()).filter(|b| !b.is_empty())
+    /// What button `cid` does: its own actions, else — for the two side
+    /// buttons while `nav_buttons` is on — back / forward. `None` leaves the
+    /// button to the mouse.
+    pub fn button(&self, cid: u16) -> Option<ButtonConfig> {
+        if let Some(b) = self.buttons.get(&cid.to_string()).filter(|b| !b.is_empty()) {
+            return Some(b.clone());
+        }
+        let press = match cid {
+            CID_BACK if self.nav_buttons => BindingAction::NavBack,
+            CID_FORWARD if self.nav_buttons => BindingAction::NavForward,
+            _ => return None,
+        };
+        Some(ButtonConfig { press: Some(press), ..Default::default() })
     }
 }
 
@@ -743,7 +773,39 @@ mod tests {
         assert_eq!(out.wheel.unwrap().threshold, SMART_MAX);
         assert_eq!(out.buttons.keys().collect::<Vec<_>>(), vec!["195"]);
         assert!(out.button(0xC3).is_some());
-        assert!(out.button(0x53).is_none());
+        // The emptied side button falls back to navigating (the default).
+        assert_eq!(out.button(0x53).unwrap().press, Some(BindingAction::NavBack));
+    }
+
+    #[test]
+    fn the_side_buttons_navigate_unless_switched_off_or_given_an_action() {
+        let cfg = LogiConfig::default();
+        assert!(cfg.nav_buttons, "navigation is the default");
+        assert_eq!(cfg.button(CID_BACK).unwrap().press, Some(BindingAction::NavBack));
+        assert_eq!(cfg.button(CID_FORWARD).unwrap().press, Some(BindingAction::NavForward));
+        assert!(!cfg.button(CID_BACK).unwrap().has_directions());
+        // No other button gets an action from the switch.
+        assert!(cfg.button(0xC3).is_none());
+        assert!(cfg.button(0x52).is_none());
+
+        let off = LogiConfig { nav_buttons: false, ..Default::default() };
+        assert!(off.button(CID_BACK).is_none());
+        assert!(off.button(CID_FORWARD).is_none());
+
+        // An own action wins, also with the switch off.
+        let mut own = LogiConfig::default();
+        own.buttons.insert(CID_BACK.to_string(), ButtonConfig { press: act(BindingAction::MuteToggle), ..Default::default() });
+        assert_eq!(own.button(CID_BACK).unwrap().press, Some(BindingAction::MuteToggle));
+        assert_eq!(own.button(CID_FORWARD).unwrap().press, Some(BindingAction::NavForward));
+    }
+
+    #[test]
+    fn a_config_stored_before_the_switch_existed_navigates() {
+        let old: LogiConfig = serde_json::from_str(r#"{"dpi":1000,"buttons":{}}"#).unwrap();
+        assert!(old.nav_buttons);
+        let off: LogiConfig = serde_json::from_str(r#"{"nav_buttons":false}"#).unwrap();
+        assert!(!off.nav_buttons);
+        assert!(!validate(off).unwrap().nav_buttons, "validation keeps the choice");
     }
 
     #[test]

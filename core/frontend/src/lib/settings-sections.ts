@@ -93,6 +93,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   sec("md2pdf", ["md2pdf", "2pdf", "pdf", "markdown", "fusszeile", "fußzeile", "footer", "sign", "seitenumbruch", "pagebreak", "smart"]),
   sec("logi", ["logi", "logitech", "maus", "mouse", "mx master", "dpi", "smartshift", "scrollrad", "maustasten", "options+"]),
   sec("services", ["services", "dienste", "macos-dienste", "finder", "kontextmenü", "context menu", "rechtsklick"]),
+  sec("mouse-rules", ["mouse rules", "maus-regeln", "mausregeln", "maustaste", "mouse button", "mittlere maustaste", "middle click", "daumenrad", "thumb wheel", "mausrad", "seitentasten"]),
   sec("key-rules", ["key rules", "keyboard rules", "tastatur-regeln", "tastenregeln", "eigene kurzbefehle", "custom shortcuts", "remap", "umbelegen", "bettertouchtool"]),
 ];
 
@@ -115,7 +116,7 @@ export const SETTINGS_CATEGORIES: readonly SettingsCategory[] = [
   cat("keyboard", ["popup-hotkey", "history-hotkey", "global-shortcuts", "key-rules", "input-lock", "linux-shortcuts", "keyboard-shortcuts"]),
   cat("clipboard", ["clipboard-history", "clipboard-privacy", "paste", "capture"]),
   cat("snippets", ["snippets", "expander", "auto-expand", "direct-slots"]),
-  cat("desktop", ["gestures", "window", "window-palette", "cursor-wrap", "logi"]),
+  cat("desktop", ["gestures", "window", "window-palette", "cursor-wrap", "logi", "mouse-rules"]),
   cat("commands", ["timer-alarm", "timesheet", "pulse", "cleaning", "bruno", "faker", "figlet", "security", "meme", "md2pdf", "adb", "record", "meeting"]),
   cat("services", ["ai", "weather", "spotify", "pagespeed", "github", "repos"]),
   cat("sync", ["cloud-sync", "device-sync", "auto-backup", "backup"]),

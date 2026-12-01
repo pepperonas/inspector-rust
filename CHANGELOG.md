@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.273.0] — 2026-12-01
+
+### Added
+- **Mouse rules** (Settings → Mouse rules, macOS): a mouse button or a wheel step — alone or with Ctrl, Alt, Shift, Cmd — runs an action from the shared list, everywhere or only in one app. Works with any mouse; wheel left / right covers a thumb wheel. Trackpad scrolling never runs a rule.
+
 ## [0.272.0] — 2026-12-01
 
 ### Added

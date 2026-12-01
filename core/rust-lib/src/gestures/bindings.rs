@@ -788,8 +788,8 @@ mod tests {
         assert!(!gate[..900].contains("A::Shell"), "the gate asks the action, it lists no types");
         let cmds = include_str!("../commands.rs");
         // A save approves only what it wrote; the explicit command approves what is stored.
-        assert_eq!(cmds.matches("crate::actions::approve(&db, &crate::actions::newly_written(").count(), 3);
-        assert_eq!(cmds.matches("crate::actions::approve(&db,").count(), 4);
+        assert_eq!(cmds.matches("crate::actions::approve(&db, &crate::actions::newly_written(").count(), 4);
+        assert_eq!(cmds.matches("crate::actions::approve(&db,").count(), 5);
         // The explicit approval compares what the user was shown.
         assert!(cmds.contains("if shown != seen {"));
     }

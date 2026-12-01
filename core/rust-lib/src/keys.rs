@@ -359,7 +359,7 @@ fn run(app: &AppHandle, rule: &KeyRule) {
 }
 
 /// Wait (at most 600 ms) until Ctrl, Alt, Cmd and Shift are up.
-fn wait_for_modifiers_released() {
+pub(crate) fn wait_for_modifiers_released() {
     let start = std::time::Instant::now();
     while modifiers_held() && start.elapsed() < std::time::Duration::from_millis(600) {
         std::thread::sleep(std::time::Duration::from_millis(8));

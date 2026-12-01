@@ -1205,6 +1205,18 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
       return null;
     case "services_refresh":
       return null;
+    case "mouse_rules_get":
+    case "mouse_rules_set":
+      return {
+        rules: [
+          { id: "m1", trigger: { type: "button", button: 2 }, mods: { ctrl: false, shift: false, alt: false, meta: false }, action: { type: "mute_toggle" }, app: null, app_name: null, enabled: true },
+          { id: "m2", trigger: { type: "wheel", dir: "left" }, mods: { ctrl: false, shift: false, alt: false, meta: false }, action: { type: "prev_tab" }, app: "com.apple.Safari", app_name: "Safari", enabled: true },
+        ],
+        unapproved: [],
+        supported: true,
+        tap_ok: true,
+        accessibility: true,
+      };
     case "keys_get":
     case "keys_set":
       return {

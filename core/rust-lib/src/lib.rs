@@ -62,6 +62,7 @@ mod limits_forecast;
 mod iris;
 mod keepalive;
 mod keys;
+mod mouse;
 mod lyrics_file;
 mod services;
 mod loc;
@@ -526,6 +527,7 @@ pub fn run(context: tauri::Context<Wry>) {
             // shortcut is registered, so those win a collision; re-arms the
             // tap when a rule for a single app exists.
             keys::apply(app.handle());
+            mouse::apply(app.handle());
             // macOS services ("IR: …" in the Finder and the Services menu).
             #[cfg(target_os = "macos")]
             services::macos::register(app.handle());
@@ -1042,6 +1044,8 @@ pub fn run(context: tauri::Context<Wry>) {
             commands::services_take_handoff,
             commands::services_list,
             commands::services_refresh,
+            commands::mouse_rules_get,
+            commands::mouse_rules_set,
             commands::keys_get,
             commands::keys_set,
             commands::logi_request_access,

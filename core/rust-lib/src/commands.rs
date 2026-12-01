@@ -3405,6 +3405,7 @@ pub fn actions_approve(db: State<'_, DbHandle>, scope: String, id: String, seen:
             .map(|b| [&b.press, &b.up, &b.down, &b.left, &b.right].into_iter().flatten().cloned().collect())
             .unwrap_or_default(),
         "keys" => crate::keys::load(&db).into_iter().filter(|r| r.id == id).map(|r| r.action).collect(),
+        "mouse" => crate::mouse::load(&db).into_iter().filter(|r| r.id == id).map(|r| r.action).collect(),
         _ => return Err("unknown scope".into()),
     };
     let shown: Vec<String> = actions.iter().flat_map(|a| a.guarded()).map(|(_, t)| t.to_string()).collect();
@@ -3462,6 +3463,52 @@ pub fn keys_set(app: tauri::AppHandle, db: State<'_, DbHandle>, rules: Vec<crate
     crate::keys::apply(&app);
     crate::actions::approve(&db, &crate::actions::newly_written(&before, &after));
     Ok(keys_view(&app, &db))
+}
+
+/// The mouse rules (button or wheel → action) and what the editor needs to
+/// know about them.
+#[derive(serde::Serialize)]
+pub struct MouseRulesView {
+    pub rules: Vec<crate::mouse::MouseRule>,
+    /// Ids of rules whose script was not approved on this Mac.
+    pub unapproved: Vec<String>,
+    /// Mouse rules exist on this system.
+    pub supported: bool,
+    /// The event tap is running (always false while no rule is on).
+    pub tap_ok: bool,
+    /// The Accessibility permission the tap needs is granted.
+    pub accessibility: bool,
+}
+
+fn mouse_rules_view(db: &DbHandle) -> MouseRulesView {
+    let rules = crate::mouse::load(db);
+    MouseRulesView {
+        unapproved: rules
+            .iter()
+            .filter(|r| crate::actions::unapproved(db, &r.action.script_hashes()))
+            .map(|r| r.id.clone())
+            .collect(),
+        rules,
+        supported: crate::mouse::supported(),
+        tap_ok: crate::mouse::tap_ok(),
+        accessibility: crate::expander::accessibility_granted(),
+    }
+}
+
+#[tauri::command]
+pub fn mouse_rules_get(db: State<'_, DbHandle>) -> MouseRulesView {
+    mouse_rules_view(&db)
+}
+
+/// Save the mouse rules; they apply at once.
+#[tauri::command]
+pub fn mouse_rules_set(app: tauri::AppHandle, db: State<'_, DbHandle>, rules: Vec<crate::mouse::MouseRule>) -> Result<MouseRulesView, String> {
+    let before: Vec<String> = crate::mouse::load(&db).iter().flat_map(|r| r.action.script_hashes()).collect();
+    let after: Vec<String> = rules.iter().flat_map(|r| r.action.script_hashes()).collect();
+    crate::mouse::save(&db, rules)?;
+    crate::mouse::apply(&app);
+    crate::actions::approve(&db, &crate::actions::newly_written(&before, &after));
+    Ok(mouse_rules_view(&db))
 }
 
 /// Back to the built-in set.

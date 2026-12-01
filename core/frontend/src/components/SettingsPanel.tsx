@@ -255,6 +255,7 @@ import { LogiPanel } from "./LogiPanel";
 import { GlobalShortcutsSection } from "./GlobalShortcutsSection";
 import { GestureBindingsSection } from "./GestureBindingsSection";
 import { KeyRulesSection } from "./KeyRulesSection";
+import { MouseRulesSection } from "./MouseRulesSection";
 import { ServicesSection } from "./ServicesSection";
 
 // Must match `expander::DEFAULT_HOTKEY` in the Rust core. `Digit1` is the
@@ -1522,6 +1523,21 @@ export function SettingsPanel({ onBackupImported, jumpTo }: Props = {}) {
               subtitle={t("set.services.subtitle")}
             >
               <ServicesSection />
+            </Section>
+          </div>
+        )
+    ),
+    /* Mouse rules — a button or wheel step runs an action (macOS). */
+    "mouse-rules": (
+        IS_MAC && (
+          <div className="mb-6">
+            <Section
+              icon={<Mouse size={16} className="text-[var(--color-accent)]" />}
+              id="mouse-rules"
+              title={t("settings.section.mouse-rules")}
+              subtitle={t("mouse.intro")}
+            >
+              <MouseRulesSection />
             </Section>
           </div>
         )

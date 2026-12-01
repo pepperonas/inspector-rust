@@ -1550,7 +1550,7 @@ export function gestureBindingsGet(): Promise<GestureBindingsView> {
 }
 /** Save the whole list; the running capture uses it from the next gesture. */
 /** Allow the stored script of one rule on this Mac (`scope`: gesture | logi | keys). */
-export function actionsApprove(scope: "gesture" | "logi" | "keys", id: string, seen: string[]): Promise<void> {
+export function actionsApprove(scope: "gesture" | "logi" | "keys" | "mouse", id: string, seen: string[]): Promise<void> {
   return invoke("actions_approve", { scope, id, seen });
 }
 
@@ -6387,4 +6387,22 @@ export interface ServiceHandoff {
 }
 export function servicesTakeHandoff(): Promise<ServiceHandoff | null> {
   return invoke("services_take_handoff");
+}
+
+/** The mouse rules and what the editor needs to know about them. */
+export interface MouseRulesView {
+  rules: import("./mouse-rules").MouseRule[];
+  /** Ids of rules whose script was not approved on this Mac. */
+  unapproved: string[];
+  supported: boolean;
+  tap_ok: boolean;
+  /** The Accessibility permission the rules need is granted. */
+  accessibility: boolean;
+}
+export function mouseRulesGet(): Promise<MouseRulesView> {
+  return invoke("mouse_rules_get");
+}
+/** Save the whole list; it applies at once. */
+export function mouseRulesSet(rules: import("./mouse-rules").MouseRule[]): Promise<MouseRulesView> {
+  return invoke("mouse_rules_set", { rules });
 }

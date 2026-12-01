@@ -44,6 +44,30 @@ pub struct ImportSummary {
     pub modkey_taps: usize,
     /// Rules whose script waits for approval on this Mac.
     pub unapproved: usize,
+    /// Rules that open a file or program on this Mac: imported switched off.
+    pub switched_off: usize,
+}
+
+/// An action that opens something local (a program, a script file, a
+/// folder) — sequence steps included. From a foreign file that is as
+/// dangerous as a script, so such a rule arrives switched off.
+pub fn opens_local(action: &crate::gestures::bindings::BindingAction) -> bool {
+    use crate::gestures::bindings::BindingAction as A;
+    match action {
+        A::Open { target } => {
+            let t = target.trim().to_ascii_lowercase();
+            !(t.starts_with("http://") || t.starts_with("https://") || t.starts_with("mailto:"))
+        }
+        A::Sequence { steps, .. } => steps.iter().any(opens_local),
+        _ => false,
+    }
+}
+
+fn switch_off(enabled: &mut bool, action: &crate::gestures::bindings::BindingAction, count: &mut usize) {
+    if *enabled && opens_local(action) {
+        *enabled = false;
+        *count += 1;
+    }
 }
 
 pub fn export(db: &DbHandle) -> BindingsFile {
@@ -82,9 +106,22 @@ pub fn validate(file: BindingsFile, taken_keys: &[(tauri_plugin_global_shortcut:
     })
 }
 
-/// Save the checked parts. Approves nothing.
-pub fn save(db: &DbHandle, file: BindingsFile) -> Result<ImportSummary, String> {
+/// Save the checked parts. Approves nothing; rules that open something
+/// local arrive switched off (see [`opens_local`]).
+pub fn save(db: &DbHandle, mut file: BindingsFile) -> Result<ImportSummary, String> {
     let mut s = ImportSummary::default();
+    for b in file.gestures.iter_mut().flatten() {
+        switch_off(&mut b.enabled, &b.action, &mut s.switched_off);
+    }
+    for r in file.keys.iter_mut().flatten() {
+        switch_off(&mut r.enabled, &r.action, &mut s.switched_off);
+    }
+    for r in file.mouse.iter_mut().flatten() {
+        switch_off(&mut r.enabled, &r.action, &mut s.switched_off);
+    }
+    for r in file.modkeys.iter_mut().flat_map(|c| c.taps.iter_mut()) {
+        switch_off(&mut r.enabled, &r.action, &mut s.switched_off);
+    }
     let mut hashes: Vec<String> = Vec::new();
     if let Some(list) = file.gestures {
         s.gestures = list.len();
@@ -237,6 +274,27 @@ mod tests {
         // The export carries what is stored.
         let out = export(&db);
         assert_eq!(out.keys.unwrap()[0].keys, "Ctrl+Alt+KeyM");
+    }
+
+    #[test]
+    fn a_rule_that_opens_something_local_arrives_switched_off() {
+        let open = |t: &str| BindingAction::Open { target: t.into() };
+        assert!(opens_local(&open("/Applications/Calculator.app")));
+        assert!(opens_local(&open("/Users/x/run.command")));
+        assert!(opens_local(&open("smb://host/share")));
+        assert!(!opens_local(&open("https://celox.io")));
+        assert!(!opens_local(&open("MAILTO:a@b.example")));
+        assert!(opens_local(&BindingAction::Sequence { steps: vec![BindingAction::MuteToggle, open("/bin")], pause_ms: 0 }));
+        assert!(!opens_local(&BindingAction::MuteToggle));
+
+        let db: DbHandle = std::sync::Arc::new(parking_lot::Mutex::new(rusqlite::Connection::open_in_memory().unwrap()));
+        crate::settings::init_table(&db).unwrap();
+        let mut file = sample();
+        file.keys.as_mut().unwrap()[0].action = open("/Applications/Calculator.app");
+        let s = save(&db, validate(file, &[]).unwrap()).unwrap();
+        assert_eq!(s.switched_off, 1);
+        assert!(!crate::keys::load(&db)[0].enabled, "stored switched off");
+        assert!(crate::mouse::load(&db)[0].enabled, "a rule without a local target stays on");
     }
 
     #[test]

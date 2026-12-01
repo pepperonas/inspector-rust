@@ -1210,7 +1210,7 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
     case "cheatsheet_export":
       return "~/Downloads/inspector-rust-cheatsheet.pdf";
     case "bindings_import":
-      return { gestures: 0, keys: 2, mouse: 2, modkey_taps: 1, unapproved: 0 };
+      return { gestures: 0, keys: 2, mouse: 2, modkey_taps: 1, unapproved: 0, switched_off: 0 };
     case "modkeys_get":
     case "modkeys_set":
       return {

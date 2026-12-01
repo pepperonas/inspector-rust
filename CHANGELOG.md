@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.277.1] — 2026-12-01
+
+### Security
+- A bindings file from elsewhere can no longer bring an "open" action with a local file or program that runs without a look: such rules are imported switched off, and the import says how many.
+
 ## [0.277.0] — 2026-12-01
 
 ### Added

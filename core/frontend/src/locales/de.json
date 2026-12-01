@@ -5354,5 +5354,6 @@
   "cheat.err.newer": "Diese Datei stammt aus einer neueren Version (Format {v}). Bitte zuerst die App aktualisieren.",
   "cheat.err.part": "Nichts importiert — {part}: {why}",
   "cheat.err.too_big": "Diese Datei ist für eine Zuordnungsdatei zu groß.",
-  "settings.section.cheatsheet": "Spickzettel"
+  "settings.section.cheatsheet": "Spickzettel",
+  "cheat.imported_switched_off": "{n} davon öffnen eine Datei oder ein Programm auf diesem Mac und kommen ausgeschaltet an — in den Einstellungen prüfen und einschalten."
 }

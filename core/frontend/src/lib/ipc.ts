@@ -6440,6 +6440,8 @@ export interface BindingsImportSummary {
   modkey_taps: number;
   /** Rules whose script waits for approval on this Mac. */
   unapproved: number;
+  /** Rules that open a file or program here: imported switched off. */
+  switched_off: number;
 }
 /** Save every binding as a file in ~/Downloads; returns the path. */
 export function bindingsExport(): Promise<string> {

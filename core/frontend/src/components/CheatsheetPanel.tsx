@@ -106,7 +106,8 @@ export function CheatsheetPanel({ filter, focused, onExit }: { filter: string; f
         const s = await bindingsImport(picked);
         await load();
         const total = s.gestures + s.keys + s.mouse + s.modkey_taps;
-        return s.unapproved ? t("cheat.imported_unapproved", { n: total }) : t("cheat.imported", { n: total });
+        const done = s.unapproved ? t("cheat.imported_unapproved", { n: total }) : t("cheat.imported", { n: total });
+        return s.switched_off ? `${done} ${t("cheat.imported_switched_off", { n: s.switched_off })}` : done;
       } finally {
         await setSuppressHide(false).catch(() => {});
       }

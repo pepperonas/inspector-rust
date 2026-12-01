@@ -5354,5 +5354,6 @@
   "cheat.err.newer": "This file comes from a newer version (format {v}). Update the app first.",
   "cheat.err.part": "Nothing imported — {part}: {why}",
   "cheat.err.too_big": "This file is too large for a bindings file.",
-  "settings.section.cheatsheet": "Cheat sheet"
+  "settings.section.cheatsheet": "Cheat sheet",
+  "cheat.imported_switched_off": "{n} of them open a file or program on this Mac and arrive switched off — check them in Settings and switch them on."
 }

@@ -134,6 +134,10 @@ pub const LOOSE_LINEAR: f64 = 30.0;
 pub const COST_INTRO: f64 = 15.0;
 pub const COST_SPLIT_TEXT: f64 = 3.0;
 pub const COST_SPLIT_BLOCK: f64 = 6.0;
+/// Cutting a table that would fit on a page (between rows, head repeated).
+/// Only worth it when it fills a page that would otherwise stay well over a
+/// quarter empty.
+pub const COST_SPLIT_FITTING: f64 = 22.0;
 pub const COST_LIST: f64 = 1.0;
 pub const COST_BEFORE_RULE: f64 = 6.0;
 pub const COST_AFTER_RULE: f64 = 2.0;
@@ -166,8 +170,8 @@ fn is_break_after(k: Kind) -> bool {
     matches!(k, Kind::Break | Kind::Title)
 }
 
-/// The inner cuts of block `b`: (index after which, y, natural, extra).
-fn cuts_of(b: &Block, page: f64) -> Vec<(usize, f64, bool, f64)> {
+/// The inner cuts of block `b`: (index after which, y, natural, extra, cost).
+fn cuts_of(b: &Block, page: f64) -> Vec<(usize, f64, bool, f64, f64)> {
     let height = b.bottom - b.top;
     match b.kind {
         Kind::Text => {
@@ -175,24 +179,28 @@ fn cuts_of(b: &Block, page: f64) -> Vec<(usize, f64, bool, f64)> {
             if n < 2 * ORPHANS {
                 return Vec::new();
             }
-            (ORPHANS - 1..=n - ORPHANS - 1).map(|k| (k, b.lines[k], true, 0.0)).collect()
+            (ORPHANS - 1..=n - ORPHANS - 1).map(|k| (k, b.lines[k], true, 0.0, COST_SPLIT_TEXT)).collect()
         }
         Kind::Heading | Kind::Rule | Kind::Break | Kind::Title | Kind::Figure => Vec::new(),
-        _ if height <= page => Vec::new(),
         Kind::Table => {
             let n = b.rows.len();
-            if n < 4 {
+            let fits = height <= page;
+            // A table that fits is only cut when it can be rebuilt as
+            // separate tables (the cut is then exact, not the engine's).
+            if n < 4 || (fits && !b.physical) {
                 return Vec::new();
             }
             let extra = if b.physical { b.head } else { 0.0 };
-            (1..=n - 3).map(|k| (k, b.rows[k], !b.physical, extra)).collect()
+            let cost = if fits { COST_SPLIT_FITTING } else { COST_SPLIT_BLOCK };
+            (1..=n - 3).map(|k| (k, b.rows[k], !b.physical, extra, cost)).collect()
         }
+        _ if height <= page => Vec::new(),
         _ => {
             let n = b.lines.len();
             if n < 4 {
                 return Vec::new();
             }
-            (1..=n - 3).map(|k| (k, b.lines[k], true, 0.0)).collect()
+            (1..=n - 3).map(|k| (k, b.lines[k], true, 0.0, COST_SPLIT_BLOCK)).collect()
         }
     }
 }
@@ -245,7 +253,7 @@ fn candidates(m: &Measured, page: f64) -> Vec<Cand> {
             });
         }
         let cuts = cuts_of(b, page);
-        for (n, &(after, y, natural, extra)) in cuts.iter().enumerate() {
+        for (n, &(after, y, natural, extra, cost)) in cuts.iter().enumerate() {
             let next_y = cuts.get(n + 1).map_or(b.bottom, |c| c.1);
             out.push(Cand {
                 at: At::Cut { block: i, after, natural },
@@ -256,7 +264,7 @@ fn candidates(m: &Measured, page: f64) -> Vec<Cand> {
                 mandatory: false,
                 zone: false,
                 heading: false,
-                cost: if b.kind == Kind::Text { COST_SPLIT_TEXT } else { COST_SPLIT_BLOCK },
+                cost,
             });
         }
         if b.kind != Kind::Break {
@@ -367,6 +375,10 @@ pub fn plan(m: &Measured, page: f64, safety: f64) -> Plan {
                     if fits { 0.0 } else { COST_OVERFLOW }
                 } else if is_end {
                     if fill < RUNT_SHARE && a != 0 { COST_RUNT } else { 0.0 }
+                } else if matches!(cb.at, At::Cut { natural: false, .. }) && ca.extra + cb.next_y - ca.start_y > page - safety {
+                    // A table cut at its last row that fits: the page is as
+                    // full as it can get, the room below is nobody's fault.
+                    0.0
                 } else if cb.heading {
                     let wide = (1.0 - fill - WIDE_FROM).max(0.0);
                     WHITESPACE * (1.0 - fill) * (1.0 - fill) + WIDE_SQUARE * wide * wide
@@ -524,6 +536,63 @@ mod tests {
             assert_eq!(p.breaks, vec![1], "{kind:?}");
             assert!(p.loose.is_empty() && p.splits.is_empty(), "{kind:?}");
         }
+    }
+
+    /// A table of `rows` 30-px rows under a 30-px head, rebuildable.
+    fn fitting_table(m: &mut Measured, i: usize, rows: usize) {
+        let top = m.blocks[i].top;
+        m.blocks[i].head = 30.0;
+        m.blocks[i].physical = true;
+        m.blocks[i].rows = (1..=rows).map(|k| top + 30.0 + k as f64 * 30.0).collect();
+    }
+
+    #[test]
+    fn a_table_that_fits_is_cut_when_the_page_before_it_would_stay_half_empty() {
+        // 400 px of text, then a 630-px table: whole, it leaves 55 % of page one empty.
+        let mut m = doc(&[para(16), (Kind::Table, 630.0), para(3)]);
+        fitting_table(&mut m, 1, 20);
+        let p = plan(&m, PAGE, 6.0);
+        assert!(p.breaks.is_empty(), "the table starts on page one");
+        assert_eq!(p.splits.len(), 1);
+        let (b, rows) = &p.splits[0];
+        assert_eq!((*b, rows.len()), (1, 1));
+        // At least two rows on each side.
+        assert!(rows[0] >= 1 && rows[0] <= 17);
+        // The first part fills the page.
+        assert!(m.blocks[1].rows[rows[0]] > PAGE - 6.0 - 30.0 - 0.01);
+        assert_eq!(p.pages, 2);
+    }
+
+    #[test]
+    fn a_table_that_fits_stays_whole_when_little_room_is_lost() {
+        // 700 px of text: moving the table over leaves 20 % empty — not worth a cut.
+        let mut m = doc(&[para(29), (Kind::Table, 630.0), para(3)]);
+        fitting_table(&mut m, 1, 20);
+        let p = plan(&m, PAGE, 6.0);
+        assert_eq!(p.breaks, vec![1]);
+        assert!(p.splits.is_empty());
+    }
+
+    #[test]
+    fn room_below_the_last_row_that_fits_does_not_count_as_empty() {
+        // 120-px rows: after the cut up to 119 px stay free. That must not make
+        // the plan end page one early (in the middle of the text) instead.
+        let mut m = doc(&[para(8), para(6), para(8), (Kind::Table, 870.0), para(2)]);
+        let top = m.blocks[3].top;
+        m.blocks[3].head = 30.0;
+        m.blocks[3].physical = true;
+        m.blocks[3].rows = (1..=7).map(|k| top + 30.0 + k as f64 * 120.0).collect();
+        let p = plan(&m, PAGE, 6.0);
+        assert!(p.breaks.is_empty(), "no break between the paragraphs: {:?}", p.breaks);
+        assert_eq!(p.splits.len(), 1);
+    }
+
+    #[test]
+    fn a_short_table_is_never_cut() {
+        // Three rows: no cut leaves two rows on each side.
+        let mut m = doc(&[para(30), (Kind::Table, 120.0), para(3)]);
+        fitting_table(&mut m, 1, 3);
+        assert!(plan(&m, PAGE, 6.0).splits.is_empty());
     }
 
     #[test]

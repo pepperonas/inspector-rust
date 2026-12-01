@@ -62,6 +62,8 @@ mod limits_forecast;
 mod iris;
 mod keepalive;
 mod keys;
+mod lyrics_file;
+mod services;
 mod loc;
 mod loc_export;
 mod logging;
@@ -524,6 +526,9 @@ pub fn run(context: tauri::Context<Wry>) {
             // shortcut is registered, so those win a collision; re-arms the
             // tap when a rule for a single app exists.
             keys::apply(app.handle());
+            // macOS services ("IR: …" in the Finder and the Services menu).
+            #[cfg(target_os = "macos")]
+            services::macos::register(app.handle());
 
             // Touchpad gestures (opt-in; off by default). Starts the OS capture
             // source only when enabled + supported on this platform.
@@ -1033,6 +1038,8 @@ pub fn run(context: tauri::Context<Wry>) {
             commands::logi_refresh,
             commands::logi_set_config,
             commands::actions_approve,
+            commands::services_list,
+            commands::services_refresh,
             commands::keys_get,
             commands::keys_set,
             commands::logi_request_access,

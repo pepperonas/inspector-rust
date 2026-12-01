@@ -255,6 +255,7 @@ import { LogiPanel } from "./LogiPanel";
 import { GlobalShortcutsSection } from "./GlobalShortcutsSection";
 import { GestureBindingsSection } from "./GestureBindingsSection";
 import { KeyRulesSection } from "./KeyRulesSection";
+import { ServicesSection } from "./ServicesSection";
 
 // Must match `expander::DEFAULT_HOTKEY` in the Rust core. `Digit1` is the
 // `1`-row key (not the numpad) — layout-stable everywhere, no dead-key /
@@ -1506,6 +1507,21 @@ export function SettingsPanel({ onBackupImported, jumpTo }: Props = {}) {
                   </div>
                 </Row>
               )}
+            </Section>
+          </div>
+        )
+    ),
+    /* macOS services — "IR: …" in the Finder's context menu. */
+    "services": (
+        IS_MAC && (
+          <div className="mb-6">
+            <Section
+              icon={<MousePointerClick size={16} className="text-[var(--color-accent)]" />}
+              id="services"
+              title={t("settings.section.services")}
+              subtitle={t("set.services.subtitle")}
+            >
+              <ServicesSection />
             </Section>
           </div>
         )

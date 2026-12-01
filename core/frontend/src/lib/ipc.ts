@@ -6359,3 +6359,17 @@ export function keysGet(): Promise<KeysView> {
 export function keysSet(rules: import("./key-rules").KeyRule[]): Promise<KeysView> {
   return invoke("keys_set", { rules });
 }
+
+/** One macOS service ("IR: …") for the list in Settings. */
+export interface ServiceView {
+  id: string;
+  title: string;
+  description: string;
+}
+export function servicesList(): Promise<ServiceView[]> {
+  return invoke("services_list");
+}
+/** Have macOS read the services again; optionally open the keyboard settings. */
+export function servicesRefresh(openSettings: boolean): Promise<void> {
+  return invoke("services_refresh", { openSettings });
+}

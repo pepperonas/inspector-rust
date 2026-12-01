@@ -1,0 +1,3 @@
+/* Titles of the macOS services. Keys are the titles in Info.plist. */
+"IR: Create PDF" = "IR: Create PDF";
+"IR: Get Lyrics" = "IR: Get Lyrics";

@@ -5203,5 +5203,21 @@
   "keys.err.per_app": "Rules for a single app are only available on macOS.",
   "keys.err.taken": "{keys} is already used by {by}.",
   "keys.err.duplicate": "Two active rules use {keys} in the same place.",
-  "keys.err.chain": "The rule on {keys} would send the shortcut of another rule. Rules cannot trigger each other."
+  "keys.err.chain": "The rule on {keys} would send the shortcut of another rule. Rules cannot trigger each other.",
+  "settings.section.services": "macOS services",
+  "set.services.subtitle": "“IR: …” entries in the Finder's context menu (Services) for the selected files.",
+  "set.services.help": "Right-click a file in the Finder → Services. macOS shows an entry only for files it fits. Switch single entries off or give them a shortcut in System Settings → Keyboard → Keyboard Shortcuts → Services.",
+  "set.services.open": "Open keyboard settings",
+  "set.services.refresh": "Register again",
+  "set.services.refreshed": "Registered — new entries can take a moment to appear.",
+  "services.desc.pdf": "Text, Markdown, HTML, Word, spreadsheets and source files → a PDF next to the file.",
+  "services.desc.lyrics": "Audio files → lyrics as a text file next to the file and on the clipboard (from the file, else from the catalogue).",
+  "services.wants.pdf": "Select text, Markdown, HTML, Word or spreadsheet files.",
+  "services.wants.lyrics": "Select audio files (mp3, m4a, flac, wav …).",
+  "services.nothing": "Nothing to do",
+  "services.lyrics.listening": "Identifying the song…",
+  "services.lyrics.saved": "Lyrics copied · {file}",
+  "services.lyrics.copied_only": "Lyrics copied (the file could not be written)",
+  "services.lyrics.none": "No lyrics found",
+  "services.lyrics.none_hint": "{song} — “transcribe” writes down the vocals locally."
 }

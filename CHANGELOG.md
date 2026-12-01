@@ -6,6 +6,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.270.0] — 2026-12-01
+
+### Added
+- **macOS services.** The Finder's context menu (Services) now has "IR: Create PDF" for text, Markdown, HTML, Word and spreadsheet files and "IR: Get Lyrics" for audio files. macOS shows each entry only for files it fits; entries can be switched off or given a shortcut in System Settings → Keyboard → Keyboard Shortcuts → Services. Settings → macOS services lists them.
+- **Lyrics for an audio file**: taken from the file if it carries them, else from the catalogue by the file's title and artist, else by recognising the song from the file. The result is a text file next to the audio file and on the clipboard.
+
+### Changed
+- `2pdf --smart`: a table may now be cut between rows (the head repeats) even when it would fit on one page, if that fills a page that would otherwise stay largely empty. A table-heavy 20-page document came out at 18 pages; the README at 75 instead of 102.
+- `2pdf --smart`: the room left under the last table row that fits no longer counts as empty space, so the page before such a table is filled instead of ending early.
+
+### Fixed
+- `2pdf`: a document whose headings contain umlauts or other non-ASCII letters gets its PDF outline (bookmarks) again.
+- `2pdf`: a narrow table column no longer breaks its words letter by letter. Table cells break at word boundaries; links and code in cells still break anywhere.
+
 ## [0.269.0] — 2026-11-30
 
 Second step of the BetterTouchTool programme: shortcuts of your own.

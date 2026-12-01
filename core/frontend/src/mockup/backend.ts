@@ -1196,6 +1196,13 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
     case "get_window_size_preference": return "medium";
     case "get_window_snap_config": return { enabled: true, dwell_ms: 350 };
     case "list_action_hotkeys": return [];
+    case "services_list":
+      return [
+        { id: "pdf", title: "IR: Create PDF", description: "Text, Markdown, HTML, Word, spreadsheets and source files → a PDF next to the file." },
+        { id: "lyrics", title: "IR: Get Lyrics", description: "Audio files → lyrics as a text file next to the file and on the clipboard." },
+      ];
+    case "services_refresh":
+      return null;
     case "keys_get":
     case "keys_set":
       return {

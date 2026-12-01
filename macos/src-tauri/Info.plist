@@ -19,5 +19,49 @@
 <dict>
 	<key>LSUIElement</key>
 	<true/>
+	<!-- macOS services ("IR: …" in the Finder's context menu). The list lives
+	     in core/rust-lib/src/services.rs; a test there keeps this block equal. -->
+	<key>NSServices</key>
+	<array>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict>
+				<key>default</key>
+				<string>IR: Create PDF</string>
+			</dict>
+			<key>NSMessage</key>
+			<string>irPdf</string>
+			<key>NSPortName</key>
+			<string>InspectorRust</string>
+			<key>NSRequiredContext</key>
+			<dict/>
+			<key>NSSendFileTypes</key>
+			<array>
+				<string>public.text</string>
+				<string>org.openxmlformats.wordprocessingml.document</string>
+				<string>com.microsoft.word.doc</string>
+				<string>org.openxmlformats.spreadsheetml.sheet</string>
+				<string>com.microsoft.excel.xls</string>
+				<string>org.oasis-open.opendocument.spreadsheet</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict>
+				<key>default</key>
+				<string>IR: Get Lyrics</string>
+			</dict>
+			<key>NSMessage</key>
+			<string>irLyrics</string>
+			<key>NSPortName</key>
+			<string>InspectorRust</string>
+			<key>NSRequiredContext</key>
+			<dict/>
+			<key>NSSendFileTypes</key>
+			<array>
+				<string>public.audio</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

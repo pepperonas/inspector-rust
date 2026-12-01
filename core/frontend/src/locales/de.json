@@ -5203,5 +5203,21 @@
   "keys.err.per_app": "Regeln für ein einzelnes Programm gibt es nur auf dem Mac.",
   "keys.err.taken": "{keys} ist bereits belegt: {by}.",
   "keys.err.duplicate": "Zwei aktive Regeln nutzen {keys} am selben Ort.",
-  "keys.err.chain": "Die Regel auf {keys} würde den Kurzbefehl einer anderen Regel senden. Regeln können sich nicht gegenseitig auslösen."
+  "keys.err.chain": "Die Regel auf {keys} würde den Kurzbefehl einer anderen Regel senden. Regeln können sich nicht gegenseitig auslösen.",
+  "settings.section.services": "macOS-Dienste",
+  "set.services.subtitle": "Einträge „IR: …“ im Rechtsklick-Menü des Finders (Dienste) für die ausgewählten Dateien.",
+  "set.services.help": "Datei im Finder rechtsklicken → Dienste. macOS zeigt einen Eintrag nur bei passenden Dateien. Einzelne Einträge abschalten oder mit einem Kurzbefehl belegen: Systemeinstellungen → Tastatur → Tastaturkurzbefehle → Dienste.",
+  "set.services.open": "Tastatur-Einstellungen öffnen",
+  "set.services.refresh": "Neu anmelden",
+  "set.services.refreshed": "Angemeldet — neue Einträge erscheinen manchmal erst nach einem Moment.",
+  "services.desc.pdf": "Text, Markdown, HTML, Word, Tabellen und Quelltext → ein PDF neben der Datei.",
+  "services.desc.lyrics": "Audiodateien → Songtext als Textdatei neben der Datei und in der Zwischenablage (aus der Datei, sonst aus dem Katalog).",
+  "services.wants.pdf": "Text-, Markdown-, HTML-, Word- oder Tabellendateien auswählen.",
+  "services.wants.lyrics": "Audiodateien auswählen (mp3, m4a, flac, wav …).",
+  "services.nothing": "Nichts zu tun",
+  "services.lyrics.listening": "Song wird erkannt…",
+  "services.lyrics.saved": "Songtext kopiert · {file}",
+  "services.lyrics.copied_only": "Songtext kopiert (die Datei ließ sich nicht schreiben)",
+  "services.lyrics.none": "Kein Songtext gefunden",
+  "services.lyrics.none_hint": "{song} — „transcribe“ schreibt den Gesang lokal mit."
 }

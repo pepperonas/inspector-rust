@@ -216,7 +216,11 @@ const EXTRA_CSS: &str = r#"
 .mrx-titlepage .mrx-abstract { margin: 3rem auto 0; max-width: 32rem; text-align: justify; font-size: 0.95rem; }
 .mrx-titlepage .mrx-abstract-label { font-weight: 600; text-align: center; margin-bottom: 0.5rem; }
 @media print { body { max-width: none; } }
-a, p, li, td, th { overflow-wrap: anywhere; }
+a, p, li { overflow-wrap: anywhere; }
+/* Cells break at word boundaries: with `anywhere` a narrow column shrinks to
+   one character and its words stand letter under letter. */
+td, th { overflow-wrap: break-word; }
+td a, td code, th a, th code { overflow-wrap: anywhere; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .ir-pagebreak { height: 0; margin: 0; padding: 0; break-after: page; page-break-after: always; }
 pre code { white-space: pre-wrap; }
@@ -844,11 +848,24 @@ pub fn assemble(parts: Parts, opts: &RenderOpts) -> Document {
     // One tiny, invisible jump link per heading: WebKit resolves each to a
     // page position in the PDF, which is where the outline entries point
     // (the links themselves are taken out again).
+    // The links aim at an empty marker inside each heading, not at the
+    // heading's own id: WebKit writes no destination for a fragment with
+    // non-ASCII letters ("#stärken"), and a document with umlauts in its
+    // headings then got no outline at all.
     if !headings.is_empty() {
-        body.push_str("<div class=\"ir-outline\" aria-hidden=\"true\">");
-        for h in &headings {
-            body.push_str(&format!("<a href=\"#{}\">&nbsp;</a>", esc(&h.id)));
+        let mut links = String::new();
+        for (n, h) in headings.iter().enumerate() {
+            let needle = format!(" id=\"{}\">", esc(&h.id));
+            match body.find(&needle) {
+                Some(at) => {
+                    body.insert_str(at + needle.len(), &format!("<span id=\"ir-o-{n}\"></span>"));
+                    links.push_str(&format!("<a href=\"#ir-o-{n}\">&nbsp;</a>"));
+                }
+                None => links.push_str(&format!("<a href=\"#{}\">&nbsp;</a>", esc(&h.id))),
+            }
         }
+        body.push_str("<div class=\"ir-outline\" aria-hidden=\"true\">");
+        body.push_str(&links);
         body.push_str("</div>\n");
     }
 
@@ -969,8 +986,10 @@ const SMART_JS: &str = r#"(() => {
     const tall = el => { const [t, b] = box(el); return b - t > page * 0.95; };
     const block = (el, breakEl, kind, extra) => push(el, breakEl, kind, Object.assign({ lines: tall(el) ? lineBottoms(el) : [] }, extra || {}));
     const table = el => {
-      if (!tall(el)) return push(el, el, 'table');
       const rows = Array.from(el.querySelectorAll('tr')).filter(tr => tr.closest('table') === el && !tr.closest('thead'));
+      // Rows are measured for every table that could be cut at all: one that
+      // fits a page may still be cut when that fills the page before it.
+      if (!tall(el) && rows.length < 4) return push(el, el, 'table');
       const head = el.tHead ? el.tHead.getBoundingClientRect().height : 0;
       const physical = rows.length > 0 && !el.querySelector('[colspan],[rowspan]') && !el.querySelector('table');
       push(el, el, 'table', { rows: rows.map(tr => r2(box(tr)[1])), head: r2(head), physical });
@@ -1578,6 +1597,12 @@ mod macos {
             resize(width, page);
         }
         let plan = eval_string(webview, &format!("window.__irMeasure({page})"), Duration::from_secs(20))
+            .inspect(|json| {
+                // Development: the measured blocks, to replay a plan offline.
+                if let Ok(file) = std::env::var("IR_MD_MEASURED") {
+                    let _ = std::fs::write(file, json);
+                }
+            })
             .and_then(|json| serde_json::from_str::<crate::md_paginate::Measured>(&json).ok())
             .map(|m| crate::md_paginate::plan(&m, page, safety * page));
         let applied = plan.as_ref().and_then(|p| {
@@ -2620,7 +2645,7 @@ mod tests {
         let html = render_html("# Hello\n\nworld");
         assert!(html.starts_with("<!DOCTYPE html>"));
         assert!(html.contains("<style>"));
-        assert!(html.contains("<h1 id=\"hello\">Hello</h1>"));
+        assert!(html.contains("<h1 id=\"hello\"><span id=\"ir-o-0\"></span>Hello</h1>"));
         assert!(html.contains("<p>world</p>"));
     }
 
@@ -2974,15 +2999,18 @@ mod tests {
         assert_eq!(unique_slug(&mut seen, "setup".into()), "setup-2");
 
         let d = build_document("# Start\n\n## Mit `code` drin\n\n## Start\n\n[hoch](#start)", None, false);
-        assert!(d.html.contains("<h1 id=\"start\">"), "{}", &d.html[d.html.len() - 600..]);
-        assert!(d.html.contains("<h2 id=\"mit-code-drin\">"));
-        assert!(d.html.contains("<h2 id=\"start-1\">"));
+        assert!(d.html.contains("<h1 id=\"start\"><span id=\"ir-o-0\"></span>"), "{}", &d.html[d.html.len() - 600..]);
+        assert!(d.html.contains("<h2 id=\"mit-code-drin\"><span id=\"ir-o-1\"></span>"));
+        assert!(d.html.contains("<h2 id=\"start-1\"><span id=\"ir-o-2\"></span>"));
+        // Umlauts in a heading: the outline link must not carry them.
+        let u = build_document("# Stärken und Schwächen\n\nText", None, false);
+        assert!(u.html.contains("<a href=\"#ir-o-0\">") && !u.html.contains("href=\"#stärken"));
         assert_eq!(
             d.headings.iter().map(|h| (h.level, h.title.as_str(), h.id.as_str())).collect::<Vec<_>>(),
             vec![(1, "Start", "start"), (2, "Mit code drin", "mit-code-drin"), (2, "Start", "start-1")]
         );
         // One invisible jump link per heading, for the outline.
-        assert!(d.html.contains("<div class=\"ir-outline\" aria-hidden=\"true\"><a href=\"#start\">&nbsp;</a><a href=\"#mit-code-drin\">&nbsp;</a><a href=\"#start-1\">&nbsp;</a></div>"));
+        assert!(d.html.contains("<div class=\"ir-outline\" aria-hidden=\"true\"><a href=\"#ir-o-0\">&nbsp;</a><a href=\"#ir-o-1\">&nbsp;</a><a href=\"#ir-o-2\">&nbsp;</a></div>"));
         assert_eq!(d.title.as_deref(), Some("Start"));
         // No headings, no block.
         assert!(!build_document("nur Text", None, false).html.contains("class=\"ir-outline\""));

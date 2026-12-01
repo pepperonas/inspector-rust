@@ -115,6 +115,7 @@ source_sha256() {
            macos/src-tauri/src macos/src-tauri/Cargo.toml \
            macos/src-tauri/tauri.conf.json macos/src-tauri/entitlements.plist \
            macos/src-tauri/build.rs macos/src-tauri/capabilities \
+           macos/src-tauri/Info.plist macos/src-tauri/resources \
            Cargo.toml Cargo.lock pnpm-lock.yaml \
            -type f \( -name '*.rs' -o -name '*.ts' -o -name '*.tsx' \
                    -o -name '*.json' -o -name '*.html' -o -name '*.toml' \
@@ -510,6 +511,10 @@ else
   echo "  ⚠ boom driver not built (${DRIVER_SRC}) — in-app boom install unavailable"
 fi
 
+# Menu titles of the macOS services ("IR: …") in the system language. Before
+# signing, so the signature covers them.
+bash "${REPO_ROOT}/scripts/bundle-services.sh" "${INSTALL_PATH}"
+
 # Bundle the `ir-ocr` helper next to the app binary, before signing so the
 # signature covers it. OCR runs in this separate process because macOS caches
 # the compiled Vision model per binary: the app binary changes every release
@@ -581,6 +586,8 @@ if otool -L "${INSTALL_PATH}/Contents/MacOS/inspector-rust" | grep -q libav; the
   exit 1
 fi
 
+# Have macOS read the app's services again (Finder → Services).
+/System/Library/CoreServices/pbs -update 2>/dev/null || true
 echo "▸ Launching…"
 open "${INSTALL_PATH}"
 

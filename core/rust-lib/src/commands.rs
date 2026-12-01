@@ -5565,51 +5565,25 @@ pub async fn md_to_pdf_run(app: AppHandle, path: Option<String>) -> Result<(), S
         .map_err(|e| format!("md2pdf task: {e}"))?
 }
 
-fn md_to_pdf_run_blocking(app: AppHandle, path: Option<String>) -> Result<(), String> {
-    // Resolve the target paths up front so a bad/empty selection errors
-    // synchronously (the frontend can show it) before we spawn.
-    // `--dark` (first or last word) picks the dark theme; the rest is the path.
-    // `--sign` adds the footer from Settings → Markdown → PDF.
-    let flags = path.as_deref().map(crate::md_to_pdf::split_flags).unwrap_or_default();
-    let opts = {
-        use tauri::Manager;
-        let stored = app
-            .try_state::<DbHandle>()
-            .and_then(|db| settings::get(&db, crate::md_to_pdf::KEY_FOOTER).ok().flatten());
-        let smart = app
-            .try_state::<DbHandle>()
-            .and_then(|db| settings::get(&db, crate::md_to_pdf::KEY_SMART).ok().flatten());
-        let mut opts = crate::md_to_pdf::render_opts(flags.dark, flags.sign, stored.as_deref());
-        opts.smart = crate::md_to_pdf::smart_choice(flags.smart, smart.as_deref());
-        opts
-    };
-    let path = flags.path;
-    let arg_path = path
-        .map(|p| p.trim().trim_matches(|c| c == '"' || c == '\'').to_string())
-        .filter(|p| !p.is_empty())
-        .map(|p| crate::path_arg::expand_user(&p, dirs::home_dir().as_deref()));
-    // Only read the Finder selection when no path was typed (osascript costs
-    // up to its 2 s watchdog, and a typed path wins anyway).
-    let selection = if arg_path.is_some() {
-        Ok(Vec::new())
-    } else {
-        #[cfg(target_os = "macos")]
-        {
-            crate::finder_selection::read()
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            Err("md2pdf: pass a file path (selection reading is macOS-only for now)".to_string())
-        }
-    };
-    if let Err(e) = &selection {
-        if e == crate::finder_selection::ERR_AUTOMATION_DENIED {
-            return Err(e.clone());
-        }
-    }
-    let paths = crate::md_to_pdf::choose_inputs(arg_path, selection, |p| p.is_file(), |p| crate::to_pdf::resolve_kind(p).is_some())?;
+/// The render options for a conversion: the stored footer and the stored
+/// "planned page breaks" choice, with the flags of this call on top.
+pub(crate) fn md2pdf_opts(app: &AppHandle, dark: bool, sign: bool, smart: Option<bool>) -> crate::md_to_pdf::RenderOpts {
+    use tauri::Manager;
+    let stored = app
+        .try_state::<DbHandle>()
+        .and_then(|db| settings::get(&db, crate::md_to_pdf::KEY_FOOTER).ok().flatten());
+    let stored_smart = app
+        .try_state::<DbHandle>()
+        .and_then(|db| settings::get(&db, crate::md_to_pdf::KEY_SMART).ok().flatten());
+    let mut opts = crate::md_to_pdf::render_opts(dark, sign, stored.as_deref());
+    opts.smart = crate::md_to_pdf::smart_choice(smart, stored_smart.as_deref());
+    opts
+}
 
-    let app2 = app.clone();
+/// Convert these files to PDF in the background and report the outcome with
+/// the usual notification (search-bar command, hotkey, macOS service).
+pub(crate) fn md2pdf_convert(app: AppHandle, paths: Vec<std::path::PathBuf>, opts: crate::md_to_pdf::RenderOpts) {
+    let app2 = app;
     std::thread::spawn(move || {
         // macOS: WKWebView render must run on the main thread; bounce
         // through a oneshot channel. Other platforms convert in-thread.
@@ -5638,6 +5612,42 @@ fn md_to_pdf_run_blocking(app: AppHandle, path: Option<String>) -> Result<(), St
         }
         crate::md_to_pdf::notify(&summary);
     });
+}
+
+fn md_to_pdf_run_blocking(app: AppHandle, path: Option<String>) -> Result<(), String> {
+    // Resolve the target paths up front so a bad/empty selection errors
+    // synchronously (the frontend can show it) before we spawn.
+    // `--dark` (first or last word) picks the dark theme; the rest is the path.
+    // `--sign` adds the footer from Settings → Markdown → PDF.
+    let flags = path.as_deref().map(crate::md_to_pdf::split_flags).unwrap_or_default();
+    let opts = md2pdf_opts(&app, flags.dark, flags.sign, flags.smart);
+    let path = flags.path;
+    let arg_path = path
+        .map(|p| p.trim().trim_matches(|c| c == '"' || c == '\'').to_string())
+        .filter(|p| !p.is_empty())
+        .map(|p| crate::path_arg::expand_user(&p, dirs::home_dir().as_deref()));
+    // Only read the Finder selection when no path was typed (osascript costs
+    // up to its 2 s watchdog, and a typed path wins anyway).
+    let selection = if arg_path.is_some() {
+        Ok(Vec::new())
+    } else {
+        #[cfg(target_os = "macos")]
+        {
+            crate::finder_selection::read()
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            Err("md2pdf: pass a file path (selection reading is macOS-only for now)".to_string())
+        }
+    };
+    if let Err(e) = &selection {
+        if e == crate::finder_selection::ERR_AUTOMATION_DENIED {
+            return Err(e.clone());
+        }
+    }
+    let paths = crate::md_to_pdf::choose_inputs(arg_path, selection, |p| p.is_file(), |p| crate::to_pdf::resolve_kind(p).is_some())?;
+
+    md2pdf_convert(app, paths, opts);
     Ok(())
 }
 
@@ -10317,5 +10327,40 @@ mod capture_popup_tests {
         assert!(ipc[..300].contains("run_screenshot_pipeline(&app)"));
         // While the popup is kept, losing focus must not arm its Esc watcher.
         assert!(include_str!("lib.rs").contains("!hotkey::CAPTURE_KEEPS_POPUP.load(Ordering::Relaxed)"));
+    }
+}
+
+/// The macOS services the app offers ("IR: …"), for Settings. Empty where
+/// there are none.
+#[tauri::command]
+pub fn services_list() -> Vec<crate::services::ServiceView> {
+    if cfg!(target_os = "macos") {
+        crate::services::views()
+    } else {
+        Vec::new()
+    }
+}
+
+/// Have macOS read the services again, then open the place where they are
+/// switched on and off (System Settings → Keyboard → Keyboard Shortcuts).
+#[tauri::command]
+pub async fn services_refresh(open_settings: bool) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        tauri::async_runtime::spawn_blocking(move || {
+            crate::services::refresh();
+            if open_settings {
+                let _ = std::process::Command::new("/usr/bin/open")
+                    .arg("x-apple.systempreferences:com.apple.Keyboard-Settings.extension")
+                    .status();
+            }
+        })
+        .await
+        .map_err(|e| e.to_string())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = open_settings;
+        Ok(())
     }
 }

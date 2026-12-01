@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.272.0] — 2026-12-01
+
+### Added
+- **macOS services for folders**: IR: Count Lines of Code, IR: Disk Usage, IR: Repository Statistics (each opens the popup on that folder) and IR: Terminal Here.
+- **macOS services for selected text**, in the Services menu of every app: IR: Translate, IR: QR Code, IR: Save as Snippet (opens the snippet editor with the text), IR: Save as Note.
+
 ## [0.271.0] — 2026-12-01
 
 ### Added

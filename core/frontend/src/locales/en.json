@@ -5244,5 +5244,18 @@
   "services.transcribe.started": "Started for {n} file(s) — the text lands next to each file.",
   "services.song.none": "No song recognised",
   "services.ocr.none": "No text found",
-  "services.ocr.copied": "{n} characters copied"
+  "services.ocr.copied": "{n} characters copied",
+  "services.desc.loc": "A folder → lines of code per language, in the popup (`loc`).",
+  "services.desc.disk": "A folder → what takes the space, in the popup (`disk`).",
+  "services.desc.repo": "A folder with a Git repository → its activity, in the popup (`repo`).",
+  "services.desc.terminal": "A folder → a terminal window there.",
+  "services.desc.translate": "Selected text → the translation in the popup (`tr`).",
+  "services.desc.qr": "Selected text or a link → a QR code in the popup (`qr`).",
+  "services.desc.snippet": "Selected text → a new snippet, opened in the editor to give it an abbreviation.",
+  "services.desc.note": "Selected text → a new note.",
+  "services.wants.loc": "Select a folder.",
+  "services.wants.disk": "Select a folder.",
+  "services.wants.repo": "Select a folder.",
+  "services.wants.terminal": "Select a folder.",
+  "services.wants.text": "Select some text first."
 }

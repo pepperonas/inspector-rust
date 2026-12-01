@@ -219,6 +219,142 @@
 				<string>public.image</string>
 			</array>
 		</dict>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict>
+				<key>default</key>
+				<string>IR: Count Lines of Code</string>
+			</dict>
+			<key>NSMessage</key>
+			<string>irLoc</string>
+			<key>NSPortName</key>
+			<string>InspectorRust</string>
+			<key>NSRequiredContext</key>
+			<dict/>
+			<key>NSSendFileTypes</key>
+			<array>
+				<string>public.folder</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict>
+				<key>default</key>
+				<string>IR: Disk Usage</string>
+			</dict>
+			<key>NSMessage</key>
+			<string>irDisk</string>
+			<key>NSPortName</key>
+			<string>InspectorRust</string>
+			<key>NSRequiredContext</key>
+			<dict/>
+			<key>NSSendFileTypes</key>
+			<array>
+				<string>public.folder</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict>
+				<key>default</key>
+				<string>IR: Repository Statistics</string>
+			</dict>
+			<key>NSMessage</key>
+			<string>irRepo</string>
+			<key>NSPortName</key>
+			<string>InspectorRust</string>
+			<key>NSRequiredContext</key>
+			<dict/>
+			<key>NSSendFileTypes</key>
+			<array>
+				<string>public.folder</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict>
+				<key>default</key>
+				<string>IR: Terminal Here</string>
+			</dict>
+			<key>NSMessage</key>
+			<string>irTerminal</string>
+			<key>NSPortName</key>
+			<string>InspectorRust</string>
+			<key>NSRequiredContext</key>
+			<dict/>
+			<key>NSSendFileTypes</key>
+			<array>
+				<string>public.folder</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict>
+				<key>default</key>
+				<string>IR: Translate</string>
+			</dict>
+			<key>NSMessage</key>
+			<string>irTranslate</string>
+			<key>NSPortName</key>
+			<string>InspectorRust</string>
+			<key>NSRequiredContext</key>
+			<dict/>
+			<key>NSSendTypes</key>
+			<array>
+				<string>NSStringPboardType</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict>
+				<key>default</key>
+				<string>IR: QR Code</string>
+			</dict>
+			<key>NSMessage</key>
+			<string>irQr</string>
+			<key>NSPortName</key>
+			<string>InspectorRust</string>
+			<key>NSRequiredContext</key>
+			<dict/>
+			<key>NSSendTypes</key>
+			<array>
+				<string>NSStringPboardType</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict>
+				<key>default</key>
+				<string>IR: Save as Snippet</string>
+			</dict>
+			<key>NSMessage</key>
+			<string>irSnippet</string>
+			<key>NSPortName</key>
+			<string>InspectorRust</string>
+			<key>NSRequiredContext</key>
+			<dict/>
+			<key>NSSendTypes</key>
+			<array>
+				<string>NSStringPboardType</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict>
+				<key>default</key>
+				<string>IR: Save as Note</string>
+			</dict>
+			<key>NSMessage</key>
+			<string>irNote</string>
+			<key>NSPortName</key>
+			<string>InspectorRust</string>
+			<key>NSRequiredContext</key>
+			<dict/>
+			<key>NSSendTypes</key>
+			<array>
+				<string>NSStringPboardType</string>
+			</array>
+		</dict>
 	</array>
 </dict>
 </plist>

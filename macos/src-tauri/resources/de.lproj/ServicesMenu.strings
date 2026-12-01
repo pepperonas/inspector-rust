@@ -10,3 +10,11 @@
 "IR: Cut Out Subject" = "IR: Freistellen";
 "IR: Recognise Text" = "IR: Text erkennen";
 "IR: Open in Editor" = "IR: Im Editor öffnen";
+"IR: Count Lines of Code" = "IR: Codezeilen zählen";
+"IR: Disk Usage" = "IR: Speicherbelegung";
+"IR: Repository Statistics" = "IR: Repo-Statistik";
+"IR: Terminal Here" = "IR: Terminal hier";
+"IR: Translate" = "IR: Übersetzen";
+"IR: QR Code" = "IR: QR-Code";
+"IR: Save as Snippet" = "IR: Als Snippet speichern";
+"IR: Save as Note" = "IR: Als Notiz speichern";

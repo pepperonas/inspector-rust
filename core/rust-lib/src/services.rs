@@ -27,7 +27,21 @@ pub const MAX_FILES: usize = 50;
 pub enum Input {
     /// Files of these uniform types (`NSSendFileTypes`).
     Files(&'static [&'static str]),
+    /// Folders (`NSSendFileTypes` = `public.folder`).
+    Folders,
+    /// Text selected in any app (`NSSendTypes`).
+    Text,
 }
+
+/// The pasteboard type of a folder and of plain text in the plist.
+#[cfg(test)]
+pub const FOLDER_TYPE: &str = "public.folder";
+#[cfg(test)]
+pub const TEXT_TYPE: &str = "NSStringPboardType";
+/// Selected text handled per call; longer text is cut.
+pub const MAX_TEXT_CHARS: usize = 100_000;
+/// Text that goes into the search field (translate, QR code).
+pub const MAX_QUERY_CHARS: usize = 4_000;
 
 #[derive(Debug, Clone, Copy)]
 pub struct ServiceSpec {
@@ -125,7 +139,67 @@ pub const SERVICES: &[ServiceSpec] = &[
         title_de: "IR: Im Editor öffnen",
         input: Input::Files(&["public.image"]),
     },
+    ServiceSpec {
+        id: "loc",
+        message: "irLoc",
+        title_en: "IR: Count Lines of Code",
+        title_de: "IR: Codezeilen zählen",
+        input: Input::Folders,
+    },
+    ServiceSpec {
+        id: "disk",
+        message: "irDisk",
+        title_en: "IR: Disk Usage",
+        title_de: "IR: Speicherbelegung",
+        input: Input::Folders,
+    },
+    ServiceSpec {
+        id: "repo",
+        message: "irRepo",
+        title_en: "IR: Repository Statistics",
+        title_de: "IR: Repo-Statistik",
+        input: Input::Folders,
+    },
+    ServiceSpec {
+        id: "terminal",
+        message: "irTerminal",
+        title_en: "IR: Terminal Here",
+        title_de: "IR: Terminal hier",
+        input: Input::Folders,
+    },
+    ServiceSpec {
+        id: "translate",
+        message: "irTranslate",
+        title_en: "IR: Translate",
+        title_de: "IR: Übersetzen",
+        input: Input::Text,
+    },
+    ServiceSpec {
+        id: "qr",
+        message: "irQr",
+        title_en: "IR: QR Code",
+        title_de: "IR: QR-Code",
+        input: Input::Text,
+    },
+    ServiceSpec {
+        id: "snippet",
+        message: "irSnippet",
+        title_en: "IR: Save as Snippet",
+        title_de: "IR: Als Snippet speichern",
+        input: Input::Text,
+    },
+    ServiceSpec {
+        id: "note",
+        message: "irNote",
+        title_en: "IR: Save as Note",
+        title_de: "IR: Als Notiz speichern",
+        input: Input::Text,
+    },
 ];
+
+pub fn by_id(id: &str) -> Option<&'static ServiceSpec> {
+    SERVICES.iter().find(|s| s.id == id)
+}
 
 pub fn by_message(message: &str) -> Option<&'static ServiceSpec> {
     SERVICES.iter().find(|s| s.message == message)
@@ -141,6 +215,8 @@ pub fn takes(id: &str, path: &Path) -> bool {
         "audioswap" => crate::audio_swap::is_video_path(path),
         "optimize" => has_ext(path, &["png", "jpg", "jpeg"]),
         "half" | "cutout" | "ocr" | "editor" => has_ext(path, IMAGE_EXTS),
+        // Folder services take any folder (that it is one is checked apart).
+        "loc" | "disk" | "repo" | "terminal" => true,
         _ => false,
     }
 }
@@ -154,7 +230,7 @@ fn has_ext(path: &Path, exts: &[&str]) -> bool {
 
 /// Services that open a window work on one file: the first.
 pub fn single_file(id: &str) -> bool {
-    matches!(id, "audioswap" | "trim" | "editor")
+    matches!(id, "audioswap" | "trim" | "editor" | "loc" | "disk" | "repo" | "terminal")
 }
 
 /// Half of a picture's size, never below one pixel.
@@ -164,6 +240,9 @@ pub fn half_size(width: u32, height: u32) -> (u32, u32) {
 
 /// The files of a call that the service will work on, and how many were left
 /// out (wrong type, not a file, over the limit).
+///
+/// `is_file` answers "is this the kind of thing the service works on": a
+/// file, or a folder for the folder services.
 pub fn accept(id: &str, paths: &[PathBuf], is_file: impl Fn(&Path) -> bool) -> (Vec<PathBuf>, usize) {
     let mut seen = std::collections::HashSet::new();
     let good: Vec<PathBuf> = paths
@@ -202,7 +281,8 @@ fn toast(app: &AppHandle, kind: &str, on: bool, title: String, subtitle: String)
 
 /// Run a service on files. Returns at once; the work happens on a worker.
 pub fn run_files(app: &AppHandle, id: &'static str, paths: Vec<PathBuf>) {
-    let (mut files, left) = accept(id, &paths, |p| p.is_file());
+    let folders = by_id(id).is_some_and(|s| s.input == Input::Folders);
+    let (mut files, left) = accept(id, &paths, |p| if folders { p.is_dir() } else { p.is_file() });
     if single_file(id) {
         files.truncate(1);
     }
@@ -318,6 +398,19 @@ fn act(app: &AppHandle, id: &'static str, files: Vec<PathBuf>) {
             crate::image_ops::resize_file_to_neighbor(f, w, h).map(|_| ()).map_err(|e| e.to_string())
         }),
         "cutout" => per_file(&|f| crate::commands::cut_out_image_file_blocking(f.to_string_lossy().into_owned()).map(|_| ())),
+        "loc" | "disk" | "repo" => {
+            let Some(dir) = files.into_iter().next() else { return };
+            open_command(app, Handoff { query: format!("{id} {}", dir.display()), run: true, ..Handoff::default() });
+        }
+        "terminal" => {
+            let Some(dir) = files.into_iter().next() else { return };
+            #[cfg(target_os = "macos")]
+            if let Err(e) = crate::finder_selection::open_terminal_at(dir) {
+                toast(app, "file", false, title_of(id), e);
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = dir;
+        }
         "ocr" => {
             let mut texts = Vec::new();
             let mut failed = 0;
@@ -340,6 +433,83 @@ fn act(app: &AppHandle, id: &'static str, files: Vec<PathBuf>) {
             let chars = text.chars().count();
             let _ = crate::commands::commit_transformed_text(app.clone(), text, None, None);
             toast(app, "copy", true, title_of(id), tf("services.ocr.copied", &[("n", &chars.to_string())]));
+        }
+        _ => {}
+    }
+}
+
+/// What a service hands to the popup: a command for the search field, or
+/// text for a new snippet.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Handoff {
+    /// Goes into the search field.
+    pub query: String,
+    /// Run it (as Enter would) instead of only showing it.
+    pub run: bool,
+    /// Body of a new snippet: opens the Snippets tab with the editor.
+    pub snippet: Option<String>,
+}
+
+static HANDOFF: parking_lot::Mutex<Option<Handoff>> = parking_lot::Mutex::new(None);
+
+/// The waiting handoff, once (the popup asks when it is told and when it starts).
+pub fn take_handoff() -> Option<Handoff> {
+    HANDOFF.lock().take()
+}
+
+/// Show the popup and give it this handoff.
+fn open_command(app: &AppHandle, handoff: Handoff) {
+    use tauri::Emitter;
+    *HANDOFF.lock() = Some(handoff);
+    let app2 = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Err(e) = crate::hotkey::show_popup(&app2) {
+            tracing::warn!("service: popup not shown: {e:#}");
+        }
+        let _ = app2.emit("service-handoff", ());
+    });
+}
+
+/// Selected text as it goes into the search field: one line (line breaks
+/// become the marker the field shows for them, or spaces), cut to a length
+/// the field can hold.
+pub fn query_text(text: &str, keep_breaks: bool) -> String {
+    let lines: Vec<&str> = text.trim().lines().map(str::trim_end).collect();
+    let joined = lines.join(if keep_breaks { "↵" } else { " " });
+    joined.chars().take(MAX_QUERY_CHARS).collect()
+}
+
+/// A note's title: the first line that says something, shortened.
+pub fn note_title(text: &str) -> String {
+    let first = text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or_default();
+    let mut title: String = first.chars().take(60).collect();
+    if first.chars().count() > 60 {
+        title.push('…');
+    }
+    title
+}
+
+/// Run a service on selected text.
+pub fn run_text(app: &AppHandle, id: &'static str, text: String) {
+    let text: String = text.chars().take(MAX_TEXT_CHARS).collect();
+    tracing::info!("service {id}: {} character(s)", text.chars().count());
+    if text.trim().is_empty() {
+        toast(app, "file", false, t("services.nothing"), t("services.wants.text"));
+        return;
+    }
+    match id {
+        "translate" => open_command(app, Handoff { query: format!("tr {}", query_text(&text, true)), ..Handoff::default() }),
+        "qr" => open_command(app, Handoff { query: format!("qr {}", query_text(&text, false)), ..Handoff::default() }),
+        "snippet" => open_command(app, Handoff { snippet: Some(text.trim().to_string()), ..Handoff::default() }),
+        "note" => {
+            use tauri::Manager;
+            let Some(db) = app.try_state::<crate::db::DbHandle>() else { return };
+            match crate::notes::create_text(&db, &note_title(&text), text.trim(), "") {
+                Ok(_) => {
+                    toast(app, "copy", true, title_of(id), note_title(&text));
+                }
+                Err(e) => toast(app, "file", false, title_of(id), e.to_string()),
+            }
         }
         _ => {}
     }
@@ -512,6 +682,15 @@ pub mod macos {
         out
     }
 
+    /// The plain text on a service call's pasteboard.
+    unsafe fn text_on(pboard: *mut AnyObject) -> Option<String> {
+        if pboard.is_null() {
+            return None;
+        }
+        let s: *mut AnyObject = msg_send![pboard, stringForType: nsstring("public.utf8-plain-text")];
+        text(s)
+    }
+
     /// Every service method: which one was called is in the selector.
     extern "C-unwind" fn handle(
         _this: &AnyObject,
@@ -525,11 +704,18 @@ pub mod macos {
         let (Some(spec), Some(app)) = (by_message(message), APP.get()) else {
             return;
         };
-        // SAFETY: `pboard` is the pasteboard AppKit hands to a service method,
-        // valid for this call; it is only read, on the main thread.
-        let files = objc2::rc::autoreleasepool(|_| unsafe { files_on(pboard) });
+        // SAFETY (both reads below): `pboard` is the pasteboard AppKit hands
+        // to a service method, valid for this call; it is only read, on the
+        // main thread.
         match spec.input {
-            Input::Files(_) => run_files(app, spec.id, files),
+            Input::Files(_) | Input::Folders => {
+                let files = objc2::rc::autoreleasepool(|_| unsafe { files_on(pboard) });
+                run_files(app, spec.id, files);
+            }
+            Input::Text => {
+                let text = objc2::rc::autoreleasepool(|_| unsafe { text_on(pboard) });
+                run_text(app, spec.id, text.unwrap_or_default());
+            }
         }
     }
 
@@ -594,8 +780,14 @@ mod tests {
         for (chunk, s) in chunks.iter().zip(SERVICES) {
             assert!(chunk.trim_start().starts_with(&format!("<string>{}</string>", s.message)), "{}", s.id);
             assert!(chunk.contains(&format!("<string>{PORT_NAME}</string>")), "{}: port name", s.id);
-            let Input::Files(types) = s.input;
-            assert_eq!(strings_after(chunk, "NSSendFileTypes"), types, "{}", s.id);
+            match s.input {
+                Input::Files(types) => assert_eq!(strings_after(chunk, "NSSendFileTypes"), types, "{}", s.id),
+                Input::Folders => assert_eq!(strings_after(chunk, "NSSendFileTypes"), [FOLDER_TYPE], "{}", s.id),
+                Input::Text => {
+                    assert_eq!(strings_after(chunk, "NSSendTypes"), [TEXT_TYPE], "{}", s.id);
+                    assert!(!chunk.contains("NSSendFileTypes"), "{}: text only", s.id);
+                }
+            }
         }
         // Each title stands in the plist once, as the menu item.
         for s in SERVICES {
@@ -621,7 +813,8 @@ mod tests {
         for s in SERVICES {
             assert!(ids.insert(s.id) && messages.insert(s.message), "{}", s.id);
             assert!(s.message.starts_with("ir") && s.message.chars().all(|c| c.is_ascii_alphanumeric()));
-            for key in [format!("services.desc.{}", s.id), format!("services.wants.{}", s.id)] {
+            let wants = if s.input == Input::Text { "services.wants.text".to_string() } else { format!("services.wants.{}", s.id) };
+            for key in [format!("services.desc.{}", s.id), wants] {
                 for lang in [crate::i18n::Lang::En, crate::i18n::Lang::De] {
                     assert_ne!(crate::i18n::t_in(lang, &key), key, "{key} missing");
                 }
@@ -659,8 +852,7 @@ mod tests {
             assert!(!take(id, "/a/p.heic") && !take(id, "/a/p.pdf") && !take(id, "/a/p"), "{id}");
         }
         // Every service in the list has a rule (none falls through to "nothing").
-        for s in SERVICES {
-            let Input::Files(_) = s.input;
+        for s in SERVICES.iter().filter(|s| matches!(s.input, Input::Files(_))) {
             let samples = ["/a/x.md", "/a/x.mp3", "/a/x.mp4", "/a/x.png"];
             assert!(samples.iter().any(|f| take(s.id, f)), "{} takes no file at all", s.id);
         }
@@ -673,6 +865,41 @@ mod tests {
         assert_eq!(half_size(800, 601), (400, 300));
         assert_eq!(half_size(1, 1), (1, 1));
         assert_eq!(half_size(3, 1), (1, 1));
+    }
+
+    #[test]
+    fn folder_services_take_folders_and_only_one() {
+        let paths = vec![PathBuf::from("/code/app"), PathBuf::from("/code/notes.md")];
+        let is_dir = |p: &Path| p.ends_with("app");
+        for id in ["loc", "disk", "repo", "terminal"] {
+            assert_eq!(by_id(id).unwrap().input, Input::Folders, "{id}");
+            assert_eq!(accept(id, &paths, is_dir).0, vec![PathBuf::from("/code/app")], "{id}");
+            assert!(single_file(id), "{id}");
+        }
+    }
+
+    #[test]
+    fn selected_text_becomes_one_line_for_the_search_field() {
+        assert_eq!(query_text("  Hallo\n\nWelt  \n", true), "Hallo↵↵Welt");
+        assert_eq!(query_text("https://a.example\nzwei", false), "https://a.example zwei");
+        let long = "x".repeat(MAX_QUERY_CHARS + 50);
+        assert_eq!(query_text(&long, false).chars().count(), MAX_QUERY_CHARS);
+        // Cut on characters, not bytes.
+        assert_eq!(query_text(&"ä".repeat(MAX_QUERY_CHARS + 1), true).chars().count(), MAX_QUERY_CHARS);
+    }
+
+    #[test]
+    fn a_note_is_titled_by_its_first_line() {
+        assert_eq!(note_title("\n  Einkauf  \nMilch"), "Einkauf");
+        assert_eq!(note_title(&"a".repeat(80)), format!("{}…", "a".repeat(60)));
+        assert_eq!(note_title("   "), "");
+    }
+
+    #[test]
+    fn a_handoff_is_taken_once() {
+        *HANDOFF.lock() = Some(Handoff { query: "loc /x".into(), run: true, snippet: None });
+        assert_eq!(take_handoff().unwrap().query, "loc /x");
+        assert!(take_handoff().is_none());
     }
 
     #[test]

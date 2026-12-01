@@ -20,6 +20,16 @@ macOS shows an entry only when the selection fits it. Each entry can be switched
 | IR: Cut Out Subject | pictures | the subject without background as a PNG in Downloads |
 | IR: Recognise Text | pictures | the text on the clipboard and in the history |
 | IR: Open in Editor | one picture | the screenshot editor |
+| IR: Count Lines of Code | one folder | the popup with `loc <folder>` |
+| IR: Disk Usage | one folder | the popup with `disk <folder>` |
+| IR: Repository Statistics | one folder | the popup with `repo <folder>` |
+| IR: Terminal Here | one folder | a terminal window in that folder |
+| IR: Translate | selected text | the popup with the translation (`tr`) |
+| IR: QR Code | selected text | the popup with the QR code (`qr`) |
+| IR: Save as Snippet | selected text | the Snippets tab with a new snippet holding the text |
+| IR: Save as Note | selected text | a new note |
+
+The text entries are in the Services menu of every app (*App name* → Services, or the context menu of a selection).
 
 Entries that open a window take the first selected file. Pictures are png, jpg, webp, gif and bmp.
 

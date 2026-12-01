@@ -1201,6 +1201,8 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
         { id: "pdf", title: "IR: Create PDF", description: "Text, Markdown, HTML, Word, spreadsheets and source files → a PDF next to the file." },
         { id: "lyrics", title: "IR: Get Lyrics", description: "Audio files → lyrics as a text file next to the file and on the clipboard." },
       ];
+    case "services_take_handoff":
+      return null;
     case "services_refresh":
       return null;
     case "keys_get":

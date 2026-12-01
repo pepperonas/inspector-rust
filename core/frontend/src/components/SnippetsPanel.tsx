@@ -39,6 +39,9 @@ interface Props {
   snippets: Snippet[];
   categories: SnippetCategory[];
   onRefresh: () => void;
+  /** Text for a new snippet (from the macOS service); a new nonce opens the
+   *  editor with it again. */
+  prefill?: { body: string; nonce: number } | null;
 }
 
 interface FormState {
@@ -55,9 +58,15 @@ type Filter = null | -1 | number;
 
 const EMPTY_FORM: FormState = { id: null, abbreviation: "", title: "", body: "", categoryId: null };
 
-export function SnippetsPanel({ snippets, categories, onRefresh }: Props) {
+export function SnippetsPanel({ snippets, categories, onRefresh, prefill }: Props) {
   useT();
   const [form, setForm] = useState<FormState | null>(null);
+  const prefillNonce = prefill?.nonce;
+  useEffect(() => {
+    if (prefill) setForm({ ...EMPTY_FORM, body: prefill.body });
+    // Keyed on the nonce: the same text handed over twice opens twice.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefillNonce]);
   const [filter, setFilter] = useState<Filter>(null);
   const [managing, setManaging] = useState(false);
   const [importStatus, setImportStatus] = useState<

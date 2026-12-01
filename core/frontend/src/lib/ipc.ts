@@ -6378,3 +6378,13 @@ export function servicesRefresh(openSettings: boolean): Promise<void> {
 export function trimTakePreset(): Promise<string | null> {
   return invoke("trim_take_preset");
 }
+
+/** What a macOS service handed to the popup; taken once. */
+export interface ServiceHandoff {
+  query: string;
+  run: boolean;
+  snippet: string | null;
+}
+export function servicesTakeHandoff(): Promise<ServiceHandoff | null> {
+  return invoke("services_take_handoff");
+}

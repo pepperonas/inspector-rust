@@ -10387,3 +10387,10 @@ pub async fn services_refresh(open_settings: bool) -> Result<(), String> {
         Ok(())
     }
 }
+
+/// What a macOS service left for the popup (a command, or text for a new
+/// snippet). Taken once.
+#[tauri::command]
+pub fn services_take_handoff() -> Option<crate::services::Handoff> {
+    crate::services::take_handoff()
+}

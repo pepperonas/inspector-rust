@@ -706,8 +706,13 @@ pub(crate) fn iterm_installed() -> bool {
 
 #[cfg(target_os = "macos")]
 pub fn open_terminal() -> Result<PathBuf, String> {
+    open_terminal_at(front_dir()?)
+}
+
+/// A terminal window in `dir` (iTerm2 when installed, else Terminal).
+#[cfg(target_os = "macos")]
+pub fn open_terminal_at(dir: PathBuf) -> Result<PathBuf, String> {
     use std::process::Command;
-    let dir = front_dir()?;
     let dir_str = dir.to_string_lossy().to_string();
 
     // iTerm2 first, if installed. `open -b … <dir>` opens iTerm but does NOT

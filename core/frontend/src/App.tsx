@@ -225,6 +225,7 @@ import {
   saveClipAsNote,
   systemLock,
   adjustVolume,
+  servicesTakeHandoff,
   setSuppressHide,
   toggleMute,
   startInputLock,
@@ -769,6 +770,7 @@ function App() {
   // `query`, which does NOT change when you save, so without this the preview
   // would keep showing the pre-edit body.
   const [snippetRev, setSnippetRev] = useState(0);
+  const [snippetPrefill, setSnippetPrefill] = useState<{ body: string; nonce: number } | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const shellRef = useRef<HTMLDivElement>(null);
   // Configured CRT power-on duration (Settings → Appearance → Popup animation;
@@ -5629,6 +5631,42 @@ function App() {
     activateSelectedRef.current = () => void activate(selected);
   });
 
+  // A macOS service handed something over (`services.rs`): a command for the
+  // search field (run it when it asks for that), or text for a new snippet.
+  // Asked for on the event and once at start — a service can launch the app.
+  const serviceRunRef = useRef<string | null>(null);
+  const takeServiceHandoff = useCallback(() => {
+    void servicesTakeHandoff()
+      .then((h) => {
+        if (!h) return;
+        if (h.snippet !== null) {
+          setSnippetPrefill({ body: h.snippet, nonce: Date.now() });
+          setActiveTab("snippets");
+          return;
+        }
+        setActiveTab("history");
+        serviceRunRef.current = h.run ? h.query : null;
+        setQuery(h.query);
+      })
+      .catch(() => undefined);
+  }, []);
+  useTauriEvent("service-handoff", takeServiceHandoff, [takeServiceHandoff]);
+  useEffect(() => {
+    takeServiceHandoff();
+  }, [takeServiceHandoff]);
+  // Run the handed-over command once its row leads the list (as Enter would).
+  useEffect(() => {
+    const wanted = serviceRunRef.current;
+    if (!wanted || query !== wanted) return;
+    const first = combined[0];
+    if (first && first.kind === "command") {
+      serviceRunRef.current = null;
+      void activate(0);
+    }
+    // `activate` is recreated every render; the effect is keyed on the list.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [combined, query]);
+
   const onSaveAsNote = async (i: number) => {
     const target = combined[i];
     if (!target || target.kind !== "clip") return;
@@ -6745,7 +6783,7 @@ function App() {
               </div>
             </div>
           ) : activeTab === "snippets" ? (
-            <SnippetsPanel snippets={snippets} categories={snippetCategories} onRefresh={refreshSnippets} />
+            <SnippetsPanel snippets={snippets} categories={snippetCategories} onRefresh={refreshSnippets} prefill={snippetPrefill} />
           ) : activeTab === "notes" ? (
             <NotesPanel
               notes={notes}

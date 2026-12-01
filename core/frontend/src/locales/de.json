@@ -5244,5 +5244,18 @@
   "services.transcribe.started": "Gestartet für {n} Datei(en) — der Text landet neben der jeweiligen Datei.",
   "services.song.none": "Kein Song erkannt",
   "services.ocr.none": "Kein Text gefunden",
-  "services.ocr.copied": "{n} Zeichen kopiert"
+  "services.ocr.copied": "{n} Zeichen kopiert",
+  "services.desc.loc": "Ein Ordner → Codezeilen je Sprache, im Popup (`loc`).",
+  "services.desc.disk": "Ein Ordner → was den Platz belegt, im Popup (`disk`).",
+  "services.desc.repo": "Ein Ordner mit Git-Repository → dessen Aktivität, im Popup (`repo`).",
+  "services.desc.terminal": "Ein Ordner → ein Terminal-Fenster dort.",
+  "services.desc.translate": "Markierter Text → die Übersetzung im Popup (`tr`).",
+  "services.desc.qr": "Markierter Text oder Link → ein QR-Code im Popup (`qr`).",
+  "services.desc.snippet": "Markierter Text → ein neues Snippet, im Editor geöffnet, um ihm ein Kürzel zu geben.",
+  "services.desc.note": "Markierter Text → eine neue Notiz.",
+  "services.wants.loc": "Einen Ordner auswählen.",
+  "services.wants.disk": "Einen Ordner auswählen.",
+  "services.wants.repo": "Einen Ordner auswählen.",
+  "services.wants.terminal": "Einen Ordner auswählen.",
+  "services.wants.text": "Erst Text markieren."
 }

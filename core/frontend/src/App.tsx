@@ -48,6 +48,7 @@ const AdbPanel = lazy(() => import("./components/AdbPanel").then((m) => ({ defau
 const DiskPanel = lazy(() => import("./components/DiskPanel").then((m) => ({ default: m.DiskPanel })));
 const BluetoothCapturePanel = lazy(() => import("./components/BluetoothCapturePanel").then((m) => ({ default: m.BluetoothCapturePanel })));
 const MailCheckPanel = lazy(() => import("./components/MailCheckPanel").then((m) => ({ default: m.MailCheckPanel })));
+const CheatsheetPanel = lazy(() => import("./components/CheatsheetPanel").then((m) => ({ default: m.CheatsheetPanel })));
 const ClockPanel = lazy(() => import("./components/ClockPanel").then((m) => ({ default: m.ClockPanel })));
 const RickrollPanel = lazy(() => import("./components/RickrollPanel").then((m) => ({ default: m.RickrollPanel })));
 const RepoPanel = lazy(() => import("./components/RepoPanel").then((m) => ({ default: m.RepoPanel })));
@@ -537,6 +538,8 @@ function App() {
   const [mailcheckFocus, setMailcheckFocus] = useState(false);
   // clock mode (v0.121.0) — world clock. Enter-activated (the search field
   // needs focus for autocomplete).
+  const [cheatMode, setCheatMode] = useState(false);
+  const [cheatFocus, setCheatFocus] = useState(false);
   const [clockMode, setClockMode] = useState(false);
   const [clockFocus, setClockFocus] = useState(false);
   const [meetingMode, setMeetingMode] = useState(false);
@@ -1592,6 +1595,16 @@ function App() {
       setRickFocus(false);
     }
   }, [isRickCmd, rickMode]);
+  const isCheatCmd = parsedCommand?.spec.kind === "cheatsheet";
+  useEffect(() => {
+    // Show-while-typed: the panel only reads; words after the keyword filter.
+    if (isCheatCmd && !cheatMode) {
+      setCheatMode(true);
+    } else if (!isCheatCmd && cheatMode) {
+      setCheatMode(false);
+      setCheatFocus(false);
+    }
+  }, [isCheatCmd, cheatMode]);
   const isClockCmd = parsedCommand?.spec.kind === "clock";
   useEffect(() => {
     // Show-while-fully-typed (v0.130.0): the complete keyword already
@@ -2418,6 +2431,10 @@ function App() {
       case "rickroll":
         label = "🎵 Never Gonna Give You Up";
         hint = t("cmd.rickroll.hint");
+        break;
+      case "cheatsheet":
+        label = t("cmd.cheatsheet.label");
+        hint = t("cmd.cheatsheet.hint");
         break;
       case "clock":
         label = t("cmd.clock.label");
@@ -4544,7 +4561,7 @@ function App() {
       // behind a partial suggestion). Keep any typed argument for the commands
       // whose arg selects a sub-view (`calendar <date>`, `snitch map`).
       const PANEL_KINDS: CommandKind[] = [
-        "brightness", "sound", "hue", "stats", "lumen", "gestures", "boom", "uptime", "weather", "ip", "speedtest", "pulse", "tokens", "limits", "task", "calendar", "clean", "snitch", "shazam", "iris", "loc", "adb", "disk", "btsniff", "mailcheck", "clock", "rickroll", "repo", "repo-export", "nosleep", "alias", "pagespeed", "benchmark", "dezibel", "bluetooth", "logi", "convert", "8bit", "16bit", "transcribe", "spotify", "github", "record", "meeting",
+        "brightness", "sound", "hue", "stats", "lumen", "gestures", "boom", "uptime", "weather", "ip", "speedtest", "pulse", "tokens", "limits", "task", "calendar", "clean", "snitch", "shazam", "iris", "loc", "adb", "disk", "btsniff", "mailcheck", "clock", "cheatsheet", "rickroll", "repo", "repo-export", "nosleep", "alias", "pagespeed", "benchmark", "dezibel", "bluetooth", "logi", "convert", "8bit", "16bit", "transcribe", "spotify", "github", "record", "meeting",
       ];
       if (PANEL_KINDS.includes(commandKind)) {
         const keepArg =
@@ -4558,6 +4575,7 @@ function App() {
           commandKind === "adb" ||
           commandKind === "disk" ||
           commandKind === "mailcheck" ||
+          commandKind === "cheatsheet" ||
           commandKind === "repo" ||
           commandKind === "repo-export" ||
           commandKind === "nosleep" ||
@@ -5184,6 +5202,10 @@ function App() {
         setRickMode(true);
         setRickFocus(true);
         return true;
+      } else if (commandKind === "cheatsheet") {
+        setCheatMode(true);
+        setCheatFocus(true);
+        return true;
       } else if (commandKind === "clock") {
         setClockMode(true);
         setClockFocus(true);
@@ -5759,6 +5781,7 @@ function App() {
       !btsniffFocus &&
       !mailcheckFocus &&
       !clockFocus &&
+      !cheatFocus &&
       !meetingFocus &&
       !rickFocus &&
       !repoFocus &&
@@ -6314,6 +6337,18 @@ function App() {
                       onExit={() => {
                         setMeetingMode(false);
                         setMeetingFocus(false);
+                        requestAnimationFrame(() => searchRef.current?.focus());
+                      }}
+                    />
+                  </div>
+                ) : cheatMode ? (
+                  <div className="md3-pop-in h-full">
+                    <CheatsheetPanel
+                      filter={parsedCommand?.spec.kind === "cheatsheet" ? (parsedCommand.arg ?? "") : ""}
+                      focused={cheatFocus}
+                      onExit={() => {
+                        setCheatMode(false);
+                        setCheatFocus(false);
                         requestAnimationFrame(() => searchRef.current?.focus());
                       }}
                     />

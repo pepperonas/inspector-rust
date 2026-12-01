@@ -3466,6 +3466,75 @@ pub fn keys_set(app: tauri::AppHandle, db: State<'_, DbHandle>, rules: Vec<crate
     Ok(keys_view(&app, &db))
 }
 
+/// Save all bindings (gestures, keyboard and mouse rules, modifier keys) as
+/// one file in ~/Downloads — to carry them to another Mac.
+#[tauri::command]
+pub async fn bindings_export(app: tauri::AppHandle) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let db = app.state::<DbHandle>();
+        let file = crate::cheatsheet::export(&db);
+        let json = serde_json::to_string_pretty(&file).map_err(|e| e.to_string())?;
+        let dir = dirs::download_dir().ok_or_else(|| "Kein Downloads-Ordner".to_string())?;
+        let out = crate::cheatsheet::free_name(&dir, "inspector-rust-bindings", "json", |p| p.exists());
+        std::fs::write(&out, json).map_err(|e| e.to_string())?;
+        reveal_in_file_manager(&out);
+        Ok(out.display().to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Read a bindings file and replace the parts it carries. Everything is
+/// checked before anything is written; scripts in it stay unapproved.
+#[tauri::command]
+pub async fn bindings_import(app: tauri::AppHandle, path: String) -> Result<crate::cheatsheet::ImportSummary, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let p = std::path::Path::new(&path);
+        let len = std::fs::metadata(p).map_err(|e| e.to_string())?.len();
+        if len > crate::cheatsheet::MAX_FILE_BYTES {
+            return Err(crate::i18n::t("cheat.err.too_big"));
+        }
+        let text = std::fs::read_to_string(p).map_err(|e| e.to_string())?;
+        let file = crate::cheatsheet::parse(&text)?;
+        let taken = crate::hotkey::live_bindings(&app, Some(crate::hotkey::BindingOwner::KeyRules));
+        let file = crate::cheatsheet::validate(file, &taken)?;
+        let db = app.state::<DbHandle>();
+        let summary = crate::cheatsheet::save(&db, file)?;
+        let app2 = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            crate::keys::apply(&app2);
+        });
+        crate::mouse::apply(&app);
+        crate::modkeys::apply(&app);
+        tracing::info!("cheatsheet: imported {summary:?}");
+        Ok(summary)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The cheat sheet (rows labelled by the panel) as PDF or HTML in Downloads.
+#[tauri::command]
+pub async fn cheatsheet_export(
+    app: AppHandle,
+    rows: Vec<crate::cheatsheet::CheatRow>,
+    title: String,
+    subject: String,
+    format: Option<String>,
+) -> Result<String, String> {
+    let ext = match format.as_deref().unwrap_or("pdf") {
+        "html" => "html",
+        "pdf" => "pdf",
+        other => return Err(format!("Unbekanntes Format: {other}")),
+    };
+    let html = crate::cheatsheet::cheat_html(&rows, &title, &subject);
+    let dir = dirs::download_dir().ok_or_else(|| "Kein Downloads-Ordner".to_string())?;
+    let out = crate::cheatsheet::free_name(&dir, "inspector-rust-cheatsheet", ext, |p| p.exists());
+    write_report(&app, html, &out)?;
+    reveal_in_file_manager(&out);
+    Ok(out.display().to_string())
+}
+
 /// Modifier keys: double taps, hyper key, moving windows.
 #[derive(serde::Serialize)]
 pub struct ModKeysView {

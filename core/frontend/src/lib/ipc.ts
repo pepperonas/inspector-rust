@@ -6431,3 +6431,24 @@ export function modkeysGet(): Promise<ModKeysView> {
 export function modkeysSet(config: import("./modkeys").ModKeysConfig): Promise<ModKeysView> {
   return invoke("modkeys_set", { config });
 }
+
+/** What an import of a bindings file changed. */
+export interface BindingsImportSummary {
+  gestures: number;
+  keys: number;
+  mouse: number;
+  modkey_taps: number;
+  /** Rules whose script waits for approval on this Mac. */
+  unapproved: number;
+}
+/** Save every binding as a file in ~/Downloads; returns the path. */
+export function bindingsExport(): Promise<string> {
+  return invoke("bindings_export");
+}
+export function bindingsImport(path: string): Promise<BindingsImportSummary> {
+  return invoke("bindings_import", { path });
+}
+/** The cheat sheet as a PDF (or HTML) in ~/Downloads; returns the path. */
+export function cheatsheetExport(rows: import("./cheatsheet").CheatRow[], title: string, subject: string, format: "pdf" | "html" = "pdf"): Promise<string> {
+  return invoke("cheatsheet_export", { rows, title, subject, format });
+}

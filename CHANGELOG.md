@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.277.0] — 2026-12-01
+
+### Added
+- **Cheat sheet** (`cheatsheet` / `spickzettel`): every gesture, keyboard rule, mouse rule, modifier key and Logitech button on one page, filtered by the words after the keyword. **PDF** prints the shown rows; **Export** saves all bindings as one file, **Import** reads such a file on another Mac — everything is checked first, and scripts in it stay unapproved until read on that Mac.
+
 ## [0.276.0] — 2026-12-01
 
 ### Added

@@ -54,6 +54,7 @@ export type CommandKind =
   | "adb"
   | "disk"
   | "clock"
+  | "cheatsheet"
   | "meeting"
   | "rickroll"
   | "repo"
@@ -438,6 +439,23 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
     syntax: "rickroll",
     description: "Never gonna give you up — plays the video (with sound) in the preview",
     description_de: "Never gonna give you up — spielt das Video (mit Ton) in der Preview",
+    requiresArg: false,
+  },
+  // ── cheatsheet — every binding on one page ────────────────────────
+  {
+    kind: "cheatsheet",
+    keyword: "cheatsheet",
+    syntax: "cheatsheet [search]",
+    description: "Cheat sheet — every gesture, key, mouse and modifier binding on one page; PDF, export, import",
+    description_de: "Spickzettel — alle Gesten-, Tasten-, Maus- und Sondertasten-Zuordnungen auf einer Seite; PDF, Export, Import",
+    requiresArg: false,
+  },
+  {
+    kind: "cheatsheet",
+    keyword: "spickzettel",
+    syntax: "spickzettel [suche]",
+    description: "Cheat sheet — every gesture, key, mouse and modifier binding on one page; PDF, export, import",
+    description_de: "Spickzettel — alle Gesten-, Tasten-, Maus- und Sondertasten-Zuordnungen auf einer Seite; PDF, Export, Import",
     requiresArg: false,
   },
   // ── clock — world clock ───────────────────────────────────────────

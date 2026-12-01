@@ -298,11 +298,11 @@ export function ModKeysSection() {
         {cfg.drag && (
           <div className="mt-1 flex flex-col gap-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="w-24 text-[var(--color-muted)]">{t("modkeys.drag.move")}</span>
+              <span className="text-[var(--color-muted)]" style={{ width: "6rem" }}>{t("modkeys.drag.move")}</span>
               <ModChecks label={t("modkeys.drag.move")} value={shownCombos.drag_mods} onChange={(m) => setCombo({ drag_mods: m })} />
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="w-24 text-[var(--color-muted)]">{t("modkeys.drag.resize")}</span>
+              <span className="text-[var(--color-muted)]" style={{ width: "6rem" }}>{t("modkeys.drag.resize")}</span>
               <ModChecks label={t("modkeys.drag.resize")} value={shownCombos.resize_mods} onChange={(m) => setCombo({ resize_mods: m })} />
             </div>
             {comboProblem && <p className="text-[11px] text-amber-500">{comboProblem}</p>}

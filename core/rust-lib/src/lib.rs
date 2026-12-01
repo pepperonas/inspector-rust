@@ -62,6 +62,7 @@ mod limits_forecast;
 mod iris;
 mod keepalive;
 mod keys;
+mod cheatsheet;
 mod modkeys;
 mod mouse;
 mod lyrics_file;
@@ -1046,6 +1047,9 @@ pub fn run(context: tauri::Context<Wry>) {
             commands::services_take_handoff,
             commands::services_list,
             commands::services_refresh,
+            commands::bindings_export,
+            commands::bindings_import,
+            commands::cheatsheet_export,
             commands::modkeys_get,
             commands::modkeys_set,
             commands::mouse_rules_get,

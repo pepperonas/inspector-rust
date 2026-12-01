@@ -1667,6 +1667,30 @@ export const COMMAND_DOCS: CommandDoc[] = [
     related: ["wakelock", "stats"],
   },
   {
+    command: "cheatsheet",
+    aliases: ["spickzettel"],
+    category: CAT_INFO,
+    version_added: "0.277.0",
+    tagline: "Every binding on one page — searchable, printable, portable.",
+    tagline_de: "Alle Zuordnungen auf einer Seite — durchsuchbar, druckbar, mitnehmbar.",
+    synopsis: "cheatsheet [search]",
+    description:
+      "Lists every binding of the app in the preview: touchpad gestures, keyboard rules, mouse rules, modifier keys (double taps, hyper key, moving windows) and Logitech buttons — each as trigger, action and where it applies; switched-off ones are dimmed. Words after the keyword filter the list. **PDF** prints the shown rows as a cheat sheet; **Export** saves all bindings as one file in Downloads, **Import** reads such a file (from another Mac) and replaces the parts it carries — everything is checked first, and scripts in it stay unapproved until you read them here.",
+    arguments: [{ name: "search", required: false, description: "Words that every shown row must contain (trigger, action, app or group)." }],
+    flags: [],
+    examples: [
+      { input: "spickzettel", result: "Every binding, grouped." },
+      { input: "cheatsheet safari", result: "Only the bindings that apply in Safari (or name it)." },
+      { input: "spickzettel maus", result: "The mouse rules and Logitech buttons." },
+    ],
+    tips: [
+      "Export on one Mac, import on another — the Logitech buttons stay per Mac (they belong to the mouse that is connected).",
+      "The PDF takes the filtered list, so a cheat sheet for one app is one search away.",
+    ],
+    caveats: ["An import replaces the gestures, keyboard rules, mouse rules and modifier keys of this Mac with the file's — export first if you may want them back."],
+    related: ["gestures", "logi"],
+  },
+  {
     command: "clock",
     aliases: [],
     category: CAT_INFO,

@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.275.0] — 2026-12-01
+
+### Added
+- **Pinch and rotate** as gesture triggers: pinch in, pinch out, rotate left, rotate right, each with 2–5 fingers, once per touch. Only active while a binding uses them.
+
 ## [0.274.0] — 2026-12-01
 
 ### Added

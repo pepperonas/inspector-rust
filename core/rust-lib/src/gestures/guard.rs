@@ -392,6 +392,7 @@ struct DevState {
     tiptap: TipTapRecognizer,
     corner: super::extra::CornerTapRecognizer,
     lives: super::extra::TapLives,
+    pinch: super::extra::PinchRotateRecognizer,
     /// A bound click with fingers on the pad took this touch: its tap is
     /// not a tap as well.
     clicked: bool,
@@ -578,6 +579,7 @@ impl Pipeline {
             tiptap: TipTapRecognizer::new(),
             corner: Default::default(),
             lives: Default::default(),
+            pinch: Default::default(),
             clicked: false,
             meta: HashMap::new(),
             prev_count: 0,
@@ -803,9 +805,16 @@ impl Pipeline {
         }
 
         let corners = self.uses(GestureKind::is_corner);
+        let pinches = self.uses(GestureKind::is_pinch_or_rotate);
         let ds = self.dev.get_mut(&device).expect("state exists");
         let usable: Vec<&Touch> = on_pad.iter().copied().filter(|x| !ds.meta.get(&x.id).is_some_and(TouchMeta::excluded)).collect();
         ds.lives.feed(t, &usable);
+        let pinch_ev = if pinches {
+            ds.pinch.feed(&usable)
+        } else {
+            ds.pinch = Default::default();
+            None
+        };
         let corner_ev = if corners {
             let palm = on_pad.iter().any(|x| ds.meta.get(&x.id).is_some_and(|m| m.class == TouchClass::Palm));
             ds.corner.feed(t, &on_pad, palm)
@@ -824,6 +833,10 @@ impl Pipeline {
 
         if let Some(ev) = palm_ev {
             out.extend(self.recognised(t, device, ev, Via::Frame, stats, touch_start, t, palm_present));
+        }
+        if let Some((kind, fingers)) = pinch_ev.filter(|(k, _)| self.uses(|b| b == *k)) {
+            let ev = GestureEvent { kind, fingers };
+            out.push(self.judge(t, device, ev, Via::Frame, None, touch_start, t, palm_present));
         }
         if let Some(kind) = corner_ev.filter(|k| self.uses(|b| b == *k)) {
             let ev = GestureEvent { kind, fingers: bindings::CORNER_FINGERS };
@@ -1571,6 +1584,23 @@ mod tests {
         let at = ds.iter().find(|d| d.accepted).unwrap().t_ms;
         assert!(at > 80 + super::super::extra::DOUBLE_TAP_GAP_MS, "it waited for a partner ({at} ms)");
         assert!(!p.needs_tick());
+    }
+
+    #[test]
+    fn a_pinch_fires_only_while_one_is_bound() {
+        let spread = |t: u64, r: f64| frame(t, vec![touch(1, 0.5 - r, 0.5), touch(2, 0.5 + r, 0.5)]);
+        let frames = || {
+            let mut f: Vec<Frame> = (0..10).map(|i| spread(i * 16, 0.05 + i as f64 * 0.01)).collect();
+            f.push(frame(170, vec![]));
+            f
+        };
+        let mut p = Pipeline::new(cfg(), vec![], true).with_bindings(vec![user(GestureKind::PinchOut, 2, mute())]);
+        assert_eq!(fired(&drive(&mut p, frames())), [(GestureKind::PinchOut, 2)]);
+        let mut legacy = Pipeline::new(cfg(), vec![], true);
+        assert!(drive(&mut legacy, frames()).iter().all(|d| d.event.is_none_or(|e| !e.kind.is_pinch_or_rotate())));
+        // Bound with three fingers: two fingers do nothing.
+        let mut p = Pipeline::new(cfg(), vec![], true).with_bindings(vec![user(GestureKind::PinchOut, 3, mute())]);
+        assert!(fired(&drive(&mut p, frames())).is_empty());
     }
 
     #[test]

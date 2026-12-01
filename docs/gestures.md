@@ -33,6 +33,8 @@ Settings → Touchpad gestures holds a table: gesture → action, each row can b
 | Double tap, 3–5 fingers | two taps with the same count. Both forms count: two waves of landings inside one tap cluster (a pause of ≥ 50 ms after all fingers lifted), or two separately recognised taps ≤ 350 ms apart. While a double tap with that count is bound, a single tap with it waits up to 350 ms for a partner, then runs as the tap it was. |
 | Click, 3–5 fingers (macOS) | a physical left click while that many fingers rest on the pad. The gesture tap sees left mouse down/up; with a binding the click and its release are swallowed and the tap of the same touch stays quiet. One and two fingers are ordinary clicks. |
 
+**Pinch and rotate (v0.275.0).** Pinch in, pinch out (spread), rotate left, rotate right — each with 2–5 fingers, exactly that count, once per touch. A pinch is the fingers' mean distance from their centre growing or shrinking by 35 %; a rotation is the fingers turning 25° around their centre (x weighted by the pad's 1.6 aspect, so a turn reads as a turn). If the centre moves more than 12 % of the pad first, it is a swipe or scroll and nothing fires; a finger lifting ends the attempt. Same opt-in rule as above. Apps still see a two-finger pinch or rotation (macOS delivers it to them too), so two fingers both zoom and run the action; three or more avoid that.
+
 Force click is not done yet: its pressure stages could not be verified without a live trackpad test.
 
 **Not done:** per-app scope on Windows/Linux matches the app's name and is untested; macOS system gestures (System Settings → Trackpad → More Gestures) can claim the same gesture, then both fire — the editor says so for swipes and multi-finger taps.

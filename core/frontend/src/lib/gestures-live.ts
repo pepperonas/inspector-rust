@@ -125,6 +125,10 @@ const KIND_LABEL: Record<GestureKindName, string> = {
   tap_bottom_right: "Ecke unten rechts",
   double_tap: "Doppeltipp",
   click: "Klick",
+  pinch_in: "Zusammenziehen",
+  pinch_out: "Spreizen",
+  rotate_left: "Drehen links",
+  rotate_right: "Drehen rechts",
 };
 
 const ACTION_LABEL: Record<string, string> = {

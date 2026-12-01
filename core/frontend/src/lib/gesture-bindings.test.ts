@@ -11,6 +11,7 @@ import {
   CORNER_FINGERS,
   TRIGGER_KINDS,
   fixedFingers,
+  minFingersFor,
   ACTION_TYPES,
   actionLabel,
   captureFromLog,
@@ -221,5 +222,18 @@ describe("stage 4 triggers", () => {
     }
     expect(triggerLabel({ kind: "tap_top_right", fingers: 1 })).not.toMatch(/\d/);
     expect(triggerLabel({ kind: "double_tap", fingers: 3 })).toMatch(/3/);
+  });
+});
+
+describe("stage 5 triggers", () => {
+  it("pinch and rotate start at two fingers, everything else at three", () => {
+    for (const k of ["pinch_in", "pinch_out", "rotate_left", "rotate_right"] as const) {
+      expect(minFingersFor(k)).toBe(2);
+      expect(fixedFingers(k)).toBeNull();
+      expect(missingField({ ...newBinding(), trigger: { kind: k, fingers: 2 } })).toBeNull();
+      expect(missingField({ ...newBinding(), trigger: { kind: k, fingers: 1 } })).not.toBeNull();
+    }
+    expect(minFingersFor("swipe_up")).toBe(3);
+    expect(missingField({ ...newBinding(), trigger: { kind: "swipe_up", fingers: 2 } })).not.toBeNull();
   });
 });

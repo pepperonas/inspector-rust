@@ -211,6 +211,144 @@ pub fn click_fingers(on_pad: usize) -> Option<u8> {
     u8::try_from(on_pad).ok().filter(|n| (MIN_FINGERS..=MAX_FINGERS).contains(n))
 }
 
+// ── Pinch and rotate (stage 5) ────────────────────────────────────────────
+
+/// Spread grows or shrinks by this factor: a pinch.
+pub const PINCH_RATIO: f64 = 1.35;
+/// The fingers turned by this many degrees around their centre: a rotation.
+pub const ROTATE_DEG: f64 = 25.0;
+/// The centre of the fingers moved further than this: a swipe or a scroll,
+/// not a pinch or a rotation.
+pub const PINCH_MAX_DRIFT: f64 = 0.12;
+/// The pad is wider than high; distances use this for x so a turn of the
+/// fingers reads as a turn, not as a squeeze.
+pub const PAD_ASPECT: f64 = 1.6;
+/// Below this spread (fingers nearly on top of each other) nothing is measured.
+pub const MIN_SPREAD: f64 = 0.02;
+/// Pinch and rotate take 2–5 fingers.
+pub const MIN_PINCH_FINGERS: u8 = 2;
+
+#[derive(Debug, Clone)]
+struct PinchBase {
+    ids: Vec<i32>,
+    spread: f64,
+    centre: (f64, f64),
+    /// Last angle and turned-so-far per finger (same order as `ids`).
+    angle: Vec<f64>,
+    turned: Vec<f64>,
+}
+
+fn centre_spread(points: &[(f64, f64)]) -> ((f64, f64), f64) {
+    let n = points.len() as f64;
+    let cx = points.iter().map(|p| p.0).sum::<f64>() / n;
+    let cy = points.iter().map(|p| p.1).sum::<f64>() / n;
+    let spread = points.iter().map(|p| ((p.0 - cx) * PAD_ASPECT).hypot(p.1 - cy)).sum::<f64>() / n;
+    ((cx, cy), spread)
+}
+
+fn angle_of(p: (f64, f64), c: (f64, f64)) -> f64 {
+    // y grows downwards, so a growing angle turns clockwise on screen.
+    (p.1 - c.1).atan2((p.0 - c.0) * PAD_ASPECT)
+}
+
+/// The angle step between two readings, folded into (-π, π].
+fn step(from: f64, to: f64) -> f64 {
+    let mut d = to - from;
+    while d > std::f64::consts::PI {
+        d -= std::f64::consts::TAU;
+    }
+    while d <= -std::f64::consts::PI {
+        d += std::f64::consts::TAU;
+    }
+    d
+}
+
+/// Two or more fingers that move apart, together, or turn around their
+/// centre while the centre stays put. One result per touch.
+#[derive(Debug, Default)]
+pub struct PinchRotateRecognizer {
+    base: Option<PinchBase>,
+    /// Already decided (fired, or turned out to be something else) until
+    /// the pad is empty again.
+    done: bool,
+}
+
+impl PinchRotateRecognizer {
+    pub fn feed(&mut self, on_pad: &[&Touch]) -> Option<(GestureKind, u8)> {
+        if on_pad.is_empty() {
+            self.base = None;
+            self.done = false;
+            return None;
+        }
+        if self.done || on_pad.len() < MIN_PINCH_FINGERS as usize || on_pad.len() > MAX_FINGERS as usize {
+            if on_pad.len() > MAX_FINGERS as usize {
+                self.done = true;
+            }
+            self.base = None;
+            return None;
+        }
+        let mut sorted: Vec<&Touch> = on_pad.to_vec();
+        sorted.sort_by_key(|t| t.id);
+        let ids: Vec<i32> = sorted.iter().map(|t| t.id).collect();
+        let points: Vec<(f64, f64)> = sorted.iter().map(|t| (t.x, t.y)).collect();
+        let (centre, spread) = centre_spread(&points);
+        let fresh = |ids: Vec<i32>| PinchBase {
+            angle: points.iter().map(|p| angle_of(*p, centre)).collect(),
+            turned: vec![0.0; ids.len()],
+            ids,
+            spread,
+            centre,
+        };
+        match &self.base {
+            None => {
+                self.base = (spread >= MIN_SPREAD).then(|| fresh(ids));
+                return None;
+            }
+            Some(b) if b.ids != ids => {
+                // A finger lifted: the gesture ends without a result. One
+                // more landed: measure from here.
+                if ids.len() < b.ids.len() {
+                    self.done = true;
+                    self.base = None;
+                } else {
+                    self.base = (spread >= MIN_SPREAD).then(|| fresh(ids));
+                }
+                return None;
+            }
+            Some(_) => {}
+        }
+        let b = self.base.as_mut().expect("checked above");
+        if (b.centre.0 - centre.0).hypot(b.centre.1 - centre.1) > PINCH_MAX_DRIFT {
+            self.done = true;
+            return None;
+        }
+        for (i, p) in points.iter().enumerate() {
+            let a = angle_of(*p, centre);
+            b.turned[i] += step(b.angle[i], a);
+            b.angle[i] = a;
+        }
+        let n = ids.len() as u8;
+        let scale = spread / b.spread;
+        let turned = (b.turned.iter().sum::<f64>() / b.turned.len() as f64).to_degrees();
+        let kind = if scale >= PINCH_RATIO {
+            Some(GestureKind::PinchOut)
+        } else if scale <= 1.0 / PINCH_RATIO {
+            Some(GestureKind::PinchIn)
+        } else if turned >= ROTATE_DEG {
+            Some(GestureKind::RotateRight)
+        } else if turned <= -ROTATE_DEG {
+            Some(GestureKind::RotateLeft)
+        } else {
+            None
+        };
+        if kind.is_some() {
+            self.done = true;
+            self.base = None;
+        }
+        kind.map(|k| (k, n))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -330,6 +468,69 @@ mod tests {
         assert!(!pairs_up(1000, 3, 1001 + DOUBLE_TAP_GAP_MS, 3));
         assert!(!pairs_up(1000, 3, 1200, 4));
         assert!(!pairs_up(1000, 3, 900, 3));
+    }
+
+    /// Fingers placed on a circle around (0.5, 0.5): `r` = radius (y units),
+    /// `deg` = turn of the whole set.
+    fn ring(n: usize, r: f64, deg: f64, dx: f64) -> Vec<Touch> {
+        (0..n)
+            .map(|i| {
+                let a = (i as f64 / n as f64) * std::f64::consts::TAU + deg.to_radians();
+                touch(i as i32 + 1, 0.5 + dx + r * a.cos() / PAD_ASPECT, 0.5 + r * a.sin())
+            })
+            .collect()
+    }
+
+    fn pinch_run(frames: &[Vec<Touch>]) -> Vec<(GestureKind, u8)> {
+        let mut r = PinchRotateRecognizer::default();
+        frames.iter().filter_map(|f| r.feed(&f.iter().collect::<Vec<_>>())).collect()
+    }
+
+    #[test]
+    fn fingers_moving_apart_or_together_are_a_pinch() {
+        let out: Vec<Vec<Touch>> = (0..10).map(|i| ring(3, 0.10 + i as f64 * 0.01, 0.0, 0.0)).collect();
+        assert_eq!(pinch_run(&out), [(GestureKind::PinchOut, 3)]);
+        let inward: Vec<Vec<Touch>> = (0..10).map(|i| ring(2, 0.20 - i as f64 * 0.015, 0.0, 0.0)).collect();
+        assert_eq!(pinch_run(&inward), [(GestureKind::PinchIn, 2)]);
+    }
+
+    #[test]
+    fn fingers_turning_around_their_centre_are_a_rotation() {
+        let cw: Vec<Vec<Touch>> = (0..10).map(|i| ring(2, 0.15, i as f64 * 5.0, 0.0)).collect();
+        assert_eq!(pinch_run(&cw), [(GestureKind::RotateRight, 2)]);
+        let ccw: Vec<Vec<Touch>> = (0..10).map(|i| ring(4, 0.15, -(i as f64) * 5.0, 0.0)).collect();
+        assert_eq!(pinch_run(&ccw), [(GestureKind::RotateLeft, 4)]);
+        // Across the ±180° seam the turn still adds up.
+        let seam: Vec<Vec<Touch>> = (0..10).map(|i| ring(2, 0.15, 160.0 + i as f64 * 5.0, 0.0)).collect();
+        assert_eq!(pinch_run(&seam), [(GestureKind::RotateRight, 2)]);
+    }
+
+    #[test]
+    fn a_swipe_jitter_or_lift_is_no_pinch_and_one_touch_fires_once() {
+        // All fingers move the same way: the centre drifts.
+        let swipe: Vec<Vec<Touch>> = (0..10).map(|i| ring(3, 0.12, 0.0, i as f64 * 0.03)).collect();
+        assert!(pinch_run(&swipe).is_empty());
+        // Small wobble.
+        let still: Vec<Vec<Touch>> = (0..10).map(|i| ring(3, 0.12 + (i % 2) as f64 * 0.01, (i % 3) as f64, 0.0)).collect();
+        assert!(pinch_run(&still).is_empty());
+        // Keeps spreading after the pinch: still one result.
+        let long: Vec<Vec<Touch>> = (0..20).map(|i| ring(2, 0.08 + i as f64 * 0.01, 0.0, 0.0)).collect();
+        assert_eq!(pinch_run(&long).len(), 1);
+        // A finger lifts before the threshold: nothing, and the remaining
+        // fingers do not start a new pinch.
+        let mut lifted: Vec<Vec<Touch>> = (0..3).map(|i| ring(3, 0.10 + i as f64 * 0.01, 0.0, 0.0)).collect();
+        lifted.extend((0..10).map(|i| ring(3, 0.12 + i as f64 * 0.02, 0.0, 0.0).into_iter().take(2).collect::<Vec<_>>()));
+        assert!(pinch_run(&lifted).is_empty());
+        // One finger alone never measures.
+        assert!(pinch_run(&[vec![touch(1, 0.5, 0.5)], vec![touch(1, 0.9, 0.9)]]).is_empty());
+    }
+
+    #[test]
+    fn the_next_touch_measures_afresh() {
+        let mut frames: Vec<Vec<Touch>> = (0..10).map(|i| ring(2, 0.10 + i as f64 * 0.01, 0.0, 0.0)).collect();
+        frames.push(vec![]);
+        frames.extend((0..10).map(|i| ring(2, 0.20 - i as f64 * 0.015, 0.0, 0.0)));
+        assert_eq!(pinch_run(&frames), [(GestureKind::PinchOut, 2), (GestureKind::PinchIn, 2)]);
     }
 
     #[test]

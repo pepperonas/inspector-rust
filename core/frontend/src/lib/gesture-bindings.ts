@@ -15,6 +15,8 @@ export const MAX_FINGERS = 5;
 export const TIPTAP_FINGERS = 2;
 /** A corner tap is always one finger (mirrors `CORNER_FINGERS`). */
 export const CORNER_FINGERS = 1;
+/** Pinch and rotate work with two fingers (mirrors `MIN_PINCH_FINGERS`). */
+export const MIN_PINCH_FINGERS = 2;
 
 export interface Trigger {
   kind: GestureKindName;
@@ -106,6 +108,10 @@ export const TRIGGER_KINDS: { kind: GestureKindName; label: string }[] = [
   { kind: "tip_tap_right", get label() { return tr("gesture.kind.tip_tap_right"); } },
   { kind: "double_tap", get label() { return tr("gesture.kind.double_tap"); } },
   { kind: "click", get label() { return tr("gesture.kind.click"); } },
+  { kind: "pinch_in", get label() { return tr("gesture.kind.pinch_in"); } },
+  { kind: "pinch_out", get label() { return tr("gesture.kind.pinch_out"); } },
+  { kind: "rotate_left", get label() { return tr("gesture.kind.rotate_left"); } },
+  { kind: "rotate_right", get label() { return tr("gesture.kind.rotate_right"); } },
   { kind: "tap_top_left", get label() { return tr("gesture.kind.tap_top_left"); } },
   { kind: "tap_top_right", get label() { return tr("gesture.kind.tap_top_right"); } },
   { kind: "tap_bottom_left", get label() { return tr("gesture.kind.tap_bottom_left"); } },
@@ -144,6 +150,15 @@ export function isCorner(kind: GestureKindName): boolean {
   return kind.startsWith("tap_top_") || kind.startsWith("tap_bottom_");
 }
 
+export function isPinchOrRotate(kind: GestureKindName): boolean {
+  return kind.startsWith("pinch_") || kind.startsWith("rotate_");
+}
+
+/** Mirrors `Trigger::min_fingers`. */
+export function minFingersFor(kind: GestureKindName): number {
+  return isPinchOrRotate(kind) ? MIN_PINCH_FINGERS : MIN_FINGERS;
+}
+
 /** Mirrors `Trigger::fixed_fingers`: the count is part of the gesture. */
 export function fixedFingers(kind: GestureKindName): number | null {
   if (isTipTap(kind)) return TIPTAP_FINGERS;
@@ -165,6 +180,7 @@ export function tipTapHint(kind: GestureKindName): string | null {
   if (kind === "double_tap") return tr("gesture.double_tap_hint");
   if (kind === "click") return tr("gesture.click_hint");
   if (isCorner(kind)) return tr("gesture.corner_hint");
+  if (isPinchOrRotate(kind)) return tr("gesture.pinch_hint");
   return null;
 }
 
@@ -364,8 +380,9 @@ export function missingField(b: GestureBinding): string | null {
   if (a.type === "open" && !a.target.trim()) return tr("gesture.missing.target");
   if (a.type === "task" && a.id <= 0) return tr("gesture.missing.task");
   if (!actionComplete(a)) return tr("gesture.missing.details");
-  if (fixedFingers(b.trigger.kind) === null && (b.trigger.fingers < MIN_FINGERS || b.trigger.fingers > MAX_FINGERS))
-    return tr("gesture.missing.fingers", { min: MIN_FINGERS, max: MAX_FINGERS });
+  const min = minFingersFor(b.trigger.kind);
+  if (fixedFingers(b.trigger.kind) === null && (b.trigger.fingers < min || b.trigger.fingers > MAX_FINGERS))
+    return tr("gesture.missing.fingers", { min, max: MAX_FINGERS });
   return null;
 }
 
@@ -385,7 +402,7 @@ export function captureFromLog(log: GestureLogEntry[], sinceSeq: number): Captur
   const fixed = fixedFingers(hit.kind);
   if (fixed !== null) return { trigger: { kind: hit.kind, fingers: fixed } };
   const fingers = hit.fingers ?? 0;
-  if (fingers < MIN_FINGERS)
+  if (fingers < minFingersFor(hit.kind))
     return { error: tr("gesture.capture.too_few", { n: fingers }) };
   if (fingers > MAX_FINGERS) return { error: tr("gesture.capture.too_many", { n: fingers, max: MAX_FINGERS }) };
   return { trigger: { kind: hit.kind, fingers } };

@@ -241,9 +241,18 @@ pub enum GestureKind {
     DoubleTap,
     /// A physical click while 3–5 fingers are on the pad.
     Click,
+    /// 2–5 fingers move together / apart, or turn around their centre.
+    PinchIn,
+    PinchOut,
+    RotateLeft,
+    RotateRight,
 }
 
 impl GestureKind {
+    pub fn is_pinch_or_rotate(self) -> bool {
+        matches!(self, GestureKind::PinchIn | GestureKind::PinchOut | GestureKind::RotateLeft | GestureKind::RotateRight)
+    }
+
     pub fn is_corner(self) -> bool {
         matches!(self, GestureKind::TapTopLeft | GestureKind::TapTopRight | GestureKind::TapBottomLeft | GestureKind::TapBottomRight)
     }

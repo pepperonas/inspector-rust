@@ -11,13 +11,13 @@ import {
 } from "../lib/ipc";
 import {
   MAX_FINGERS,
-  MIN_FINGERS,
   TRIGGER_KINDS,
   actionLabel,
   captureFromLog,
   conflictingIds,
   defaultTypingGuard,
   fixedFingers,
+  minFingersFor,
   latestSeq,
   mayCollideWithSystem,
   missingField,
@@ -310,7 +310,7 @@ function BindingEditor({ draft, onChange, hotkeys, tasks, busy, onSave, onCancel
           value={draft.trigger.kind}
           onChange={(e) => {
             const kind = e.target.value as GestureBinding["trigger"]["kind"];
-            set({ trigger: { kind, fingers: fixedFingers(kind) ?? Math.max(draft.trigger.fingers, MIN_FINGERS) } });
+            set({ trigger: { kind, fingers: fixedFingers(kind) ?? Math.max(draft.trigger.fingers, minFingersFor(kind)) } });
           }}
           className={input}
         >
@@ -327,7 +327,7 @@ function BindingEditor({ draft, onChange, hotkeys, tasks, busy, onSave, onCancel
             onChange={(e) => set({ trigger: { ...draft.trigger, fingers: Number(e.target.value) } })}
             className={input}
           >
-            {Array.from({ length: MAX_FINGERS - MIN_FINGERS + 1 }, (_, i) => MIN_FINGERS + i).map((n) => (
+            {Array.from({ length: MAX_FINGERS - minFingersFor(draft.trigger.kind) + 1 }, (_, i) => minFingersFor(draft.trigger.kind) + i).map((n) => (
               <option key={n} value={n}>
                 {t("gesture.n_fingers", { n })}
               </option>

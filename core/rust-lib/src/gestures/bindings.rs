@@ -43,6 +43,15 @@ impl Trigger {
         matches!(self.kind, GestureKind::TipTapLeft | GestureKind::TipTapRight)
     }
 
+    /// The fewest fingers this trigger may name (pinch and rotate work with two).
+    pub fn min_fingers(&self) -> u8 {
+        if self.kind.is_pinch_or_rotate() {
+            super::extra::MIN_PINCH_FINGERS
+        } else {
+            MIN_FINGERS
+        }
+    }
+
     /// Triggers whose finger count is part of the gesture itself.
     pub fn fixed_fingers(&self) -> Option<u8> {
         if self.is_tiptap() {
@@ -531,8 +540,11 @@ pub fn validate(mut list: Vec<GestureBinding>) -> Result<Vec<GestureBinding>, St
         };
         if let Some(f) = b.trigger.fixed_fingers() {
             b.trigger.fingers = f;
-        } else if !(MIN_FINGERS..=MAX_FINGERS).contains(&b.trigger.fingers) {
-            return Err(format!("Fingerzahl muss zwischen {MIN_FINGERS} und {MAX_FINGERS} liegen"));
+        } else {
+            let min = b.trigger.min_fingers();
+            if !(min..=MAX_FINGERS).contains(&b.trigger.fingers) {
+                return Err(format!("Fingerzahl muss zwischen {min} und {MAX_FINGERS} liegen"));
+            }
         }
         b.action.check()?;
     }
@@ -629,6 +641,19 @@ mod tests {
 
     fn ev(kind: GestureKind, fingers: u8) -> GestureEvent {
         GestureEvent { kind, fingers }
+    }
+
+    #[test]
+    fn pinch_and_rotate_take_two_to_five_fingers_exactly() {
+        for kind in [GestureKind::PinchIn, GestureKind::PinchOut, GestureKind::RotateLeft, GestureKind::RotateRight] {
+            let list = validate(vec![bind(kind, 2, BindingAction::MuteToggle)]).unwrap();
+            assert!(resolve(&list, &ev(kind, 2), None).is_some());
+            assert!(resolve(&list, &ev(kind, 3), None).is_none(), "{kind:?}: exactly the count");
+            assert!(validate(vec![bind(kind, 1, BindingAction::MuteToggle)]).is_err());
+            assert!(validate(vec![bind(kind, 6, BindingAction::MuteToggle)]).is_err());
+        }
+        // Swipes and taps still need three.
+        assert!(validate(vec![bind(GestureKind::SwipeUp, 2, BindingAction::MuteToggle)]).is_err());
     }
 
     #[test]
@@ -975,8 +1000,13 @@ mod tests {
             GestureKind::TapBottomRight,
             GestureKind::DoubleTap,
             GestureKind::Click,
+            GestureKind::PinchIn,
+            GestureKind::PinchOut,
+            GestureKind::RotateLeft,
+            GestureKind::RotateRight,
         ];
         assert!(ts.contains(&format!("export const CORNER_FINGERS = {CORNER_FINGERS};")));
+        assert!(ts.contains(&format!("export const MIN_PINCH_FINGERS = {};", super::super::extra::MIN_PINCH_FINGERS)));
         for k in kinds {
             let name = serde_json::to_value(k).unwrap();
             assert!(ts.contains(&format!("{{ kind: {name}, get label()")), "no editor entry for {name}");

@@ -1442,7 +1442,11 @@ export type GestureKindName =
   | "tap_bottom_left"
   | "tap_bottom_right"
   | "double_tap"
-  | "click";
+  | "click"
+  | "pinch_in"
+  | "pinch_out"
+  | "rotate_left"
+  | "rotate_right";
 
 export interface GestureLiveTouch {
   id: number;

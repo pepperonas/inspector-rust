@@ -5297,5 +5297,10 @@
   "gesture.kind.tap_bottom_right": "Tap bottom-right corner",
   "gesture.double_tap_hint": "Two quick taps with the same fingers. While this is bound, a single tap with that many fingers waits about a third of a second for a second one.",
   "gesture.click_hint": "Press the pad down (a real click) while this many fingers rest on it. The click itself then does not reach the app.",
-  "gesture.corner_hint": "One finger, briefly, in the corner. With tap-to-click on, the tap also clicks where the pointer is."
+  "gesture.corner_hint": "One finger, briefly, in the corner. With tap-to-click on, the tap also clicks where the pointer is.",
+  "gesture.kind.pinch_in": "Pinch in",
+  "gesture.kind.pinch_out": "Pinch out (spread)",
+  "gesture.kind.rotate_left": "Rotate left",
+  "gesture.kind.rotate_right": "Rotate right",
+  "gesture.pinch_hint": "Fingers move together, apart, or turn around their centre — once per touch. With two fingers, apps that zoom or rotate do so as well; three or more avoid that."
 }

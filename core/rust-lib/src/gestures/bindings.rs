@@ -26,6 +26,8 @@ pub const MAX_BINDINGS: usize = 64;
 /// Tip-taps have a fixed posture (one finger rests, a second taps); their
 /// trigger stores this count and matching ignores the event's count.
 pub const TIPTAP_FINGERS: u8 = 2;
+/// A corner tap is always one finger.
+pub const CORNER_FINGERS: u8 = 1;
 
 // ── Model ────────────────────────────────────────────────────────────────────
 
@@ -39,6 +41,17 @@ pub struct Trigger {
 impl Trigger {
     pub fn is_tiptap(&self) -> bool {
         matches!(self.kind, GestureKind::TipTapLeft | GestureKind::TipTapRight)
+    }
+
+    /// Triggers whose finger count is part of the gesture itself.
+    pub fn fixed_fingers(&self) -> Option<u8> {
+        if self.is_tiptap() {
+            Some(TIPTAP_FINGERS)
+        } else if self.kind.is_corner() {
+            Some(CORNER_FINGERS)
+        } else {
+            None
+        }
     }
 
     /// `Some(score)` when `ev` fires this trigger; higher wins.
@@ -55,6 +68,7 @@ impl Trigger {
         }
         match self.kind {
             GestureKind::TipTapLeft | GestureKind::TipTapRight => Some(0),
+            k if k.is_corner() => Some(0),
             GestureKind::Tap => (self.fingers <= ev.fingers).then_some(self.fingers),
             _ => (self.fingers == ev.fingers).then_some(self.fingers),
         }
@@ -62,7 +76,7 @@ impl Trigger {
 
     /// Two triggers fire on the same physical gesture.
     pub fn same_as(&self, other: &Trigger) -> bool {
-        self.kind == other.kind && (self.is_tiptap() || self.fingers == other.fingers)
+        self.kind == other.kind && (self.fixed_fingers().is_some() || self.fingers == other.fingers)
     }
 }
 
@@ -515,8 +529,8 @@ pub fn validate(mut list: Vec<GestureBinding>) -> Result<Vec<GestureBinding>, St
         } else {
             None
         };
-        if b.trigger.is_tiptap() {
-            b.trigger.fingers = TIPTAP_FINGERS;
+        if let Some(f) = b.trigger.fixed_fingers() {
+            b.trigger.fingers = f;
         } else if !(MIN_FINGERS..=MAX_FINGERS).contains(&b.trigger.fingers) {
             return Err(format!("Fingerzahl muss zwischen {MIN_FINGERS} und {MAX_FINGERS} liegen"));
         }
@@ -615,6 +629,24 @@ mod tests {
 
     fn ev(kind: GestureKind, fingers: u8) -> GestureEvent {
         GestureEvent { kind, fingers }
+    }
+
+    #[test]
+    fn corner_taps_ignore_the_count_and_double_taps_and_clicks_need_three_to_five() {
+        let mut corner = bind(GestureKind::TapTopLeft, 4, BindingAction::MuteToggle);
+        corner.id = "c".into();
+        let list = validate(vec![corner]).unwrap();
+        assert_eq!(list[0].trigger.fingers, CORNER_FINGERS, "the count is fixed for corners");
+        assert!(resolve(&list, &ev(GestureKind::TapTopLeft, 1), None).is_some());
+        assert!(resolve(&list, &ev(GestureKind::TapTopRight, 1), None).is_none());
+        // Two corner rules for one corner collide whatever count they carried.
+        assert!(validate(vec![bind(GestureKind::TapTopLeft, 1, BindingAction::MuteToggle), bind(GestureKind::TapTopLeft, 3, BindingAction::NextTab)]).is_err());
+        for kind in [GestureKind::DoubleTap, GestureKind::Click] {
+            assert!(validate(vec![bind(kind, 2, BindingAction::MuteToggle)]).is_err(), "{kind:?} with 2");
+            let list = validate(vec![bind(kind, 4, BindingAction::MuteToggle)]).unwrap();
+            assert!(resolve(&list, &ev(kind, 4), None).is_some());
+            assert!(resolve(&list, &ev(kind, 3), None).is_none(), "{kind:?}: exactly the count");
+        }
     }
 
     fn bind(kind: GestureKind, fingers: u8, action: BindingAction) -> GestureBinding {
@@ -937,7 +969,14 @@ mod tests {
             GestureKind::Tap,
             GestureKind::TipTapLeft,
             GestureKind::TipTapRight,
+            GestureKind::TapTopLeft,
+            GestureKind::TapTopRight,
+            GestureKind::TapBottomLeft,
+            GestureKind::TapBottomRight,
+            GestureKind::DoubleTap,
+            GestureKind::Click,
         ];
+        assert!(ts.contains(&format!("export const CORNER_FINGERS = {CORNER_FINGERS};")));
         for k in kinds {
             let name = serde_json::to_value(k).unwrap();
             assert!(ts.contains(&format!("{{ kind: {name}, get label()")), "no editor entry for {name}");

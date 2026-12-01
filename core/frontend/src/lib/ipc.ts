@@ -1397,7 +1397,7 @@ export interface GestureTraceFile {
 /** One replayed outcome of a saved trace. */
 export interface GestureReplayRow {
   t_ms: number;
-  via: "frame" | "tick" | "tip_tap" | "external";
+  via: "frame" | "tick" | "tip_tap" | "external" | "click";
   /** Guard level that decided. */
   level: "classify" | "spatial" | "typing" | "plausibility" | "config";
   kind: string;
@@ -1436,7 +1436,13 @@ export type GestureKindName =
   | "swipe_right"
   | "tap"
   | "tip_tap_left"
-  | "tip_tap_right";
+  | "tip_tap_right"
+  | "tap_top_left"
+  | "tap_top_right"
+  | "tap_bottom_left"
+  | "tap_bottom_right"
+  | "double_tap"
+  | "click";
 
 export interface GestureLiveTouch {
   id: number;
@@ -1474,7 +1480,7 @@ export interface GestureLogEntry {
   kind: GestureKindName | null;
   fingers: number | null;
   action: string | null;
-  via: "frame" | "tick" | "tip_tap" | "external" | null;
+  via: "frame" | "tick" | "tip_tap" | "external" | "click" | null;
   touch_id: number | null;
 }
 

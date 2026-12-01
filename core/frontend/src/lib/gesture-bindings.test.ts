@@ -8,6 +8,9 @@ beforeEach(() => setCatalog("de", de));
 afterEach(() => setCatalog("en", en));
 import type { GestureLogEntry } from "./ipc";
 import {
+  CORNER_FINGERS,
+  TRIGGER_KINDS,
+  fixedFingers,
   ACTION_TYPES,
   actionLabel,
   captureFromLog,
@@ -196,5 +199,27 @@ describe("action library", () => {
     expect(isScript({ type: "menu", path: "File > Save" })).toBe(true);
     expect(isScript({ type: "shortcut", keys: "Meta+KeyS" })).toBe(false);
     expect(isScript({ type: "sequence", steps: [{ type: "shell", command: "ls" }], pause_ms: 0 })).toBe(true);
+  });
+});
+
+describe("stage 4 triggers", () => {
+  it("corner taps have one finger, double taps and clicks take a count", () => {
+    expect(fixedFingers("tap_top_left")).toBe(CORNER_FINGERS);
+    expect(fixedFingers("tap_bottom_right")).toBe(1);
+    expect(fixedFingers("tip_tap_left")).toBe(2);
+    expect(fixedFingers("double_tap")).toBeNull();
+    expect(fixedFingers("click")).toBeNull();
+    expect(sameTrigger({ kind: "tap_top_left", fingers: 1 }, { kind: "tap_top_left", fingers: 3 })).toBe(true);
+    expect(sameTrigger({ kind: "double_tap", fingers: 3 }, { kind: "double_tap", fingers: 4 })).toBe(false);
+  });
+
+  it("every new trigger is offered and labelled", () => {
+    const kinds = TRIGGER_KINDS.map((k) => k.kind);
+    for (const k of ["double_tap", "click", "tap_top_left", "tap_top_right", "tap_bottom_left", "tap_bottom_right"] as const) {
+      expect(kinds).toContain(k);
+      expect(TRIGGER_KINDS.find((x) => x.kind === k)!.label).not.toBe(k);
+    }
+    expect(triggerLabel({ kind: "tap_top_right", fingers: 1 })).not.toMatch(/\d/);
+    expect(triggerLabel({ kind: "double_tap", fingers: 3 })).toMatch(/3/);
   });
 });

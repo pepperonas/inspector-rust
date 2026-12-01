@@ -17,7 +17,7 @@ import {
   captureFromLog,
   conflictingIds,
   defaultTypingGuard,
-  isTipTap,
+  fixedFingers,
   latestSeq,
   mayCollideWithSystem,
   missingField,
@@ -310,7 +310,7 @@ function BindingEditor({ draft, onChange, hotkeys, tasks, busy, onSave, onCancel
           value={draft.trigger.kind}
           onChange={(e) => {
             const kind = e.target.value as GestureBinding["trigger"]["kind"];
-            set({ trigger: { kind, fingers: isTipTap(kind) ? 2 : Math.max(draft.trigger.fingers, MIN_FINGERS) } });
+            set({ trigger: { kind, fingers: fixedFingers(kind) ?? Math.max(draft.trigger.fingers, MIN_FINGERS) } });
           }}
           className={input}
         >
@@ -320,7 +320,7 @@ function BindingEditor({ draft, onChange, hotkeys, tasks, busy, onSave, onCancel
             </option>
           ))}
         </select>
-        {!isTipTap(draft.trigger.kind) && (
+        {fixedFingers(draft.trigger.kind) === null && (
           <select
             aria-label={t("gesture.field.fingers")}
             value={draft.trigger.fingers}

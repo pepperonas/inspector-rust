@@ -5288,5 +5288,14 @@
   "mouse.err.too_many": "Höchstens {n} Regeln.",
   "mouse.err.button": "Diese Maustasten-Nummer liegt außerhalb des Bereichs.",
   "mouse.err.modifier": "Linke und rechte Taste und das senkrechte Rad brauchen Ctrl, Alt oder Cmd.",
-  "mouse.err.duplicate": "Zwei aktive Regeln nutzen denselben Auslöser am selben Ort."
+  "mouse.err.duplicate": "Zwei aktive Regeln nutzen denselben Auslöser am selben Ort.",
+  "gesture.kind.double_tap": "Doppeltipp",
+  "gesture.kind.click": "Klick",
+  "gesture.kind.tap_top_left": "Tippen Ecke oben links",
+  "gesture.kind.tap_top_right": "Tippen Ecke oben rechts",
+  "gesture.kind.tap_bottom_left": "Tippen Ecke unten links",
+  "gesture.kind.tap_bottom_right": "Tippen Ecke unten rechts",
+  "gesture.double_tap_hint": "Zweimal schnell mit denselben Fingern tippen. Solange das belegt ist, wartet ein einfacher Tipp mit dieser Fingerzahl etwa eine Drittelsekunde auf einen zweiten.",
+  "gesture.click_hint": "Das Trackpad herunterdrücken (ein echter Klick), während so viele Finger darauf liegen. Der Klick selbst kommt dann nicht beim Programm an.",
+  "gesture.corner_hint": "Ein Finger, kurz, in der Ecke. Ist „Klicken durch Tippen“ an, klickt der Tipp zusätzlich dort, wo der Zeiger steht."
 }

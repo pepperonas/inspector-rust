@@ -5288,5 +5288,14 @@
   "mouse.err.too_many": "At most {n} rules.",
   "mouse.err.button": "That mouse button number is out of range.",
   "mouse.err.modifier": "The left and right button and the vertical wheel need Ctrl, Alt or Cmd.",
-  "mouse.err.duplicate": "Two active rules use the same trigger in the same place."
+  "mouse.err.duplicate": "Two active rules use the same trigger in the same place.",
+  "gesture.kind.double_tap": "Double tap",
+  "gesture.kind.click": "Click",
+  "gesture.kind.tap_top_left": "Tap top-left corner",
+  "gesture.kind.tap_top_right": "Tap top-right corner",
+  "gesture.kind.tap_bottom_left": "Tap bottom-left corner",
+  "gesture.kind.tap_bottom_right": "Tap bottom-right corner",
+  "gesture.double_tap_hint": "Two quick taps with the same fingers. While this is bound, a single tap with that many fingers waits about a third of a second for a second one.",
+  "gesture.click_hint": "Press the pad down (a real click) while this many fingers rest on it. The click itself then does not reach the app.",
+  "gesture.corner_hint": "One finger, briefly, in the corner. With tap-to-click on, the tap also clicks where the pointer is."
 }

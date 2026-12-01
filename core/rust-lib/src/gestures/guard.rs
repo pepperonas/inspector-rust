@@ -287,6 +287,8 @@ pub enum Via {
     TipTap,
     /// A platform that recognises gestures itself (Windows, Linux).
     External,
+    /// A physical click while fingers are on the pad (macOS event tap).
+    Click,
 }
 
 /// One decision of the pipeline.
@@ -388,6 +390,11 @@ pub fn contact_feeds(touches: &[Touch], excluded: impl Fn(&Touch) -> bool) -> (V
 struct DevState {
     palm: PalmAwareRecognizer,
     tiptap: TipTapRecognizer,
+    corner: super::extra::CornerTapRecognizer,
+    lives: super::extra::TapLives,
+    /// A bound click with fingers on the pad took this touch: its tap is
+    /// not a tap as well.
+    clicked: bool,
     meta: HashMap<i32, TouchMeta>,
     prev_count: usize,
     touch_start_ms: Option<u64>,
@@ -469,6 +476,20 @@ pub struct Pipeline {
     mute_probe: Option<MuteProbe>,
     bindings: BindingSource,
     frontmost: Option<FrontmostProbe>,
+    /// A tap held back per device: a double tap with its finger count is
+    /// bound, so it waits for a second one ([`super::extra::DOUBLE_TAP_GAP_MS`]).
+    pending: HashMap<u32, PendingTap>,
+}
+
+/// A recognised tap that waits for its partner.
+#[derive(Debug, Clone, Copy)]
+struct PendingTap {
+    t_ms: u64,
+    fingers: u8,
+    via: Via,
+    start: u64,
+    lift: u64,
+    palm: bool,
 }
 
 impl Pipeline {
@@ -487,6 +508,7 @@ impl Pipeline {
             // pipeline built from a config alone behaves as it always did.
             bindings: BindingSource::Fixed(Arc::new(bindings::legacy(&cfg))),
             frontmost: None,
+            pending: HashMap::new(),
         }
     }
 
@@ -554,6 +576,9 @@ impl Pipeline {
         self.dev.entry(device).or_insert_with(|| DevState {
             palm: PalmAwareRecognizer::with_params(p),
             tiptap: TipTapRecognizer::new(),
+            corner: Default::default(),
+            lives: Default::default(),
+            clicked: false,
             meta: HashMap::new(),
             prev_count: 0,
             touch_start_ms: None,
@@ -609,7 +634,103 @@ impl Pipeline {
 
     /// A deferred tap is waiting for [`Pipeline::tick`].
     pub fn needs_tick(&self) -> bool {
-        self.dev.values().any(|d| d.palm.needs_tick())
+        !self.pending.is_empty() || self.dev.values().any(|d| d.palm.needs_tick())
+    }
+
+    /// Some enabled binding uses a trigger of this kind (any count, any app).
+    fn uses(&self, pick: impl Fn(GestureKind) -> bool) -> bool {
+        self.cfg.enabled && self.binding_list().iter().any(|b| b.enabled && pick(b.trigger.kind))
+    }
+
+    /// This gesture would run a binding (for the app in front).
+    fn bound(&self, kind: GestureKind, fingers: u8) -> bool {
+        if !self.uses(|k| k == kind) {
+            return false;
+        }
+        let list = self.binding_list();
+        let front = if bindings::has_app_scoped(&list) { self.frontmost.and_then(|p| p()) } else { None };
+        bindings::resolve(&list, &GestureEvent { kind, fingers }, front.as_deref()).is_some()
+    }
+
+    /// A gesture from the tap/swipe recogniser. A tap may be the half of a
+    /// double tap (only while one is bound) or the tail of a bound click.
+    #[allow(clippy::too_many_arguments)]
+    fn recognised(
+        &mut self,
+        t: u64,
+        device: u32,
+        ev: GestureEvent,
+        via: Via,
+        stats: Option<SwipeStats>,
+        start: u64,
+        lift: u64,
+        palm: bool,
+    ) -> Vec<Decision> {
+        let lives = self.dev.get_mut(&device).map(|d| d.lives.take()).unwrap_or_default();
+        if ev.kind != GestureKind::Tap {
+            return vec![self.judge(t, device, ev, via, stats, start, lift, palm)];
+        }
+        if self.dev.get(&device).is_some_and(|d| d.clicked) {
+            return Vec::new();
+        }
+        let double = |n: u8| GestureEvent { kind: GestureKind::DoubleTap, fingers: n };
+        // One cluster that held two taps.
+        if let Some(n) = super::extra::waves(&lives).as_deref().and_then(super::extra::double_tap_fingers) {
+            if self.bound(GestureKind::DoubleTap, n) {
+                self.pending.remove(&device);
+                return vec![self.judge(t, device, double(n), via, None, start, lift, palm)];
+            }
+        }
+        let n = ev.fingers;
+        let mut out = Vec::new();
+        if let Some(p) = self.pending.remove(&device) {
+            if super::extra::pairs_up(p.t_ms, p.fingers, t, n) {
+                return vec![self.judge(t, device, double(n), via, None, p.start, lift, palm || p.palm)];
+            }
+            out.push(self.release(t, device, p));
+        }
+        if self.bound(GestureKind::DoubleTap, n) {
+            self.pending.insert(device, PendingTap { t_ms: t, fingers: n, via, start, lift, palm });
+        } else {
+            out.push(self.judge(t, device, ev, via, stats, start, lift, palm));
+        }
+        out
+    }
+
+    /// A held tap that found no partner runs as the tap it was.
+    fn release(&mut self, now: u64, device: u32, p: PendingTap) -> Decision {
+        let ev = GestureEvent { kind: GestureKind::Tap, fingers: p.fingers };
+        self.judge(now, device, ev, p.via, None, p.start, p.lift, p.palm)
+    }
+
+    /// A physical click (macOS): with 3–5 fingers on the pad and a binding
+    /// for that, the click is the gesture. `None` = an ordinary click.
+    #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+    pub fn click(&mut self, t: u64) -> Option<Decision> {
+        if !self.uses(|k| k == GestureKind::Click) {
+            return None;
+        }
+        let (device, on_pad) = self
+            .dev
+            .iter()
+            .map(|(d, s)| (*d, s.meta.values().filter(|m| !m.excluded()).count()))
+            .max_by_key(|x| x.1)?;
+        let n = super::extra::click_fingers(on_pad)?;
+        if !self.bound(GestureKind::Click, n) {
+            return None;
+        }
+        let (start, palm) = {
+            let ds = self.dev.get(&device)?;
+            (ds.touch_start_ms.unwrap_or(t), ds.palm_in_gesture)
+        };
+        let d = self.judge(t, device, GestureEvent { kind: GestureKind::Click, fingers: n }, Via::Click, None, start, t, palm);
+        if d.accepted {
+            if let Some(ds) = self.dev.get_mut(&device) {
+                ds.clicked = true;
+            }
+            self.pending.remove(&device);
+        }
+        Some(d)
     }
 
     /// Feed one frame of one device.
@@ -625,6 +746,7 @@ impl Pipeline {
         if count > 0 && ds.prev_count == 0 {
             ds.touch_start_ms = Some(t);
             ds.palm_in_gesture = false;
+            ds.clicked = false;
         }
         ds.prev_count = count;
 
@@ -680,7 +802,17 @@ impl Pipeline {
             self.typing.await_center = false;
         }
 
+        let corners = self.uses(GestureKind::is_corner);
         let ds = self.dev.get_mut(&device).expect("state exists");
+        let usable: Vec<&Touch> = on_pad.iter().copied().filter(|x| !ds.meta.get(&x.id).is_some_and(TouchMeta::excluded)).collect();
+        ds.lives.feed(t, &usable);
+        let corner_ev = if corners {
+            let palm = on_pad.iter().any(|x| ds.meta.get(&x.id).is_some_and(|m| m.class == TouchClass::Palm));
+            ds.corner.feed(t, &on_pad, palm)
+        } else {
+            ds.corner = Default::default();
+            None
+        };
         let meta = &ds.meta;
         let (raw, contacts) =
             contact_feeds(&frame.touches, |x| meta.get(&x.id).is_some_and(TouchMeta::excluded));
@@ -691,7 +823,11 @@ impl Pipeline {
         let palm_present = ds.palm_in_gesture;
 
         if let Some(ev) = palm_ev {
-            out.push(self.judge(t, device, ev, Via::Frame, stats, touch_start, t, palm_present));
+            out.extend(self.recognised(t, device, ev, Via::Frame, stats, touch_start, t, palm_present));
+        }
+        if let Some(kind) = corner_ev.filter(|k| self.uses(|b| b == *k)) {
+            let ev = GestureEvent { kind, fingers: bindings::CORNER_FINGERS };
+            out.push(self.judge(t, device, ev, Via::Frame, None, touch_start, t, false));
         }
         if let Some(kind) = tiptap_ev {
             let ev = GestureEvent { kind, fingers: 3 };
@@ -709,10 +845,22 @@ impl Pipeline {
                 found.push((device, ev, ds.touch_start_ms.unwrap_or(lift), lift, ds.palm_in_gesture));
             }
         }
-        found
-            .into_iter()
-            .map(|(device, ev, start, lift, palm)| self.judge(now, device, ev, Via::Tick, None, start, lift, palm))
-            .collect()
+        let mut out: Vec<Decision> = Vec::new();
+        for (device, ev, start, lift, palm) in found {
+            out.extend(self.recognised(now, device, ev, Via::Tick, None, start, lift, palm));
+        }
+        let expired: Vec<u32> = self
+            .pending
+            .iter()
+            .filter(|(_, p)| now.saturating_sub(p.t_ms) > super::extra::DOUBLE_TAP_GAP_MS)
+            .map(|(d, _)| *d)
+            .collect();
+        for device in expired {
+            if let Some(p) = self.pending.remove(&device) {
+                out.push(self.release(now, device, p));
+            }
+        }
+        out
     }
 
     /// A gesture a platform recognised itself (Windows/Linux): levels 3 and 4
@@ -1348,6 +1496,110 @@ mod tests {
         let mut p = Pipeline::new(off, vec![], true).with_bindings(vec![user(GestureKind::Tap, 3, bindings::BindingAction::MuteToggle)]);
         let d = p.external(1_000, GestureEvent { kind: GestureKind::Tap, fingers: 3 });
         assert!(!d.accepted && d.binding.is_none());
+    }
+
+    // Stage 4: corner taps, double taps, clicks with several fingers.
+
+    /// Feed the frames, ticking every 24 ms in between and for a second after.
+    fn drive(p: &mut Pipeline, frames: Vec<Frame>) -> Vec<Decision> {
+        let mut out = Vec::new();
+        let mut now = 0;
+        for f in frames {
+            while now + 24 < f.t_ms {
+                now += 24;
+                out.extend(p.tick(now));
+            }
+            now = f.t_ms;
+            out.extend(p.feed(&f));
+        }
+        for _ in 0..60 {
+            now += 24;
+            out.extend(p.tick(now));
+        }
+        out
+    }
+
+    fn fired(ds: &[Decision]) -> Vec<(GestureKind, u8)> {
+        ds.iter().filter(|d| d.accepted).filter_map(|d| d.event.map(|e| (e.kind, e.fingers))).collect()
+    }
+
+    fn three(t: u64, first_id: i32) -> Frame {
+        frame(t, vec![touch(first_id, 0.4, 0.5), touch(first_id + 1, 0.5, 0.5), touch(first_id + 2, 0.6, 0.5)])
+    }
+
+    fn mute() -> bindings::BindingAction {
+        bindings::BindingAction::MuteToggle
+    }
+
+    #[test]
+    fn a_corner_tap_fires_only_while_one_is_bound() {
+        let tap = || vec![frame(0, vec![touch(1, 0.95, 0.05)]), frame(40, vec![touch(1, 0.95, 0.05)]), frame(90, vec![])];
+        let mut p = Pipeline::new(cfg(), vec![], true).with_bindings(vec![user(GestureKind::TapTopRight, 1, mute())]);
+        assert_eq!(fired(&drive(&mut p, tap())), [(GestureKind::TapTopRight, 1)]);
+        // Unbound: no decision about a corner at all (the logs and the
+        // golden fixtures stay as they were).
+        let mut p = Pipeline::new(cfg(), vec![], true).with_bindings(vec![user(GestureKind::TapTopLeft, 1, mute())]);
+        let ds = drive(&mut p, tap());
+        assert!(ds.iter().all(|d| d.event.is_none_or(|e| !e.kind.is_corner())), "{ds:?}");
+        let mut legacy = Pipeline::new(cfg(), vec![], true);
+        assert!(drive(&mut legacy, tap()).iter().all(|d| d.event.is_none_or(|e| !e.kind.is_corner())));
+    }
+
+    #[test]
+    fn two_quick_taps_are_a_double_tap_when_one_is_bound() {
+        let frames = || vec![three(0, 1), three(70, 1), frame(80, vec![]), three(160, 4), three(230, 4), frame(240, vec![])];
+        let list = vec![user(GestureKind::DoubleTap, 3, bindings::BindingAction::NextTab), user(GestureKind::Tap, 3, mute())];
+        let mut p = Pipeline::new(cfg(), vec![], true).with_bindings(list);
+        assert_eq!(fired(&drive(&mut p, frames())), [(GestureKind::DoubleTap, 3)], "no mute on top");
+        // Without a double-tap binding the same fingers stay the tap they were.
+        let mut p = Pipeline::new(cfg(), vec![], true).with_bindings(vec![user(GestureKind::Tap, 3, mute())]);
+        assert!(fired(&drive(&mut p, frames())).iter().all(|(k, _)| *k == GestureKind::Tap));
+    }
+
+    #[test]
+    fn two_separate_taps_pair_up_and_a_lone_one_runs_late() {
+        let list = || vec![user(GestureKind::DoubleTap, 3, bindings::BindingAction::NextTab), user(GestureKind::Tap, 3, mute())];
+        // The second tap lands after the first was already recognised.
+        let pair = vec![three(0, 1), three(70, 1), frame(80, vec![]), three(320, 4), three(390, 4), frame(400, vec![])];
+        let mut p = Pipeline::new(cfg(), vec![], true).with_bindings(list());
+        assert_eq!(fired(&drive(&mut p, pair)), [(GestureKind::DoubleTap, 3)]);
+        // One tap alone: held back, then runs as the tap it was.
+        let lone = vec![three(0, 1), three(70, 1), frame(80, vec![])];
+        let mut p = Pipeline::new(cfg(), vec![], true).with_bindings(list());
+        let ds = drive(&mut p, lone);
+        assert_eq!(fired(&ds), [(GestureKind::Tap, 3)]);
+        let at = ds.iter().find(|d| d.accepted).unwrap().t_ms;
+        assert!(at > 80 + super::super::extra::DOUBLE_TAP_GAP_MS, "it waited for a partner ({at} ms)");
+        assert!(!p.needs_tick());
+    }
+
+    #[test]
+    fn a_click_with_three_fingers_is_the_gesture_and_its_tap_is_not() {
+        let list = vec![user(GestureKind::Click, 3, bindings::BindingAction::NextTab), user(GestureKind::Tap, 3, mute())];
+        let mut p = Pipeline::new(cfg(), vec![], true).with_bindings(list);
+        p.feed(&three(0, 1));
+        p.feed(&three(30, 1));
+        let d = p.click(40).expect("a bound click");
+        assert!(d.accepted);
+        assert_eq!(d.event.map(|e| (e.kind, e.fingers)), Some((GestureKind::Click, 3)));
+        let rest = drive(&mut p, vec![three(70, 1), frame(80, vec![])]);
+        assert!(fired(&rest).is_empty(), "the tap of the same touch stays quiet: {rest:?}");
+        // The next touch is an ordinary tap again.
+        let next = drive(&mut p, vec![three(2_000, 7), three(2_070, 7), frame(2_080, vec![])]);
+        assert_eq!(fired(&next), [(GestureKind::Tap, 3)]);
+    }
+
+    #[test]
+    fn an_unbound_or_two_finger_click_stays_an_ordinary_click() {
+        let mut p = Pipeline::new(cfg(), vec![], true).with_bindings(vec![user(GestureKind::Click, 4, mute())]);
+        p.feed(&three(0, 1));
+        assert!(p.click(20).is_none(), "three fingers, only four are bound");
+        let mut p = Pipeline::new(cfg(), vec![], true).with_bindings(vec![user(GestureKind::Click, 3, mute())]);
+        p.feed(&frame(0, vec![touch(1, 0.4, 0.5), touch(2, 0.5, 0.5)]));
+        assert!(p.click(20).is_none());
+        let mut legacy = Pipeline::new(cfg(), vec![], true);
+        legacy.feed(&three(0, 1));
+        assert!(legacy.click(20).is_none());
     }
 
 }

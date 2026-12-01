@@ -27,6 +27,7 @@ mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 pub mod bindings;
+pub mod extra;
 pub mod calibrate;
 pub mod guard;
 pub mod keys;
@@ -231,6 +232,21 @@ pub enum GestureKind {
     TipTapLeft,
     /// One finger resting, a second tapped to its RIGHT (→ next tab).
     TipTapRight,
+    /// One finger tapped in a corner of the pad (`extra.rs`).
+    TapTopLeft,
+    TapTopRight,
+    TapBottomLeft,
+    TapBottomRight,
+    /// Two quick taps with the same number of fingers (3–5).
+    DoubleTap,
+    /// A physical click while 3–5 fingers are on the pad.
+    Click,
+}
+
+impl GestureKind {
+    pub fn is_corner(self) -> bool {
+        matches!(self, GestureKind::TapTopLeft | GestureKind::TapTopRight | GestureKind::TapBottomLeft | GestureKind::TapBottomRight)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

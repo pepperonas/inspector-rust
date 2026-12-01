@@ -121,6 +121,12 @@ const CG_SESSION_EVENT_TAP: u32 = 1;
 const CG_HEAD_INSERT_EVENT_TAP: u32 = 0;
 const CG_EVENT_TAP_OPTION_DEFAULT: u32 = 0;
 const CG_EVT_SCROLL_WHEEL: u32 = 22;
+/// A physical click: with 3–5 fingers on the pad and a binding for it, the
+/// click is a gesture (`Pipeline::click`) and is swallowed with its release.
+const CG_EVT_LEFT_DOWN: u32 = 1;
+const CG_EVT_LEFT_UP: u32 = 2;
+/// `kCGEventSourceUnixProcessID`: our own synthetic clicks never count.
+const CG_FIELD_SOURCE_PID: u32 = 41;
 /// `NSEventTypeGesture`: the window server sends one for every touch frame of
 /// a multitouch surface (trackpad, Magic Mouse) — never for a plain mouse.
 const CG_EVT_GESTURE: u32 = 29;
@@ -411,6 +417,8 @@ static LAST_COUNT: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::
 /// "armed-while-≥3" flag would leak. `0` = not swallowing.
 static SWALLOW_UNTIL_MS: AtomicU64 = AtomicU64::new(0);
 static SCROLL_TAP_PORT: AtomicIsize = AtomicIsize::new(0);
+/// A click a binding took: its release is swallowed too.
+static CLICK_TAKEN: AtomicBool = AtomicBool::new(false);
 /// The tap's run-loop source (+1 from Create) — kept so `stop()` can release
 /// it. Losing this reference leaked a mach port + source per stop/start
 /// cycle, and the wake watchdog restarts the source after EVERY sleep/wake.
@@ -879,6 +887,33 @@ extern "C" fn scroll_tap_callback(
                 event
             }
         }
+        CG_EVT_LEFT_DOWN => {
+            if unsafe { CGEventGetIntegerValueField(event, CG_FIELD_SOURCE_PID) } == i64::from(std::process::id()) {
+                return event;
+            }
+            let now = START.get().map(|s| s.elapsed().as_millis() as u64).unwrap_or(0);
+            let decision = PIPELINE.lock().as_mut().and_then(|p| p.click(now));
+            match decision {
+                Some(d) => {
+                    let take = d.accepted;
+                    tracing::info!("gestures(mac): click with {} finger(s) → {}", d.event.map_or(0, |e| e.fingers), if take { "gesture" } else { "ordinary click" });
+                    deliver(vec![d]);
+                    if take {
+                        CLICK_TAKEN.store(true, Ordering::SeqCst);
+                        return std::ptr::null_mut();
+                    }
+                    event
+                }
+                None => event,
+            }
+        }
+        CG_EVT_LEFT_UP => {
+            if CLICK_TAKEN.swap(false, Ordering::SeqCst) {
+                std::ptr::null_mut()
+            } else {
+                event
+            }
+        }
         CG_EVT_GESTURE => {
             let now = START.get().map(|s| s.elapsed().as_millis() as u64).unwrap_or(0);
             // Our own navigation swipe (a mouse side button) is no finger on
@@ -902,7 +937,7 @@ extern "C" fn scroll_tap_callback(
 /// swipe won't be consumed). The tap's run-loop source also keeps this thread's
 /// run loop alive.
 unsafe fn install_scroll_tap() -> bool {
-    let mask = (1u64 << CG_EVT_SCROLL_WHEEL) | (1u64 << CG_EVT_GESTURE);
+    let mask = (1u64 << CG_EVT_SCROLL_WHEEL) | (1u64 << CG_EVT_GESTURE) | (1u64 << CG_EVT_LEFT_DOWN) | (1u64 << CG_EVT_LEFT_UP);
     let tap = CGEventTapCreate(
         CG_SESSION_EVENT_TAP,
         CG_HEAD_INSERT_EVENT_TAP,

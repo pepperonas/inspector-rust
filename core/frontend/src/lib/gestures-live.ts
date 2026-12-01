@@ -119,6 +119,12 @@ const KIND_LABEL: Record<GestureKindName, string> = {
   tap: "Tippen",
   tip_tap_left: "Tip-Tap links",
   tip_tap_right: "Tip-Tap rechts",
+  tap_top_left: "Ecke oben links",
+  tap_top_right: "Ecke oben rechts",
+  tap_bottom_left: "Ecke unten links",
+  tap_bottom_right: "Ecke unten rechts",
+  double_tap: "Doppeltipp",
+  click: "Klick",
 };
 
 const ACTION_LABEL: Record<string, string> = {

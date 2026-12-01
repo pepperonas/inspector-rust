@@ -13,6 +13,8 @@ export const MIN_FINGERS = 3;
 export const MAX_FINGERS = 5;
 /** Tip-taps have a fixed posture; their trigger stores this count. */
 export const TIPTAP_FINGERS = 2;
+/** A corner tap is always one finger (mirrors `CORNER_FINGERS`). */
+export const CORNER_FINGERS = 1;
 
 export interface Trigger {
   kind: GestureKindName;
@@ -102,6 +104,12 @@ export const TRIGGER_KINDS: { kind: GestureKindName; label: string }[] = [
   { kind: "tap", get label() { return tr("gesture.kind.tap"); } },
   { kind: "tip_tap_left", get label() { return tr("gesture.kind.tip_tap_left"); } },
   { kind: "tip_tap_right", get label() { return tr("gesture.kind.tip_tap_right"); } },
+  { kind: "double_tap", get label() { return tr("gesture.kind.double_tap"); } },
+  { kind: "click", get label() { return tr("gesture.kind.click"); } },
+  { kind: "tap_top_left", get label() { return tr("gesture.kind.tap_top_left"); } },
+  { kind: "tap_top_right", get label() { return tr("gesture.kind.tap_top_right"); } },
+  { kind: "tap_bottom_left", get label() { return tr("gesture.kind.tap_bottom_left"); } },
+  { kind: "tap_bottom_right", get label() { return tr("gesture.kind.tap_bottom_right"); } },
 ];
 
 export const ACTION_TYPES: { type: BindingActionType; group: ActionGroup; label: string }[] = [
@@ -132,16 +140,31 @@ export function isTipTap(kind: GestureKindName): boolean {
   return kind === "tip_tap_left" || kind === "tip_tap_right";
 }
 
+export function isCorner(kind: GestureKindName): boolean {
+  return kind.startsWith("tap_top_") || kind.startsWith("tap_bottom_");
+}
+
+/** Mirrors `Trigger::fixed_fingers`: the count is part of the gesture. */
+export function fixedFingers(kind: GestureKindName): number | null {
+  if (isTipTap(kind)) return TIPTAP_FINGERS;
+  if (isCorner(kind)) return CORNER_FINGERS;
+  return null;
+}
+
 export function triggerLabel(t: Trigger): string {
   const name = TRIGGER_KINDS.find((k) => k.kind === t.kind)?.label ?? t.kind;
-  if (isTipTap(t.kind)) return name;
+  if (fixedFingers(t.kind) !== null) return name;
   return tr("gesture.fingers_kind", { n: t.fingers, name });
 }
 
-/** What a tip-tap is, in one line — the editor shows it under the picker. */
+/** What a gesture with a special posture is, in one line — the editor shows
+ *  it under the picker. */
 export function tipTapHint(kind: GestureKindName): string | null {
   if (kind === "tip_tap_left") return tr("gesture.tiptap_left_hint");
   if (kind === "tip_tap_right") return tr("gesture.tiptap_right_hint");
+  if (kind === "double_tap") return tr("gesture.double_tap_hint");
+  if (kind === "click") return tr("gesture.click_hint");
+  if (isCorner(kind)) return tr("gesture.corner_hint");
   return null;
 }
 
@@ -308,7 +331,7 @@ export function newBinding(): GestureBinding {
 
 /** Two triggers fire on the same physical gesture (mirrors `Trigger::same_as`). */
 export function sameTrigger(a: Trigger, b: Trigger): boolean {
-  return a.kind === b.kind && (isTipTap(a.kind) || a.fingers === b.fingers);
+  return a.kind === b.kind && (fixedFingers(a.kind) !== null || a.fingers === b.fingers);
 }
 
 function sameScope(a: GestureBinding, b: GestureBinding): boolean {
@@ -341,7 +364,7 @@ export function missingField(b: GestureBinding): string | null {
   if (a.type === "open" && !a.target.trim()) return tr("gesture.missing.target");
   if (a.type === "task" && a.id <= 0) return tr("gesture.missing.task");
   if (!actionComplete(a)) return tr("gesture.missing.details");
-  if (!isTipTap(b.trigger.kind) && (b.trigger.fingers < MIN_FINGERS || b.trigger.fingers > MAX_FINGERS))
+  if (fixedFingers(b.trigger.kind) === null && (b.trigger.fingers < MIN_FINGERS || b.trigger.fingers > MAX_FINGERS))
     return tr("gesture.missing.fingers", { min: MIN_FINGERS, max: MAX_FINGERS });
   return null;
 }
@@ -359,7 +382,8 @@ export type CaptureResult = { trigger: Trigger } | { error: string };
 export function captureFromLog(log: GestureLogEntry[], sinceSeq: number): CaptureResult | null {
   const hit = log.find((e) => e.seq > sinceSeq && e.kind !== null);
   if (!hit || !hit.kind) return null;
-  if (isTipTap(hit.kind)) return { trigger: { kind: hit.kind, fingers: TIPTAP_FINGERS } };
+  const fixed = fixedFingers(hit.kind);
+  if (fixed !== null) return { trigger: { kind: hit.kind, fingers: fixed } };
   const fingers = hit.fingers ?? 0;
   if (fingers < MIN_FINGERS)
     return { error: tr("gesture.capture.too_few", { n: fingers }) };

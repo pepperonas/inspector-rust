@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.274.0] — 2026-12-01
+
+### Added
+- **New trackpad triggers** for gesture bindings: a one-finger tap in each of the four corners, a double tap with 3–5 fingers, and (macOS) a physical click with 3–5 fingers. They only act while a binding uses them; existing gestures are unchanged.
+
 ## [0.273.0] — 2026-12-01
 
 ### Added

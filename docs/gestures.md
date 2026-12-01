@@ -25,6 +25,16 @@ Settings → Touchpad gestures holds a table: gesture → action, each row can b
 
 **Running.** The capture reads the live list in place (`bindings::live`), so a save takes effect with the next gesture, no restart. The frontmost app is only asked when some binding is app-specific (macOS: bundle id via NSWorkspace; elsewhere the app name). A rejected gesture names a switched-off binding as `config:binding is off`; an unbound one is `unmapped`. Key shortcuts are sent by physical key position (macOS virtual keycodes from the recorded W3C code; Windows/Linux through enigo, untested on hardware). Open targets with any other scheme, relative paths and a leading `-` are refused. A task binding only starts approved tasks — the scheduler refuses the rest, and a failure shows a toast.
 
+**More triggers (v0.274.0, `gestures/extra.rs`).** None of these has a built-in binding, and the pipeline only looks for them while a binding uses them — until then the existing gestures, logs and golden fixtures are exactly as before.
+
+| Trigger | What counts |
+|---|---|
+| Tap in a corner (four) | one finger, 20–300 ms, moved at most 4 % of the pad, landing in the outer 18 % of both edges, no other contact meanwhile, no palm. Edge zones of the guard do not apply (corners live in them). With tap-to-click on, the tap also clicks. |
+| Double tap, 3–5 fingers | two taps with the same count. Both forms count: two waves of landings inside one tap cluster (a pause of ≥ 50 ms after all fingers lifted), or two separately recognised taps ≤ 350 ms apart. While a double tap with that count is bound, a single tap with it waits up to 350 ms for a partner, then runs as the tap it was. |
+| Click, 3–5 fingers (macOS) | a physical left click while that many fingers rest on the pad. The gesture tap sees left mouse down/up; with a binding the click and its release are swallowed and the tap of the same touch stays quiet. One and two fingers are ordinary clicks. |
+
+Force click is not done yet: its pressure stages could not be verified without a live trackpad test.
+
 **Not done:** per-app scope on Windows/Linux matches the app's name and is untested; macOS system gestures (System Settings → Trackpad → More Gestures) can claim the same gesture, then both fire — the editor says so for swipes and multi-finger taps.
 
 ## The pipeline

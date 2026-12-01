@@ -1205,6 +1205,22 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
       return null;
     case "services_refresh":
       return null;
+    case "modkeys_get":
+    case "modkeys_set":
+      return {
+        config: {
+          hyper: true,
+          hyper_escape: true,
+          drag: true,
+          drag_mods: { ctrl: true, shift: false, alt: false, meta: true },
+          resize_mods: { ctrl: true, shift: false, alt: true, meta: false },
+          taps: [{ id: "d1", key: "meta", action: { type: "system", what: "mission_control" }, app: null, app_name: null, enabled: true }],
+        },
+        unapproved: [],
+        supported: true,
+        tap_ok: true,
+        accessibility: true,
+      };
     case "mouse_rules_get":
     case "mouse_rules_set":
       return {

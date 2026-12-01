@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.276.0] — 2026-12-01
+
+### Added
+- **Modifier keys** (Settings → Modifier keys, macOS): tap ⌘, ⌥, ⌃ or ⇧ twice to run an action (everywhere or in one app); Caps Lock as a hyper key (⌃⌥⇧⌘ while held, alone = Esc if wanted); move or resize the window under the pointer by holding a modifier combination and moving the mouse.
+
 ## [0.275.0] — 2026-12-01
 
 ### Added

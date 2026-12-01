@@ -256,6 +256,7 @@ import { GlobalShortcutsSection } from "./GlobalShortcutsSection";
 import { GestureBindingsSection } from "./GestureBindingsSection";
 import { KeyRulesSection } from "./KeyRulesSection";
 import { MouseRulesSection } from "./MouseRulesSection";
+import { ModKeysSection } from "./ModKeysSection";
 import { ServicesSection } from "./ServicesSection";
 
 // Must match `expander::DEFAULT_HOTKEY` in the Rust core. `Digit1` is the
@@ -1523,6 +1524,21 @@ export function SettingsPanel({ onBackupImported, jumpTo }: Props = {}) {
               subtitle={t("set.services.subtitle")}
             >
               <ServicesSection />
+            </Section>
+          </div>
+        )
+    ),
+    /* Modifier keys — double taps, hyper key, moving windows (macOS). */
+    "modkeys": (
+        IS_MAC && (
+          <div className="mb-6">
+            <Section
+              icon={<Keyboard size={16} className="text-[var(--color-accent)]" />}
+              id="modkeys"
+              title={t("settings.section.modkeys")}
+              subtitle={t("modkeys.intro")}
+            >
+              <ModKeysSection />
             </Section>
           </div>
         )

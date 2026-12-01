@@ -3406,6 +3406,7 @@ pub fn actions_approve(db: State<'_, DbHandle>, scope: String, id: String, seen:
             .unwrap_or_default(),
         "keys" => crate::keys::load(&db).into_iter().filter(|r| r.id == id).map(|r| r.action).collect(),
         "mouse" => crate::mouse::load(&db).into_iter().filter(|r| r.id == id).map(|r| r.action).collect(),
+        "modkeys" => crate::modkeys::load(&db).taps.into_iter().filter(|r| r.id == id).map(|r| r.action).collect(),
         _ => return Err("unknown scope".into()),
     };
     let shown: Vec<String> = actions.iter().flat_map(|a| a.guarded()).map(|(_, t)| t.to_string()).collect();
@@ -3463,6 +3464,55 @@ pub fn keys_set(app: tauri::AppHandle, db: State<'_, DbHandle>, rules: Vec<crate
     crate::keys::apply(&app);
     crate::actions::approve(&db, &crate::actions::newly_written(&before, &after));
     Ok(keys_view(&app, &db))
+}
+
+/// Modifier keys: double taps, hyper key, moving windows.
+#[derive(serde::Serialize)]
+pub struct ModKeysView {
+    pub config: crate::modkeys::ModKeysConfig,
+    /// Ids of double-tap rules whose script was not approved on this Mac.
+    pub unapproved: Vec<String>,
+    pub supported: bool,
+    pub tap_ok: bool,
+    pub accessibility: bool,
+}
+
+fn modkeys_view(db: &DbHandle) -> ModKeysView {
+    let config = crate::modkeys::load(db);
+    ModKeysView {
+        unapproved: config
+            .taps
+            .iter()
+            .filter(|r| crate::actions::unapproved(db, &r.action.script_hashes()))
+            .map(|r| r.id.clone())
+            .collect(),
+        config,
+        supported: crate::modkeys::supported(),
+        tap_ok: crate::modkeys::tap_ok(),
+        accessibility: crate::expander::accessibility_granted(),
+    }
+}
+
+#[tauri::command]
+pub fn modkeys_get(db: State<'_, DbHandle>) -> ModKeysView {
+    modkeys_view(&db)
+}
+
+/// Save the modifier-key settings; they apply at once (incl. the Caps Lock
+/// mapping, which runs `hidutil` — hence async).
+#[tauri::command]
+pub async fn modkeys_set(app: tauri::AppHandle, config: crate::modkeys::ModKeysConfig) -> Result<ModKeysView, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let db = app.state::<DbHandle>();
+        let before: Vec<String> = crate::modkeys::load(&db).taps.iter().flat_map(|r| r.action.script_hashes()).collect();
+        let after: Vec<String> = config.taps.iter().flat_map(|r| r.action.script_hashes()).collect();
+        crate::modkeys::save(&db, config)?;
+        crate::modkeys::apply(&app);
+        crate::actions::approve(&db, &crate::actions::newly_written(&before, &after));
+        Ok(modkeys_view(&db))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// The mouse rules (button or wheel → action) and what the editor needs to

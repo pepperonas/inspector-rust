@@ -94,6 +94,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   sec("logi", ["logi", "logitech", "maus", "mouse", "mx master", "dpi", "smartshift", "scrollrad", "maustasten", "options+"]),
   sec("services", ["services", "dienste", "macos-dienste", "finder", "kontextmenü", "context menu", "rechtsklick"]),
   sec("mouse-rules", ["mouse rules", "maus-regeln", "mausregeln", "maustaste", "mouse button", "mittlere maustaste", "middle click", "daumenrad", "thumb wheel", "mausrad", "seitentasten"]),
+  sec("modkeys", ["modifier keys", "sondertasten", "hyper key", "hyper-taste", "caps lock", "feststelltaste", "doppeltippen", "double tap", "fenster verschieben", "move window", "fenster ziehen"]),
   sec("key-rules", ["key rules", "keyboard rules", "tastatur-regeln", "tastenregeln", "eigene kurzbefehle", "custom shortcuts", "remap", "umbelegen", "bettertouchtool"]),
 ];
 
@@ -113,7 +114,7 @@ export interface SettingsCategory {
  */
 export const SETTINGS_CATEGORIES: readonly SettingsCategory[] = [
   cat("general", ["behavior", "language", "appearance", "sounds", "startup", "services"]),
-  cat("keyboard", ["popup-hotkey", "history-hotkey", "global-shortcuts", "key-rules", "input-lock", "linux-shortcuts", "keyboard-shortcuts"]),
+  cat("keyboard", ["popup-hotkey", "history-hotkey", "global-shortcuts", "key-rules", "modkeys", "input-lock", "linux-shortcuts", "keyboard-shortcuts"]),
   cat("clipboard", ["clipboard-history", "clipboard-privacy", "paste", "capture"]),
   cat("snippets", ["snippets", "expander", "auto-expand", "direct-slots"]),
   cat("desktop", ["gestures", "window", "window-palette", "cursor-wrap", "logi", "mouse-rules"]),

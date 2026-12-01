@@ -309,6 +309,61 @@ unsafe fn zoom_hit(cursor: (f64, f64)) -> Option<(Rect, AXUIElementRef)> {
     }
 }
 
+/// The window under a point (top-left points) and its frame. The window is
+/// retained — the caller releases it with [`release_window`].
+pub(crate) unsafe fn window_at(cursor: (f64, f64)) -> Option<(AXUIElementRef, Rect)> {
+    let sw = AXUIElementCreateSystemWide();
+    if sw.is_null() {
+        return None;
+    }
+    AXUIElementSetMessagingTimeout(sw, 0.2);
+    let mut el: CFTypeRef = std::ptr::null();
+    let e = AXUIElementCopyElementAtPosition(sw, cursor.0 as f32, cursor.1 as f32, &mut el);
+    CFRelease(sw as CFTypeRef);
+    if e != 0 || el.is_null() {
+        return None;
+    }
+    let el = el as AXUIElementRef;
+    let win = window_of(el);
+    CFRelease(el as CFTypeRef);
+    let win = win?;
+    match element_frame(win) {
+        Some(f) => Some((win, f)),
+        None => {
+            CFRelease(win as CFTypeRef);
+            None
+        }
+    }
+}
+
+pub(crate) unsafe fn retain_window(win: AXUIElementRef) {
+    CFRetain(win);
+}
+
+pub(crate) unsafe fn release_window(win: AXUIElementRef) {
+    CFRelease(win as CFTypeRef);
+}
+
+/// Move a window without touching its size.
+pub(crate) unsafe fn set_window_position(win: AXUIElementRef, x: f64, y: f64) {
+    let p = CGPoint { x, y };
+    let v = AXValueCreate(KAX_VALUE_CGPOINT, &p as *const _ as *const c_void);
+    let a = cfstr("AXPosition");
+    AXUIElementSetAttributeValue(win, a, v);
+    CFRelease(a);
+    CFRelease(v as CFTypeRef);
+}
+
+/// Resize a window without moving it.
+pub(crate) unsafe fn set_window_size(win: AXUIElementRef, w: f64, h: f64) {
+    let s = CGSize { width: w, height: h };
+    let v = AXValueCreate(KAX_VALUE_CGSIZE, &s as *const _ as *const c_void);
+    let a = cfstr("AXSize");
+    AXUIElementSetAttributeValue(win, a, v);
+    CFRelease(a);
+    CFRelease(v as CFTypeRef);
+}
+
 /// Set a specific window's frame (top-left coords): position, then size, then
 /// position again — a fixed-size window simply keeps its size (move-only).
 pub(crate) unsafe fn set_window_frame(win: AXUIElementRef, rect: Rect) {

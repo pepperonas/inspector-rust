@@ -62,6 +62,7 @@ mod limits_forecast;
 mod iris;
 mod keepalive;
 mod keys;
+mod modkeys;
 mod mouse;
 mod lyrics_file;
 mod services;
@@ -528,6 +529,7 @@ pub fn run(context: tauri::Context<Wry>) {
             // tap when a rule for a single app exists.
             keys::apply(app.handle());
             mouse::apply(app.handle());
+            modkeys::apply(app.handle());
             // macOS services ("IR: …" in the Finder and the Services menu).
             #[cfg(target_os = "macos")]
             services::macos::register(app.handle());
@@ -1044,6 +1046,8 @@ pub fn run(context: tauri::Context<Wry>) {
             commands::services_take_handoff,
             commands::services_list,
             commands::services_refresh,
+            commands::modkeys_get,
+            commands::modkeys_set,
             commands::mouse_rules_get,
             commands::mouse_rules_set,
             commands::keys_get,
@@ -1528,6 +1532,7 @@ pub fn run(context: tauri::Context<Wry>) {
             record::editor_ipc::shutdown(_app);
             control::stop();
             boom::shutdown();
+            modkeys::shutdown();
             live_transcribe::restore_output();
             transcribe_client::shutdown();
         }

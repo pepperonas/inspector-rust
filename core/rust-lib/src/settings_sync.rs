@@ -147,6 +147,7 @@ pub struct Plan {
     pub gestures: bool,
     pub keys: bool,
     pub mouse: bool,
+    pub modkeys: bool,
     pub window_snap: bool,
     pub window_palette: bool,
     pub cursor_wrap: bool,
@@ -179,6 +180,9 @@ pub fn plan(changed: &[String]) -> Plan {
         }
         if k.starts_with("mouse.") {
             p.mouse = true;
+        }
+        if k.starts_with("modkeys.") {
+            p.modkeys = true;
         }
         if k.starts_with("windowsnap.") {
             p.window_snap = true;
@@ -304,6 +308,9 @@ pub fn reapply(app: &AppHandle, db: &DbHandle, changed: &[String]) {
     }
     if p.mouse {
         crate::mouse::apply(app);
+    }
+    if p.modkeys {
+        crate::modkeys::apply(app);
     }
     if p.keys {
         let app2 = app.clone();

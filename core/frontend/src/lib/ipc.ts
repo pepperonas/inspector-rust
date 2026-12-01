@@ -1560,7 +1560,7 @@ export function gestureBindingsGet(): Promise<GestureBindingsView> {
 }
 /** Save the whole list; the running capture uses it from the next gesture. */
 /** Allow the stored script of one rule on this Mac (`scope`: gesture | logi | keys). */
-export function actionsApprove(scope: "gesture" | "logi" | "keys" | "mouse", id: string, seen: string[]): Promise<void> {
+export function actionsApprove(scope: "gesture" | "logi" | "keys" | "mouse" | "modkeys", id: string, seen: string[]): Promise<void> {
   return invoke("actions_approve", { scope, id, seen });
 }
 
@@ -6415,4 +6415,19 @@ export function mouseRulesGet(): Promise<MouseRulesView> {
 /** Save the whole list; it applies at once. */
 export function mouseRulesSet(rules: import("./mouse-rules").MouseRule[]): Promise<MouseRulesView> {
   return invoke("mouse_rules_set", { rules });
+}
+
+/** Modifier keys: double taps, hyper key, moving windows. */
+export interface ModKeysView {
+  config: import("./modkeys").ModKeysConfig;
+  unapproved: string[];
+  supported: boolean;
+  tap_ok: boolean;
+  accessibility: boolean;
+}
+export function modkeysGet(): Promise<ModKeysView> {
+  return invoke("modkeys_get");
+}
+export function modkeysSet(config: import("./modkeys").ModKeysConfig): Promise<ModKeysView> {
+  return invoke("modkeys_set", { config });
 }

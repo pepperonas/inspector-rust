@@ -289,7 +289,9 @@ pub fn drag_target(start: crate::window_snap::Rect, from: (f64, f64), to: (f64, 
     }
 }
 
-/// The key mappings `hidutil property --get UserKeyMapping` prints.
+/// The key mappings `hidutil property --get UserKeyMapping` prints. It
+/// prints one table row per input device (often over a hundred), each with
+/// the same list — so pairs are collected once, in their first order.
 pub fn parse_mappings(text: &str) -> Vec<(u64, u64)> {
     let mut out = Vec::new();
     let mut src: Option<u64> = None;
@@ -303,7 +305,9 @@ pub fn parse_mappings(text: &str) -> Vec<(u64, u64)> {
             dst = Some(v);
         }
         if let (Some(s), Some(d)) = (src, dst) {
-            out.push((s, d));
+            if !out.contains(&(s, d)) {
+                out.push((s, d));
+            }
             src = None;
             dst = None;
         }
@@ -861,6 +865,10 @@ mod tests {
         let list = parse_mappings(printed);
         assert_eq!(list, [(HID_CAPS_LOCK, HID_F18), (30_064_771_299, 30_064_771_300)]);
         assert!(parse_mappings("(null)\n").is_empty());
+        // The real output: a row per device, each repeating the list.
+        let table = "RegistryID  Key                   Value\n10000093c   UserKeyMapping   (\n        {\n        HIDKeyboardModifierMappingDst = 30064771181;\n        HIDKeyboardModifierMappingSrc = 30064771129;\n    }\n)\n10000090e   UserKeyMapping   (\n        {\n        HIDKeyboardModifierMappingDst = 30064771181;\n        HIDKeyboardModifierMappingSrc = 30064771129;\n    }\n)\n1000007d8   UserKeyMapping   (null)\n";
+        assert_eq!(parse_mappings(table), [(HID_CAPS_LOCK, HID_F18)]);
+        assert!(parse_mappings("RegistryID  Key                   Value\n10000093c   UserKeyMapping   (\n)\n").is_empty());
         let off = with_hyper_mapping(&list, false);
         assert_eq!(off, [(30_064_771_299, 30_064_771_300)]);
         let on = with_hyper_mapping(&off, true);

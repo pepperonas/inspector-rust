@@ -62,6 +62,163 @@
 				<string>public.audio</string>
 			</array>
 		</dict>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict>
+				<key>default</key>
+				<string>IR: Transcribe</string>
+			</dict>
+			<key>NSMessage</key>
+			<string>irTranscribe</string>
+			<key>NSPortName</key>
+			<string>InspectorRust</string>
+			<key>NSRequiredContext</key>
+			<dict/>
+			<key>NSSendFileTypes</key>
+			<array>
+				<string>public.audio</string>
+				<string>public.movie</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict>
+				<key>default</key>
+				<string>IR: Identify Song</string>
+			</dict>
+			<key>NSMessage</key>
+			<string>irSong</string>
+			<key>NSPortName</key>
+			<string>InspectorRust</string>
+			<key>NSRequiredContext</key>
+			<dict/>
+			<key>NSSendFileTypes</key>
+			<array>
+				<string>public.audio</string>
+				<string>public.movie</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict>
+				<key>default</key>
+				<string>IR: Replace Audio</string>
+			</dict>
+			<key>NSMessage</key>
+			<string>irAudioSwap</string>
+			<key>NSPortName</key>
+			<string>InspectorRust</string>
+			<key>NSRequiredContext</key>
+			<dict/>
+			<key>NSSendFileTypes</key>
+			<array>
+				<string>public.movie</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict>
+				<key>default</key>
+				<string>IR: Trim</string>
+			</dict>
+			<key>NSMessage</key>
+			<string>irTrim</string>
+			<key>NSPortName</key>
+			<string>InspectorRust</string>
+			<key>NSRequiredContext</key>
+			<dict/>
+			<key>NSSendFileTypes</key>
+			<array>
+				<string>public.audio</string>
+				<string>public.movie</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict>
+				<key>default</key>
+				<string>IR: Optimise Image</string>
+			</dict>
+			<key>NSMessage</key>
+			<string>irOptimize</string>
+			<key>NSPortName</key>
+			<string>InspectorRust</string>
+			<key>NSRequiredContext</key>
+			<dict/>
+			<key>NSSendFileTypes</key>
+			<array>
+				<string>public.png</string>
+				<string>public.jpeg</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict>
+				<key>default</key>
+				<string>IR: Halve Image</string>
+			</dict>
+			<key>NSMessage</key>
+			<string>irHalf</string>
+			<key>NSPortName</key>
+			<string>InspectorRust</string>
+			<key>NSRequiredContext</key>
+			<dict/>
+			<key>NSSendFileTypes</key>
+			<array>
+				<string>public.image</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict>
+				<key>default</key>
+				<string>IR: Cut Out Subject</string>
+			</dict>
+			<key>NSMessage</key>
+			<string>irCutout</string>
+			<key>NSPortName</key>
+			<string>InspectorRust</string>
+			<key>NSRequiredContext</key>
+			<dict/>
+			<key>NSSendFileTypes</key>
+			<array>
+				<string>public.image</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict>
+				<key>default</key>
+				<string>IR: Recognise Text</string>
+			</dict>
+			<key>NSMessage</key>
+			<string>irOcr</string>
+			<key>NSPortName</key>
+			<string>InspectorRust</string>
+			<key>NSRequiredContext</key>
+			<dict/>
+			<key>NSSendFileTypes</key>
+			<array>
+				<string>public.image</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict>
+				<key>default</key>
+				<string>IR: Open in Editor</string>
+			</dict>
+			<key>NSMessage</key>
+			<string>irEdit</string>
+			<key>NSPortName</key>
+			<string>InspectorRust</string>
+			<key>NSRequiredContext</key>
+			<dict/>
+			<key>NSSendFileTypes</key>
+			<array>
+				<string>public.image</string>
+			</array>
+		</dict>
 	</array>
 </dict>
 </plist>

@@ -1,3 +1,12 @@
 /* Titel der macOS-Dienste. Schlüssel sind die Titel aus Info.plist. */
 "IR: Create PDF" = "IR: PDF erzeugen";
 "IR: Get Lyrics" = "IR: Lyrics holen";
+"IR: Transcribe" = "IR: Transkribieren";
+"IR: Identify Song" = "IR: Song erkennen";
+"IR: Replace Audio" = "IR: Ton ersetzen";
+"IR: Trim" = "IR: Schneiden";
+"IR: Optimise Image" = "IR: Bild optimieren";
+"IR: Halve Image" = "IR: Bild halbieren";
+"IR: Cut Out Subject" = "IR: Freistellen";
+"IR: Recognise Text" = "IR: Text erkennen";
+"IR: Open in Editor" = "IR: Im Editor öffnen";

@@ -6373,3 +6373,8 @@ export function servicesList(): Promise<ServiceView[]> {
 export function servicesRefresh(openSettings: boolean): Promise<void> {
   return invoke("services_refresh", { openSettings });
 }
+
+/** The file the trim window should load (handed over by a macOS service); once. */
+export function trimTakePreset(): Promise<string | null> {
+  return invoke("trim_take_preset");
+}

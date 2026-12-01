@@ -153,7 +153,7 @@ pub fn parse_args(arg: &str) -> Result<Args, String> {
     Ok(result)
 }
 
-fn supported(path: &Path) -> bool {
+pub(crate) fn supported(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
         .is_some_and(|ext| EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()))

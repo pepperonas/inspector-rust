@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.271.0] — 2026-12-01
+
+### Added
+- **More macOS services** in the Finder's Services menu. For audio and video: IR: Transcribe, IR: Identify Song, IR: Replace Audio (video), IR: Trim. For pictures: IR: Optimise Image, IR: Halve Image, IR: Cut Out Subject, IR: Recognise Text, IR: Open in Editor.
+- The trim window opens directly on the file a service hands over.
+
 ## [0.270.0] — 2026-12-01
 
 ### Added

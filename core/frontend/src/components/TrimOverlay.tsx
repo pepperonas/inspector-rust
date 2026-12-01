@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { Check, FolderOpen, Loader2, Scissors, X } from "lucide-react";
-import { trimApply, trimCancelOverlay, trimFileInfo } from "../lib/ipc";
+import { trimApply, trimCancelOverlay, trimFileInfo, trimTakePreset } from "../lib/ipc";
 import { t, useT } from "../lib/i18n";
 import { InlineMd } from "./InlineMd";
 
@@ -74,8 +74,11 @@ export function TrimOverlay() {
   useEffect(() => {
     if (pickedRef.current) return;
     pickedRef.current = true;
-    void pick();
-  }, [pick]);
+    // A file handed over by the macOS service wins over the picker.
+    void trimTakePreset()
+      .catch(() => null)
+      .then((preset) => (preset ? load(preset) : pick()));
+  }, [pick, load]);
 
   const apply = async () => {
     if (!path || applying || end <= start) return;

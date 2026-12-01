@@ -11,6 +11,17 @@ macOS shows an entry only when the selection fits it. Each entry can be switched
 |---|---|---|
 | IR: Create PDF | text, Markdown, HTML, Word, spreadsheets, source files | a PDF next to the file (same as `2pdf`; the stored "planned page breaks" setting applies) |
 | IR: Get Lyrics | audio files (mp3, m4a, flac, wav …) | `<name>.lyrics.txt` next to the file and the text on the clipboard |
+| IR: Transcribe | audio and video files | the spoken text as `.txt` next to each file (local, same as `transcribe`) |
+| IR: Identify Song | audio and video files | title and artist as a notice, and an entry in the Shazam history |
+| IR: Replace Audio | one video | the audio-swap window with that video |
+| IR: Trim | one audio or video file | the trim window with that file |
+| IR: Optimise Image | PNG, JPEG | a smaller copy next to the file (`-optim`) |
+| IR: Halve Image | pictures | a copy at half the width and height next to the file |
+| IR: Cut Out Subject | pictures | the subject without background as a PNG in Downloads |
+| IR: Recognise Text | pictures | the text on the clipboard and in the history |
+| IR: Open in Editor | one picture | the screenshot editor |
+
+Entries that open a window take the first selected file. Pictures are png, jpg, webp, gif and bmp.
 
 Up to 50 files per call. Existing files are never replaced; a taken name gets a number.
 

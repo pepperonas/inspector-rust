@@ -5651,6 +5651,25 @@ fn md_to_pdf_run_blocking(app: AppHandle, path: Option<String>) -> Result<(), St
     Ok(())
 }
 
+/// Something already uses the transcription engine (a file job, dictation,
+/// a meeting, the editor's word transcription).
+pub(crate) fn transcription_busy() -> bool {
+    crate::transcribe::status().is_some_and(|j| j.is_active())
+        || crate::live_transcribe::is_active()
+        || crate::meeting::is_running()
+        // The editor's word transcription holds the helper's file slot.
+        || crate::transcribe_client::is_busy()
+        || crate::record::editor_is_transcribing()
+}
+
+/// The Whisper model the user chose (Settings → Meeting).
+pub(crate) fn transcription_model(app: &AppHandle) -> String {
+    use tauri::Manager;
+    app.try_state::<crate::db::DbHandle>()
+        .map(|db| crate::meeting::MeetingConfig::load(&db).model)
+        .unwrap_or_else(|| transcribe_protocol::models::DEFAULT_MODEL.into())
+}
+
 /// Local media → TXT, with the same selection/path workflow as md2pdf.
 /// Starts a background job and returns its first snapshot; progress arrives
 /// as `transcribe-progress`, the end as `transcribe-done`. Input errors are
@@ -5662,21 +5681,10 @@ pub async fn transcribe_run(
     arg: String,
 ) -> Result<crate::transcribe::Job, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        if crate::transcribe::status().is_some_and(|j| j.is_active())
-            || crate::live_transcribe::is_active()
-            || crate::meeting::is_running()
-            // The editor's word transcription holds the helper's file slot.
-            || crate::transcribe_client::is_busy()
-            || crate::record::editor_is_transcribing()
-        {
+        if transcription_busy() {
             return Err(crate::transcribe::ERR_BUSY.to_string());
         }
-        let model = {
-            use tauri::Manager;
-            app.try_state::<crate::db::DbHandle>()
-                .map(|db| crate::meeting::MeetingConfig::load(&db).model)
-                .unwrap_or_else(|| transcribe_protocol::models::DEFAULT_MODEL.into())
-        };
+        let model = transcription_model(&app);
         let inputs = (|| {
             if !crate::transcribe_client::supported() {
                 return Err(crate::transcribe::user_error(crate::transcribe_client::ERR_UNSUPPORTED));
@@ -6488,7 +6496,7 @@ pub async fn cut_out_image_file(path: String) -> Result<String, String> {
         .map_err(|e| format!("cutout task: {e}"))?
 }
 
-fn cut_out_image_file_blocking(path: String) -> Result<String, String> {
+pub(crate) fn cut_out_image_file_blocking(path: String) -> Result<String, String> {
     let bytes = std::fs::read(&path).map_err(|e| format!("read {path}: {e}"))?;
     // The output filename embeds the input's stem so the user can
     // tell two cutouts apart in Downloads (timestamp alone makes them
@@ -8464,6 +8472,21 @@ pub fn trim_open_overlay(app: AppHandle) -> Result<(), String> {
         .map_err(|e| format!("build trim overlay: {e}"))?;
     let _ = win.set_focus();
     Ok(())
+}
+
+/// A file the trim window should load instead of asking (set by the macOS
+/// service "IR: Trim"). Taken once.
+static TRIM_PRESET: parking_lot::Mutex<Option<String>> = parking_lot::Mutex::new(None);
+
+/// Open the trim window on this file.
+pub(crate) fn trim_open_with(app: AppHandle, path: String) -> Result<(), String> {
+    *TRIM_PRESET.lock() = Some(path);
+    trim_open_overlay(app)
+}
+
+#[tauri::command]
+pub fn trim_take_preset() -> Option<String> {
+    TRIM_PRESET.lock().take()
 }
 
 #[tauri::command]

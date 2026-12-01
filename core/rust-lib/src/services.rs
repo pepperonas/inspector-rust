@@ -62,6 +62,69 @@ pub const SERVICES: &[ServiceSpec] = &[
         title_de: "IR: Lyrics holen",
         input: Input::Files(&["public.audio"]),
     },
+    ServiceSpec {
+        id: "transcribe",
+        message: "irTranscribe",
+        title_en: "IR: Transcribe",
+        title_de: "IR: Transkribieren",
+        input: Input::Files(&["public.audio", "public.movie"]),
+    },
+    ServiceSpec {
+        id: "song",
+        message: "irSong",
+        title_en: "IR: Identify Song",
+        title_de: "IR: Song erkennen",
+        input: Input::Files(&["public.audio", "public.movie"]),
+    },
+    ServiceSpec {
+        id: "audioswap",
+        message: "irAudioSwap",
+        title_en: "IR: Replace Audio",
+        title_de: "IR: Ton ersetzen",
+        input: Input::Files(&["public.movie"]),
+    },
+    ServiceSpec {
+        id: "trim",
+        message: "irTrim",
+        title_en: "IR: Trim",
+        title_de: "IR: Schneiden",
+        input: Input::Files(&["public.audio", "public.movie"]),
+    },
+    ServiceSpec {
+        id: "optimize",
+        message: "irOptimize",
+        title_en: "IR: Optimise Image",
+        title_de: "IR: Bild optimieren",
+        input: Input::Files(&["public.png", "public.jpeg"]),
+    },
+    ServiceSpec {
+        id: "half",
+        message: "irHalf",
+        title_en: "IR: Halve Image",
+        title_de: "IR: Bild halbieren",
+        input: Input::Files(&["public.image"]),
+    },
+    ServiceSpec {
+        id: "cutout",
+        message: "irCutout",
+        title_en: "IR: Cut Out Subject",
+        title_de: "IR: Freistellen",
+        input: Input::Files(&["public.image"]),
+    },
+    ServiceSpec {
+        id: "ocr",
+        message: "irOcr",
+        title_en: "IR: Recognise Text",
+        title_de: "IR: Text erkennen",
+        input: Input::Files(&["public.image"]),
+    },
+    ServiceSpec {
+        id: "editor",
+        message: "irEdit",
+        title_en: "IR: Open in Editor",
+        title_de: "IR: Im Editor öffnen",
+        input: Input::Files(&["public.image"]),
+    },
 ];
 
 pub fn by_message(message: &str) -> Option<&'static ServiceSpec> {
@@ -73,8 +136,30 @@ pub fn takes(id: &str, path: &Path) -> bool {
     match id {
         "pdf" => crate::to_pdf::kind_of(path).is_some(),
         "lyrics" => crate::lyrics_file::is_audio(path),
+        "transcribe" => crate::transcribe::supported(path),
+        "song" | "trim" => crate::lyrics_file::is_audio(path) || crate::audio_swap::is_video_path(path),
+        "audioswap" => crate::audio_swap::is_video_path(path),
+        "optimize" => has_ext(path, &["png", "jpg", "jpeg"]),
+        "half" | "cutout" | "ocr" | "editor" => has_ext(path, IMAGE_EXTS),
         _ => false,
     }
+}
+
+/// Picture formats the image services read.
+const IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg", "webp", "gif", "bmp"];
+
+fn has_ext(path: &Path, exts: &[&str]) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| exts.iter().any(|x| x.eq_ignore_ascii_case(e)))
+}
+
+/// Services that open a window work on one file: the first.
+pub fn single_file(id: &str) -> bool {
+    matches!(id, "audioswap" | "trim" | "editor")
+}
+
+/// Half of a picture's size, never below one pixel.
+pub fn half_size(width: u32, height: u32) -> (u32, u32) {
+    ((width / 2).max(1), (height / 2).max(1))
 }
 
 /// The files of a call that the service will work on, and how many were left
@@ -117,7 +202,10 @@ fn toast(app: &AppHandle, kind: &str, on: bool, title: String, subtitle: String)
 
 /// Run a service on files. Returns at once; the work happens on a worker.
 pub fn run_files(app: &AppHandle, id: &'static str, paths: Vec<PathBuf>) {
-    let (files, left) = accept(id, &paths, |p| p.is_file());
+    let (mut files, left) = accept(id, &paths, |p| p.is_file());
+    if single_file(id) {
+        files.truncate(1);
+    }
     tracing::info!("service {id}: {} file(s), {left} left out", files.len());
     if files.is_empty() {
         toast(app, "file", false, t("services.nothing"), t(&format!("services.wants.{id}")));
@@ -136,16 +224,173 @@ pub fn run_files(app: &AppHandle, id: &'static str, paths: Vec<PathBuf>) {
                 }
             });
         }
+        _ => {
+            std::thread::spawn(move || act(&app, id, files));
+        }
+    }
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+fn title_of(id: &str) -> String {
+    let german = crate::i18n::current().code() == "de";
+    SERVICES.iter().find(|s| s.id == id).map(|s| if german { s.title_de } else { s.title_en }).unwrap_or(id).trim_start_matches("IR: ").to_string()
+}
+
+/// "3 done" / "2 done, 1 failed".
+fn outcome(ok: usize, failed: usize) -> String {
+    if failed == 0 {
+        tf("services.done", &[("n", &ok.to_string())])
+    } else {
+        tf("services.done_failed", &[("n", &ok.to_string()), ("failed", &failed.to_string())])
+    }
+}
+
+/// The services of stage 2, on a worker thread.
+fn act(app: &AppHandle, id: &'static str, files: Vec<PathBuf>) {
+    let per_file = |work: &dyn Fn(&Path) -> Result<(), String>| {
+        let mut failed = 0;
+        for f in &files {
+            if let Err(e) = work(f) {
+                tracing::warn!("service {id}: {} failed: {e}", f.display());
+                failed += 1;
+            }
+        }
+        let ok = files.len() - failed;
+        toast(app, "file", ok > 0, title_of(id), outcome(ok, failed));
+    };
+    match id {
+        "transcribe" => {
+            if crate::commands::transcription_busy() {
+                toast(app, "file", false, title_of(id), t("services.transcribe.busy"));
+                return;
+            }
+            let model = crate::commands::transcription_model(app);
+            let n = files.len();
+            match crate::transcribe::start(app.clone(), files, None, model) {
+                Ok(_) => toast(app, "transcribe", true, title_of(id), tf("services.transcribe.started", &[("n", &n.to_string())])),
+                Err(e) => toast(app, "file", false, title_of(id), e),
+            }
+        }
+        "song" => {
+            for f in &files {
+                song(app, f);
+            }
+        }
+        "audioswap" => {
+            let Some(file) = files.into_iter().next() else { return };
+            let app2 = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                use tauri::Manager;
+                if let Some(state) = app2.try_state::<crate::commands::AudioSwapState>() {
+                    *state.video.lock() = Some(file);
+                }
+                if let Err(e) = crate::commands::build_audio_swap_overlay(&app2) {
+                    tracing::warn!("service audioswap: {e}");
+                }
+            });
+        }
+        "trim" => {
+            let Some(file) = files.into_iter().next() else { return };
+            let app2 = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                if let Err(e) = crate::commands::trim_open_with(app2, file.to_string_lossy().into_owned()) {
+                    tracing::warn!("service trim: {e}");
+                }
+            });
+        }
+        "editor" => {
+            let Some(file) = files.into_iter().next() else { return };
+            let opened = tauri::async_runtime::block_on(crate::editor_project::editor_open_file(app.clone(), file.to_string_lossy().into_owned()));
+            if let Err(e) = opened {
+                toast(app, "file", false, title_of(id), e);
+            }
+        }
+        "optimize" => per_file(&|f| crate::image_ops::optimize_file_to_neighbor(f).map(|_| ()).map_err(|e| e.to_string())),
+        "half" => per_file(&|f| {
+            let info = crate::image_ops::probe_image(f);
+            let (Some(w), Some(h)) = (info.width, info.height) else {
+                return Err("size unreadable".into());
+            };
+            let (w, h) = half_size(w, h);
+            crate::image_ops::resize_file_to_neighbor(f, w, h).map(|_| ()).map_err(|e| e.to_string())
+        }),
+        "cutout" => per_file(&|f| crate::commands::cut_out_image_file_blocking(f.to_string_lossy().into_owned()).map(|_| ())),
+        "ocr" => {
+            let mut texts = Vec::new();
+            let mut failed = 0;
+            for f in &files {
+                match read_text(f) {
+                    Ok(t) if !t.trim().is_empty() => texts.push(t.trim().to_string()),
+                    Ok(_) => {}
+                    Err(e) => {
+                        tracing::warn!("service ocr: {} failed: {e}", f.display());
+                        failed += 1;
+                    }
+                }
+            }
+            let text = texts.join("\n\n");
+            if text.is_empty() {
+                let why = if failed > 0 { outcome(0, failed) } else { t("services.ocr.none") };
+                toast(app, "file", false, title_of(id), why);
+                return;
+            }
+            let chars = text.chars().count();
+            let _ = crate::commands::commit_transformed_text(app.clone(), text, None, None);
+            toast(app, "copy", true, title_of(id), tf("services.ocr.copied", &[("n", &chars.to_string())]));
+        }
         _ => {}
     }
 }
+
+/// The text in a picture file.
+fn read_text(file: &Path) -> Result<String, String> {
+    let bytes = std::fs::read(file).map_err(|e| e.to_string())?;
+    // The recogniser takes PNG.
+    let png = if bytes.starts_with(b"\x89PNG") {
+        bytes
+    } else {
+        let img = image::load_from_memory(&bytes).map_err(|e| e.to_string())?;
+        let mut out = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut out, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+        out.into_inner()
+    };
+    crate::ocr::recognize(&png).map_err(|e| e.to_string())
+}
+
+#[cfg(target_os = "macos")]
+fn song(app: &AppHandle, file: &Path) {
+    use tauri::Manager;
+    let name = file_name(file);
+    toast(app, "shazam", true, t("services.lyrics.listening"), name.clone());
+    let found = crate::lyrics_file::decode(file)
+        .and_then(|samples| crate::shazam::recognize(&samples[crate::lyrics_file::excerpt(samples.len())]));
+    match found {
+        Ok(Some(m)) => {
+            if let Some(db) = app.try_state::<crate::db::DbHandle>() {
+                let _ = crate::shazam::history_insert(&db, &m);
+            }
+            toast(app, "shazam", true, m.title.clone(), m.artist.clone());
+        }
+        Ok(None) => toast(app, "shazam", false, t("services.song.none"), name),
+        Err(e) => {
+            tracing::warn!("service song: {name}: {e}");
+            toast(app, "shazam", false, t("services.song.none"), name);
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn song(_app: &AppHandle, _file: &Path) {}
 
 #[cfg(target_os = "macos")]
 fn lyrics(app: &AppHandle, file: &Path) {
     use crate::lyrics_file as lf;
     use tauri::Manager;
 
-    let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let name = file_name(file);
     let tags = lf::read_tags(file);
     let app_r = app.clone();
     let found = lf::find(
@@ -399,6 +644,35 @@ mod tests {
         let (lyr, _) = accept("lyrics", &paths, exists);
         assert_eq!(lyr, vec![PathBuf::from("/a/song.mp3")]);
         assert!(accept("unknown", &paths, exists).0.is_empty());
+    }
+
+    #[test]
+    fn each_service_takes_its_own_kind_of_file() {
+        let take = |id: &str, name: &str| takes(id, Path::new(name));
+        assert!(take("transcribe", "/a/talk.mp4") && take("transcribe", "/a/talk.m4a") && !take("transcribe", "/a/x.png"));
+        assert!(take("song", "/a/s.mp3") && take("song", "/a/clip.mov") && !take("song", "/a/x.txt"));
+        assert!(take("audioswap", "/a/clip.MP4") && !take("audioswap", "/a/s.mp3"));
+        assert!(take("trim", "/a/s.wav") && take("trim", "/a/clip.mkv") && !take("trim", "/a/x.pdf"));
+        assert!(take("optimize", "/a/p.PNG") && take("optimize", "/a/p.jpeg") && !take("optimize", "/a/p.webp"));
+        for id in ["half", "cutout", "ocr", "editor"] {
+            assert!(take(id, "/a/p.webp") && take(id, "/a/p.jpg"), "{id}");
+            assert!(!take(id, "/a/p.heic") && !take(id, "/a/p.pdf") && !take(id, "/a/p"), "{id}");
+        }
+        // Every service in the list has a rule (none falls through to "nothing").
+        for s in SERVICES {
+            let Input::Files(_) = s.input;
+            let samples = ["/a/x.md", "/a/x.mp3", "/a/x.mp4", "/a/x.png"];
+            assert!(samples.iter().any(|f| take(s.id, f)), "{} takes no file at all", s.id);
+        }
+    }
+
+    #[test]
+    fn window_services_work_on_one_file_and_half_never_reaches_zero() {
+        assert!(single_file("trim") && single_file("audioswap") && single_file("editor"));
+        assert!(!single_file("pdf") && !single_file("ocr") && !single_file("optimize"));
+        assert_eq!(half_size(800, 601), (400, 300));
+        assert_eq!(half_size(1, 1), (1, 1));
+        assert_eq!(half_size(3, 1), (1, 1));
     }
 
     #[test]

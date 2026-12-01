@@ -4127,7 +4127,12 @@ mod tests {
         // A file job started while the editor transcribes would steal its answers.
         let cmds = include_str!("../commands.rs");
         let run = cmds.split("pub async fn transcribe_run(").nth(1).unwrap().split("crate::transcribe::ERR_BUSY").next().unwrap();
-        assert!(run.contains("crate::transcribe_client::is_busy()"));
+        assert!(run.contains("if transcription_busy() {"));
+        // … and that one check (also used by the macOS service) counts the editor.
+        let busy = cmds.split("pub(crate) fn transcription_busy()").nth(1).unwrap().split("\n}").next().unwrap();
+        assert!(busy.contains("crate::transcribe_client::is_busy()"));
+        assert!(busy.contains("crate::record::editor_is_transcribing()"));
+        assert!(include_str!("../services.rs").contains("if crate::commands::transcription_busy() {"));
     }
 
     #[test]

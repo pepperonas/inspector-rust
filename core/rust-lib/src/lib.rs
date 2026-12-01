@@ -1038,6 +1038,7 @@ pub fn run(context: tauri::Context<Wry>) {
             commands::logi_refresh,
             commands::logi_set_config,
             commands::actions_approve,
+            commands::trim_take_preset,
             commands::services_list,
             commands::services_refresh,
             commands::keys_get,

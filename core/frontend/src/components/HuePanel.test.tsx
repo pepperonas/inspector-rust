@@ -134,4 +134,84 @@ describe("HuePanel — lamp reordering", () => {
       "1",
     ]);
   });
+
+  it("drags a lamp upward from bottom to top", async () => {
+    const { container } = await open();
+    const cards = Array.from(container.querySelectorAll<HTMLElement>("[data-lamp-id]"));
+    cards.forEach((card, idx) => {
+      vi.spyOn(card, "getBoundingClientRect").mockReturnValue({
+        top: idx * 100,
+        bottom: (idx + 1) * 100,
+        left: 0,
+        right: 300,
+        width: 300,
+        height: 100,
+        x: 0,
+        y: idx * 100,
+        toJSON: () => ({}),
+      });
+    });
+
+    const handles = screen.getAllByRole("button", { name: /drag to reorder/i });
+    // Drag lamp "3" (index 2) up past the midpoint of lamp "1" (y = 50).
+    fireEvent.pointerDown(handles[2], { pointerId: 2, clientY: 250 });
+    fireEvent.pointerMove(handles[2], { pointerId: 2, clientY: 20 });
+    fireEvent.pointerUp(handles[2], { pointerId: 2, clientY: 20 });
+
+    expect(renderedLampIds(container)).toEqual(["3", "1", "2"]);
+  });
+
+  it("disables Move up on the first lamp and Move down on the last lamp", async () => {
+    await open();
+    const upButtons = screen.getAllByRole("button", { name: /move up/i }) as HTMLButtonElement[];
+    const downButtons = screen.getAllByRole("button", { name: /move down/i }) as HTMLButtonElement[];
+    expect(upButtons[0].disabled).toBe(true);
+    expect(upButtons[1].disabled).toBe(false);
+    expect(downButtons[downButtons.length - 1].disabled).toBe(true);
+    expect(downButtons[0].disabled).toBe(false);
+  });
+
+  it("keeps All lamps pinned when pressing Alt+ArrowDown on row 0 or Alt+ArrowUp on row 1", async () => {
+    const { container } = await open(true);
+    // Row 0 is "All lamps" — Alt+ArrowDown must not move it or reorder lamps.
+    fireEvent.keyDown(window, { key: "ArrowDown", altKey: true });
+    expect(renderedLampIds(container)).toEqual(["1", "2", "3"]);
+
+    // Select row 1 (first lamp) — Alt+ArrowUp must not cross above "All lamps".
+    fireEvent.keyDown(window, { key: "ArrowDown" });
+    fireEvent.keyDown(window, { key: "ArrowUp", altKey: true });
+    expect(renderedLampIds(container)).toEqual(["1", "2", "3"]);
+  });
+
+  it("hides reorder handles and buttons when only one lamp exists", async () => {
+    hueListLights.mockResolvedValueOnce([LIGHTS[0]]);
+    await open();
+    expect(screen.queryByRole("button", { name: /drag to reorder/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /move up/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /move down/i })).toBeNull();
+  });
+
+  it("preserves custom order across refresh and appends newly discovered lamps", async () => {
+    window.localStorage.setItem(HUE_ORDER_STORAGE_KEY, JSON.stringify(["3", "1", "2"]));
+    const { container } = await open();
+    expect(renderedLampIds(container)).toEqual(["3", "1", "2"]);
+
+    const extra: HueLight = {
+      id: "4",
+      name: "Flur",
+      on: false,
+      brightness: 50,
+      dimmable: true,
+      supports_color: false,
+      reachable: true,
+    };
+    hueListLights.mockResolvedValueOnce([...LIGHTS, extra]);
+    fireEvent.click(screen.getByTitle(/refresh/i));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(renderedLampIds(container)).toEqual(["3", "1", "2", "4"]);
+  });
 });

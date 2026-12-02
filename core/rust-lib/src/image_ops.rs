@@ -399,13 +399,15 @@ pub fn svg_bytes_to_png(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32)> {
 
     // Cap at MAX_PIXELS (16 MP) by scaling down proportionally if needed.
     let raw_pixels = f64::from(raw_w) * f64::from(raw_h);
-    let scale = if raw_pixels > MAX_PIXELS as f64 {
-        ((MAX_PIXELS as f64) / raw_pixels).sqrt() as f32
+    let (w, h) = if raw_pixels > MAX_PIXELS as f64 {
+        let scale = ((MAX_PIXELS as f64) / raw_pixels).sqrt() as f32;
+        (
+            (raw_w * scale).floor().max(1.0) as u32,
+            (raw_h * scale).floor().max(1.0) as u32,
+        )
     } else {
-        1.0
+        (raw_w.ceil().max(1.0) as u32, raw_h.ceil().max(1.0) as u32)
     };
-    let w = (raw_w * scale).ceil().max(1.0) as u32;
-    let h = (raw_h * scale).ceil().max(1.0) as u32;
 
     let mut pixmap = resvg::tiny_skia::Pixmap::new(w, h)
         .ok_or_else(|| anyhow!("allocate {w}x{h} pixmap for SVG"))?;
@@ -828,5 +830,92 @@ mod tests {
         assert!(convert_file_to_png_neighbor(&r3.path).is_err());
 
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn svg_bytes_to_png_uses_viewbox_when_explicit_size_missing() {
+        let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 40">
+            <rect width="80" height="40" fill="#22aa66"/>
+        </svg>"##;
+        let (png, w, h) = svg_bytes_to_png(svg).expect("viewBox svg");
+        assert_eq!((w, h), (80, 40));
+        assert!(png.starts_with(b"\x89PNG"));
+    }
+
+    #[test]
+    fn svg_bytes_to_png_scales_down_oversized_svgs_within_max_pixels() {
+        // 10000 × 5000 = 50 MP > 16 MP cap; must scale down proportionally.
+        let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="10000" height="5000">
+            <rect width="10000" height="5000" fill="#112233"/>
+        </svg>"##;
+        let (png, w, h) = svg_bytes_to_png(svg).expect("oversized svg scales down");
+        assert!(u64::from(w) * u64::from(h) <= MAX_PIXELS, "{w}x{h} exceeds MAX_PIXELS");
+        // Aspect ratio 2:1 is preserved within rounding tolerance.
+        let ratio = f64::from(w) / f64::from(h);
+        assert!((ratio - 2.0).abs() < 0.02, "expected ~2:1 aspect ratio, got {ratio}");
+        assert!(png.starts_with(b"\x89PNG"));
+    }
+
+    #[test]
+    fn svg_bytes_to_png_rejects_invalid_xml() {
+        assert!(svg_bytes_to_png(b"not an svg at all").is_err());
+        assert!(svg_bytes_to_png(b"").is_err());
+    }
+
+    #[test]
+    fn convert_file_to_png_neighbor_supports_jpeg_gif_and_bmp() {
+        let dir = std::env::temp_dir().join(format!("ir-2png-rasters-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let rgb = image::RgbImage::from_pixel(24, 18, image::Rgb([200, 100, 50]));
+        for (file, fmt) in [
+            ("photo.jpg", ImageFormat::Jpeg),
+            ("anim.gif", ImageFormat::Gif),
+            ("bitmap.bmp", ImageFormat::Bmp),
+        ] {
+            let src = dir.join(file);
+            rgb.save_with_format(&src, fmt).unwrap();
+            let res = convert_file_to_png_neighbor(&src).expect(file);
+            assert_eq!(res.path, dir.join(format!("{}.png", src.file_stem().unwrap().to_str().unwrap())));
+            assert_eq!((res.width, res.height), (24, 18));
+            assert!(res.bytes > 0);
+            assert!(std::fs::read(&res.path).unwrap().starts_with(b"\x89PNG"));
+            assert!(src.exists(), "source file {file} must remain untouched");
+        }
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn convert_file_to_png_neighbor_rejects_missing_ext_missing_file_and_corrupt_bytes() {
+        let dir = std::env::temp_dir().join(format!("ir-2png-errs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        assert!(convert_file_to_png_neighbor(&dir.join("noext")).is_err());
+        assert!(convert_file_to_png_neighbor(&dir.join("missing.webp")).is_err());
+
+        let corrupt_webp = dir.join("broken.webp");
+        std::fs::write(&corrupt_webp, b"definitely not webp").unwrap();
+        assert!(convert_file_to_png_neighbor(&corrupt_webp).is_err());
+        assert!(!dir.join("broken.png").exists(), "failed conversion must not leave an output file");
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn convert_png_result_serialises_to_expected_shape() {
+        let r = ConvertPngResult {
+            path: PathBuf::from("/tmp/icon.png"),
+            width: 64,
+            height: 64,
+            bytes: 4096,
+        };
+        let j = serde_json::to_value(&r).unwrap();
+        assert_eq!(j["width"], 64);
+        assert_eq!(j["height"], 64);
+        assert_eq!(j["bytes"], 4096);
+        assert!(j["path"].as_str().unwrap().ends_with("icon.png"));
     }
 }

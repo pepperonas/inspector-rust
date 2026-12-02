@@ -936,4 +936,37 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&f).unwrap(), "one\n");
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn png_service_filters_supported_files_and_supports_batch_mode() {
+        let spec = by_id("png").expect("png service registered");
+        assert_eq!(spec.message, "irPng");
+        assert_eq!(spec.title_en, "IR: Convert to PNG");
+        assert_eq!(spec.title_de, "IR: In PNG umwandeln");
+        assert!(!single_file("png"), "png service converts multiple files in one call");
+
+        let paths: Vec<PathBuf> = [
+            "/a/hero.webp",
+            "/a/logo.svg",
+            "/a/photo.JPG",
+            "/a/already.png",
+            "/a/doc.pdf",
+            "relative.webp",
+            "/a/hero.webp",
+            "/a/missing.svg",
+        ]
+        .iter()
+        .map(PathBuf::from)
+        .collect();
+        let (taken, left) = accept("png", &paths, |p| !p.ends_with("missing.svg"));
+        assert_eq!(
+            taken,
+            vec![
+                PathBuf::from("/a/hero.webp"),
+                PathBuf::from("/a/logo.svg"),
+                PathBuf::from("/a/photo.JPG"),
+            ]
+        );
+        assert_eq!(left, 5);
+    }
 }

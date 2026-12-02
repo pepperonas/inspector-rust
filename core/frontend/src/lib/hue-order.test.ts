@@ -74,6 +74,11 @@ describe("hue-order", () => {
       applyLampOrder(lamps, ["4", "3", "2", "1"]);
       expect(lamps).toEqual(copy);
     });
+
+    it("deduplicates repeated IDs in saved order using first occurrence", () => {
+      const result = applyLampOrder(lamps, ["3", "1", "3", "2"]);
+      expect(result.map((l) => l.id)).toEqual(["3", "1", "2", "4"]);
+    });
   });
 
   describe("moveLamp", () => {
@@ -91,6 +96,14 @@ describe("hue-order", () => {
       expect(moveLamp(["a", "b"], 1, 1)).toEqual(["a", "b"]);
       expect(moveLamp(["a", "b"], -1, 0)).toEqual(["a", "b"]);
       expect(moveLamp(["a", "b"], 5, 0)).toEqual(["a", "b"]);
+    });
+
+    it("handles empty and single-element arrays without mutating", () => {
+      const empty: string[] = [];
+      const single = ["only"];
+      expect(moveLamp(empty, 0, 0)).toEqual([]);
+      expect(moveLamp(single, 0, 1)).toEqual(["only"]);
+      expect(moveLamp(single, 0, 1)).not.toBe(single);
     });
   });
 });

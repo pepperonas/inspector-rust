@@ -49,7 +49,8 @@ describe("COMMANDS catalogue", () => {
     // +2 for `benchmark` and its `performance` spelling (v0.150.0).
     // +4 for `btsniff` and its `btcap`/`btcapture`/`blecap` aliases.
     // +4 for `mailcheck` and its `emailcheck`/`mailverify`/`mxcheck` aliases.
-    expect(COMMANDS.length).toBe(140);
+    // +1 for `2png`.
+    expect(COMMANDS.length).toBe(141);
   });
 
   it("every keyword is unique", () => {
@@ -1418,6 +1419,24 @@ describe("2pdf", () => {
     expect(names[0]).toBe("2pdf");
     const md = commandSuggestions("md2").map((s) => s.keyword);
     expect(md).toContain("md2pdf");
+  });
+});
+
+describe("2png", () => {
+  it("parses bare 2png and 2png with a file path", () => {
+    const bare = parseCommand("2png");
+    expect(bare?.spec.kind).toBe("2png");
+    expect(bare?.spec.keyword).toBe("2png");
+    expect(bare?.arg).toBe("");
+
+    const withPath = parseCommand("2png ~/Downloads/logo.svg");
+    expect(withPath?.spec.kind).toBe("2png");
+    expect(withPath?.arg).toBe("~/Downloads/logo.svg");
+  });
+
+  it("is suggested on prefix '2p' and '2pn'", () => {
+    expect(commandSuggestions("2p").map((s) => s.keyword)).toContain("2png");
+    expect(commandSuggestions("2pn").map((s) => s.keyword)).toEqual(["2png"]);
   });
 });
 

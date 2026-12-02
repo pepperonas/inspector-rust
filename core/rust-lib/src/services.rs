@@ -112,6 +112,19 @@ pub const SERVICES: &[ServiceSpec] = &[
         input: Input::Files(&["public.png", "public.jpeg"]),
     },
     ServiceSpec {
+        id: "png",
+        message: "irPng",
+        title_en: "IR: Convert to PNG",
+        title_de: "IR: In PNG umwandeln",
+        input: Input::Files(&[
+            "org.webmproject.webp",
+            "public.svg-image",
+            "public.jpeg",
+            "com.compuserve.gif",
+            "com.microsoft.bmp",
+        ]),
+    },
+    ServiceSpec {
         id: "half",
         message: "irHalf",
         title_en: "IR: Halve Image",
@@ -214,6 +227,7 @@ pub fn takes(id: &str, path: &Path) -> bool {
         "song" | "trim" => crate::lyrics_file::is_audio(path) || crate::audio_swap::is_video_path(path),
         "audioswap" => crate::audio_swap::is_video_path(path),
         "optimize" => has_ext(path, &["png", "jpg", "jpeg"]),
+        "png" => crate::image_ops::is_convertible_to_png(path),
         "half" | "cutout" | "ocr" | "editor" => has_ext(path, IMAGE_EXTS),
         // Folder services take any folder (that it is one is checked apart).
         "loc" | "disk" | "repo" | "terminal" => true,
@@ -389,6 +403,7 @@ fn act(app: &AppHandle, id: &'static str, files: Vec<PathBuf>) {
             }
         }
         "optimize" => per_file(&|f| crate::image_ops::optimize_file_to_neighbor(f).map(|_| ()).map_err(|e| e.to_string())),
+        "png" => per_file(&|f| crate::image_ops::convert_file_to_png_neighbor(f).map(|_| ()).map_err(|e| e.to_string())),
         "half" => per_file(&|f| {
             let info = crate::image_ops::probe_image(f);
             let (Some(w), Some(h)) = (info.width, info.height) else {
@@ -847,13 +862,14 @@ mod tests {
         assert!(take("audioswap", "/a/clip.MP4") && !take("audioswap", "/a/s.mp3"));
         assert!(take("trim", "/a/s.wav") && take("trim", "/a/clip.mkv") && !take("trim", "/a/x.pdf"));
         assert!(take("optimize", "/a/p.PNG") && take("optimize", "/a/p.jpeg") && !take("optimize", "/a/p.webp"));
+        assert!(take("png", "/a/p.webp") && take("png", "/a/icon.SVG") && take("png", "/a/p.jpg") && !take("png", "/a/p.png") && !take("png", "/a/doc.pdf"));
         for id in ["half", "cutout", "ocr", "editor"] {
             assert!(take(id, "/a/p.webp") && take(id, "/a/p.jpg"), "{id}");
             assert!(!take(id, "/a/p.heic") && !take(id, "/a/p.pdf") && !take(id, "/a/p"), "{id}");
         }
         // Every service in the list has a rule (none falls through to "nothing").
         for s in SERVICES.iter().filter(|s| matches!(s.input, Input::Files(_))) {
-            let samples = ["/a/x.md", "/a/x.mp3", "/a/x.mp4", "/a/x.png"];
+            let samples = ["/a/x.md", "/a/x.mp3", "/a/x.mp4", "/a/x.png", "/a/x.webp", "/a/x.svg"];
             assert!(samples.iter().any(|f| take(s.id, f)), "{} takes no file at all", s.id);
         }
     }

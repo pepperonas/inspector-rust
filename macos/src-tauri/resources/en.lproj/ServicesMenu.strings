@@ -6,6 +6,7 @@
 "IR: Replace Audio" = "IR: Replace Audio";
 "IR: Trim" = "IR: Trim";
 "IR: Optimise Image" = "IR: Optimise Image";
+"IR: Convert to PNG" = "IR: Convert to PNG";
 "IR: Halve Image" = "IR: Halve Image";
 "IR: Cut Out Subject" = "IR: Cut Out Subject";
 "IR: Recognise Text" = "IR: Recognise Text";

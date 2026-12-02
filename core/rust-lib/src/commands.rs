@@ -5624,6 +5624,31 @@ fn optimize_file_blocking(path: String) -> Result<crate::image_ops::OptimResult,
     crate::image_ops::optimize_file_to_neighbor(&src).map_err(map_err)
 }
 
+/// Convert a single WebP, SVG, JPEG, GIF or BMP file into a sibling PNG
+/// (`<stem>.png`, or `<stem> 2.png` if taken). Runs on a blocking worker thread.
+#[tauri::command]
+pub async fn convert_to_png_file(
+    path: String,
+) -> Result<crate::image_ops::ConvertPngResult, String> {
+    tauri::async_runtime::spawn_blocking(move || convert_to_png_file_blocking(path))
+        .await
+        .map_err(|e| format!("convert_to_png task: {e}"))?
+}
+
+fn convert_to_png_file_blocking(
+    path: String,
+) -> Result<crate::image_ops::ConvertPngResult, String> {
+    let trimmed = path.trim().trim_matches('"').trim_matches('\'');
+    let expanded = if let Some(rest) = trimmed.strip_prefix("~/") {
+        dirs::home_dir()
+            .map(|h| h.join(rest))
+            .unwrap_or_else(|| std::path::PathBuf::from(trimmed))
+    } else {
+        std::path::PathBuf::from(trimmed)
+    };
+    crate::image_ops::convert_file_to_png_neighbor(&expanded).map_err(map_err)
+}
+
 /// `touch <name>` — create an empty file in the frontmost file-manager
 /// window's folder (Finder on macOS, Explorer on Windows), or the Desktop
 /// when none is open. Returns the absolute path created. On macOS this needs
@@ -10037,6 +10062,7 @@ mod main_thread_tests {
             "image_chromaticity",
             "optimize_file",
             "optimize_clipboard_image",
+            "convert_to_png_file",
             "resize_file",
             "resize_clipboard_image",
             "recolor_image_entry",

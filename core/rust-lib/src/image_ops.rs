@@ -354,6 +354,154 @@ pub fn optimize_clipboard_png() -> Result<OptimResult> {
     })
 }
 
+/// Extensions accepted by `2png` and the "IR: Convert to PNG" service.
+/// PNG itself is excluded (already PNG).
+pub const TO_PNG_EXTS: &[&str] = &["webp", "svg", "jpg", "jpeg", "gif", "bmp"];
+
+/// True if `path` has an extension supported by [`convert_file_to_png_neighbor`].
+pub fn is_convertible_to_png(path: &std::path::Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|ext| TO_PNG_EXTS.iter().any(|x| x.eq_ignore_ascii_case(ext)))
+}
+
+/// Result of [`convert_file_to_png_neighbor`] — output path, pixel dimensions,
+/// and PNG byte size.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct ConvertPngResult {
+    pub path: PathBuf,
+    pub width: u32,
+    pub height: u32,
+    pub bytes: usize,
+}
+
+/// Shared system font database for SVG `<text>` rendering (loaded once).
+fn svg_fontdb() -> std::sync::Arc<resvg::usvg::fontdb::Database> {
+    static FONTDB: std::sync::OnceLock<std::sync::Arc<resvg::usvg::fontdb::Database>> =
+        std::sync::OnceLock::new();
+    std::sync::Arc::clone(FONTDB.get_or_init(|| {
+        let mut db = resvg::usvg::fontdb::Database::new();
+        db.load_system_fonts();
+        std::sync::Arc::new(db)
+    }))
+}
+
+/// Rasterise raw SVG bytes into PNG bytes + pixel dimensions.
+pub fn svg_bytes_to_png(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32)> {
+    let opts = resvg::usvg::Options {
+        fontdb: svg_fontdb(),
+        ..resvg::usvg::Options::default()
+    };
+    let tree = resvg::usvg::Tree::from_data(bytes, &opts).context("parse SVG")?;
+    let size = tree.size();
+    let raw_w = size.width().max(1.0);
+    let raw_h = size.height().max(1.0);
+
+    // Cap at MAX_PIXELS (16 MP) by scaling down proportionally if needed.
+    let raw_pixels = f64::from(raw_w) * f64::from(raw_h);
+    let scale = if raw_pixels > MAX_PIXELS as f64 {
+        ((MAX_PIXELS as f64) / raw_pixels).sqrt() as f32
+    } else {
+        1.0
+    };
+    let w = (raw_w * scale).ceil().max(1.0) as u32;
+    let h = (raw_h * scale).ceil().max(1.0) as u32;
+
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(w, h)
+        .ok_or_else(|| anyhow!("allocate {w}x{h} pixmap for SVG"))?;
+    let transform = resvg::tiny_skia::Transform::from_scale(
+        w as f32 / size.width().max(1.0),
+        h as f32 / size.height().max(1.0),
+    );
+    resvg::render(&tree, transform, &mut pixmap.as_mut());
+    let png = pixmap.encode_png().context("encode rasterised SVG as PNG")?;
+    Ok((png, w, h))
+}
+
+/// Decode a raster image (WebP, JPEG, GIF, BMP, …) and encode as PNG.
+fn raster_bytes_to_png(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32)> {
+    let img = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .context("guess image format")?
+        .decode()
+        .context("decode image")?;
+    let (w, h) = (img.width(), img.height());
+    let pixels = u64::from(w) * u64::from(h);
+    if pixels > MAX_PIXELS {
+        return Err(anyhow!(
+            "image {w}x{h} = {pixels} px exceeds {MAX_PIXELS} px cap"
+        ));
+    }
+    let mut out = Vec::new();
+    img.write_to(&mut Cursor::new(&mut out), ImageFormat::Png)
+        .context("encode PNG")?;
+    Ok((out, w, h))
+}
+
+/// Pick a free `<stem>.png` path in `dir` (`<stem>.png`, `<stem> 2.png`, …).
+fn free_png_sibling(
+    dir: &std::path::Path,
+    stem: &str,
+    exists: impl Fn(&std::path::Path) -> bool,
+) -> PathBuf {
+    let first = dir.join(format!("{stem}.png"));
+    if !exists(&first) {
+        return first;
+    }
+    for n in 2..=10_000 {
+        let cand = dir.join(format!("{stem} {n}.png"));
+        if !exists(&cand) {
+            return cand;
+        }
+    }
+    first
+}
+
+/// Convert `src` (WebP, SVG, JPEG, GIF, BMP) to a PNG written beside it as
+/// `<stem>.png` (or `<stem> 2.png` if that name is already taken).
+/// The source file is never modified.
+pub fn convert_file_to_png_neighbor(src: &std::path::Path) -> Result<ConvertPngResult> {
+    let ext = src
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .ok_or_else(|| anyhow!("source file has no extension: {}", src.display()))?;
+    if !TO_PNG_EXTS.iter().any(|x| *x == ext) {
+        return Err(anyhow!(
+            "2png supports WebP, SVG, JPEG, GIF, BMP; got `.{ext}` for {}",
+            src.display()
+        ));
+    }
+    let stem = src
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .ok_or_else(|| anyhow!("invalid file stem: {}", src.display()))?;
+    let dir = src
+        .parent()
+        .ok_or_else(|| anyhow!("no parent dir: {}", src.display()))?;
+
+    let bytes = std::fs::read(src)
+        .with_context(|| format!("read image {}", src.display()))?;
+    let (png, width, height) = if ext == "svg" {
+        svg_bytes_to_png(&bytes)
+            .with_context(|| format!("convert SVG {}", src.display()))?
+    } else {
+        raster_bytes_to_png(&bytes)
+            .with_context(|| format!("convert image {}", src.display()))?
+    };
+
+    let out_path = free_png_sibling(dir, stem, |p| p.exists());
+    std::fs::write(&out_path, &png)
+        .with_context(|| format!("write PNG to {}", out_path.display()))?;
+
+    Ok(ConvertPngResult {
+        path: out_path,
+        width,
+        height,
+        bytes: png.len(),
+    })
+}
+
 // ── helpers ────────────────────────────────────────────────────────────
 
 fn read_clipboard_png() -> Result<Vec<u8>> {
@@ -594,5 +742,91 @@ mod tests {
         assert_eq!(j["before_bytes"], 1000);
         assert_eq!(j["after_bytes"], 500);
         assert!(j["path"].as_str().unwrap().ends_with("foo.png"));
+    }
+
+    #[test]
+    fn is_convertible_to_png_accepts_webp_svg_and_other_rasters_but_not_png() {
+        for p in [
+            "/a/icon.svg",
+            "/a/ICON.SVG",
+            "/a/photo.webp",
+            "/a/photo.WEBP",
+            "/a/pic.jpg",
+            "/a/pic.jpeg",
+            "/a/anim.gif",
+            "/a/old.bmp",
+        ] {
+            assert!(is_convertible_to_png(std::path::Path::new(p)), "should accept {p}");
+        }
+        for p in ["/a/already.png", "/a/doc.pdf", "/a/noext"] {
+            assert!(!is_convertible_to_png(std::path::Path::new(p)), "should reject {p}");
+        }
+    }
+
+    #[test]
+    fn free_png_sibling_avoids_overwriting_existing_files() {
+        let dir = std::path::Path::new("/tmp/test");
+        assert_eq!(
+            free_png_sibling(dir, "logo", |_| false),
+            PathBuf::from("/tmp/test/logo.png")
+        );
+        assert_eq!(
+            free_png_sibling(dir, "logo", |p| p.ends_with("logo.png")),
+            PathBuf::from("/tmp/test/logo 2.png")
+        );
+        assert_eq!(
+            free_png_sibling(dir, "logo", |p| {
+                p.ends_with("logo.png") || p.ends_with("logo 2.png")
+            }),
+            PathBuf::from("/tmp/test/logo 3.png")
+        );
+    }
+
+    #[test]
+    fn svg_bytes_to_png_renders_valid_png_with_intrinsic_size() {
+        let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="32">
+            <rect width="64" height="32" fill="#ff3366"/>
+        </svg>"##;
+        let (png, w, h) = svg_bytes_to_png(svg).expect("svg rasterise");
+        assert_eq!((w, h), (64, 32));
+        assert!(png.starts_with(b"\x89PNG"), "output must be a PNG");
+        let decoded = image::load_from_memory(&png).expect("decode output png");
+        assert_eq!((decoded.width(), decoded.height()), (64, 32));
+    }
+
+    #[test]
+    fn convert_file_to_png_neighbor_converts_svg_and_webp_without_overwriting() {
+        let dir = std::env::temp_dir().join(format!("ir-2png-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        // 1. SVG → PNG (+ second call produces ` 2.png`).
+        let svg_path = dir.join("badge.svg");
+        std::fs::write(
+            &svg_path,
+            br#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><circle cx="20" cy="10" r="8" fill="blue"/></svg>"#,
+        )
+        .unwrap();
+        let r1 = convert_file_to_png_neighbor(&svg_path).expect("convert svg 1");
+        assert_eq!(r1.path, dir.join("badge.png"));
+        assert_eq!((r1.width, r1.height), (40, 20));
+        assert!(std::fs::read(&r1.path).unwrap().starts_with(b"\x89PNG"));
+
+        let r2 = convert_file_to_png_neighbor(&svg_path).expect("convert svg 2");
+        assert_eq!(r2.path, dir.join("badge 2.png"));
+
+        // 2. WebP → PNG.
+        let webp_path = dir.join("pic.webp");
+        let img = image::RgbaImage::from_pixel(16, 12, image::Rgba([10, 200, 50, 255]));
+        img.save_with_format(&webp_path, ImageFormat::WebP).unwrap();
+        let r3 = convert_file_to_png_neighbor(&webp_path).expect("convert webp");
+        assert_eq!(r3.path, dir.join("pic.png"));
+        assert_eq!((r3.width, r3.height), (16, 12));
+        assert!(std::fs::read(&r3.path).unwrap().starts_with(b"\x89PNG"));
+
+        // 3. Rejects already-PNG.
+        assert!(convert_file_to_png_neighbor(&r3.path).is_err());
+
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

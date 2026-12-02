@@ -169,7 +169,34 @@ export const COMMAND_DOCS: CommandDoc[] = [
     ],
     tips: ["PNG compression is lossless (oxipng) — safe for screenshots and logos."],
     caveats: ["Needs the Finder Automation permission for the selection path."],
-    related: ["rz"],
+    related: ["rz", "2png"],
+  },
+  {
+    command: "2png",
+    aliases: [],
+    category: CAT_IMG,
+    version_added: "0.278.0",
+    tagline: "Convert WebP, SVG, JPEG, GIF or BMP to PNG beside the file.",
+    tagline_de: "WebP, SVG, JPEG, GIF oder BMP neben der Datei in PNG umwandeln.",
+    synopsis: "2png [path]",
+    description:
+      "Converts WebP, SVG, JPEG, GIF or BMP files to PNG next to each source (`<name>.png`, or `<name> 2.png` if that name is already taken). Without a path, converts the files currently selected in Finder/Explorer. SVGs are rasterised locally with system fonts — no external tools required.",
+    arguments: [
+      {
+        name: "path",
+        required: false,
+        description: "Optional file path to convert; omit to use the live Finder/Explorer selection.",
+      },
+    ],
+    flags: [],
+    examples: [
+      { input: "2png", result: "Converts every selected WebP/SVG/JPEG/GIF/BMP in Finder → `<name>.png` beside each." },
+      { input: "2png ~/Downloads/logo.svg", result: "Rasterises `logo.svg` → `logo.png` in Downloads." },
+      { input: "2png ~/Desktop/photo.webp", result: "Decodes `photo.webp` → `photo.png` on the Desktop." },
+    ],
+    tips: ["Also available in Finder's right-click Services menu as “IR: Convert to PNG”."],
+    caveats: ["Needs the Finder Automation permission when called without a path."],
+    related: ["optim", "rz", "2pdf"],
   },
   {
     command: "touch",

@@ -683,6 +683,19 @@ export function optimizeFile(
   return invoke("optimize_file", { path });
 }
 
+export interface ConvertPngResult {
+  path: string;
+  width: number;
+  height: number;
+  bytes: number;
+}
+
+/** Convert a single WebP, SVG, JPEG, GIF or BMP file into a sibling PNG
+ *  (`<stem>.png`, or `<stem> 2.png` if taken). Backend: `commands::convert_to_png_file`. */
+export function convertToPngFile(path: string): Promise<ConvertPngResult> {
+  return invoke("convert_to_png_file", { path });
+}
+
 /** Create a file named `name` in the frontmost Finder/Explorer window's folder
  *  (or the Desktop if no window is open), optionally with `content` written into
  *  it (`touch <name> > <text>`). Returns the absolute path created. Needs the

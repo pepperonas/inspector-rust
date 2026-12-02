@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.278.0] — 2026-12-03
+
+### Added
+- **Convert WebP & SVG to PNG** (`2png` command and macOS service **IR: Convert to PNG**): converts WebP, SVG, JPEG, GIF and BMP files into sibling PNGs (`<name>.png`, or `<name> 2.png` if the name is taken). SVGs are rasterised locally with system fonts via `resvg` — no external tools required. Works on the Finder/Explorer selection or an explicit file path.
+- **Philips Hue lamp reordering**: drag lamps by their grip handle, click the up/down buttons on hover, or press `Alt+↑` / `Alt+↓` while focused to sort lamps in the Hue panel; the custom order persists across sessions while "All lamps" stays pinned at the top.
+
 ## [0.277.1] — 2026-12-01
 
 ### Security

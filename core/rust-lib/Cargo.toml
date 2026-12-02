@@ -52,6 +52,8 @@ argon2 = { workspace = true }
 keyring = { workspace = true }
 image = { workspace = true }
 oxipng = { workspace = true }
+# Pure-Rust SVG → PNG rasteriser for `2png` and the "IR: Convert to PNG" service.
+resvg = "0.45"
 sysinfo = { workspace = true }
 battery = { workspace = true }
 notify = { workspace = true }

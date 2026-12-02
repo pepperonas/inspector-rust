@@ -1002,6 +1002,7 @@ pub fn run(context: tauri::Context<Wry>) {
             commands::image_sizes,
             commands::clipboard_image_size,
             commands::optimize_file,
+            commands::convert_to_png_file,
             commands::finder_touch,
             commands::finder_context,
             commands::finder_mkdir,

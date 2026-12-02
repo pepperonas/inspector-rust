@@ -1,6 +1,21 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
-import { Lightbulb, Loader2, Power, RefreshCw, Wifi } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import {
+  ChevronDown,
+  ChevronUp,
+  GripVertical,
+  Lightbulb,
+  Loader2,
+  Power,
+  RefreshCw,
+  Wifi,
+} from "lucide-react";
 import { HueBeatSync } from "./HueBeatSync";
+import {
+  applyLampOrder,
+  loadLampOrder,
+  moveLamp,
+  saveLampOrder,
+} from "../lib/hue-order";
 import {
   HUE_LINK_BUTTON,
   hueDiscover,
@@ -73,10 +88,14 @@ export function HuePanel({
   useT();
   const [status, setStatus] = useState<HueStatus | null>(null);
   const [lights, setLights] = useState<HueLight[] | null>(null);
+  const [lampOrder, setLampOrder] = useState<string[]>(() => loadLampOrder());
+  const [dragId, setDragId] = useState<string | null>(null);
+  const dragIdRef = useRef<string | null>(null);
   const [sel, setSel] = useState(0);
   // Row DOM refs so Tab/↑↓ can keep the selected lamp centred in the scroll view.
   const rowRefs = useRef<(HTMLDivElement | null)[]>([]);
   useEffect(() => {
+    if (dragIdRef.current !== null) return;
     rowRefs.current[sel]?.scrollIntoView({ block: "center", behavior: "smooth" });
   }, [sel]);
 
@@ -119,11 +138,71 @@ export function HuePanel({
     };
   }, []);
 
-  // ── Rows (All + each lamp) ────────────────────────────────────────────────
-  const rows: Row[] = (() => {
-    if (!lights) return [];
-    const anyOn = lights.some((l) => (onMap[l.id] ?? l.on));
-    const dimmables = lights.filter((l) => l.dimmable);
+  // ── Ordered lamps & rows (All + each lamp) ────────────────────────────────
+  const orderedLights = useMemo(
+    () => (lights ? applyLampOrder(lights, lampOrder) : null),
+    [lights, lampOrder],
+  );
+  const orderedLightsRef = useRef<HueLight[] | null>(null);
+  useEffect(() => {
+    orderedLightsRef.current = orderedLights;
+  }, [orderedLights]);
+
+  const reorderLamp = useCallback((fromIndex: number, toIndex: number) => {
+    const current = orderedLightsRef.current;
+    if (!current || fromIndex < 0 || fromIndex >= current.length) return;
+    const clamped = Math.max(0, Math.min(current.length - 1, toIndex));
+    if (clamped === fromIndex) return;
+    const nextIds = moveLamp(
+      current.map((l) => l.id),
+      fromIndex,
+      clamped,
+    );
+    setLampOrder(nextIds);
+    saveLampOrder(nextIds);
+    setSel(clamped + 1);
+  }, []);
+
+  const handleDragPointerMove = useCallback(
+    (e: PointerEvent<HTMLButtonElement>, key: string) => {
+      if (dragIdRef.current !== key) return;
+      const current = orderedLightsRef.current;
+      if (!current || current.length <= 1) return;
+      const curIdx = current.findIndex((l) => l.id === key);
+      if (curIdx < 0) return;
+
+      let target = curIdx;
+      for (let j = 0; j < current.length; j++) {
+        const el = rowRefs.current[j + 1];
+        if (!el) continue;
+        const rect = el.getBoundingClientRect();
+        const mid = rect.top + rect.height / 2;
+        if (j < curIdx && e.clientY < mid) {
+          target = j;
+          break;
+        }
+        if (j > curIdx && e.clientY > mid) {
+          target = j;
+        }
+      }
+      if (target !== curIdx) {
+        reorderLamp(curIdx, target);
+      }
+    },
+    [reorderLamp],
+  );
+
+  const endDrag = useCallback((key: string) => {
+    if (dragIdRef.current === key) {
+      dragIdRef.current = null;
+      setDragId(null);
+    }
+  }, []);
+
+  const rows: Row[] = useMemo(() => {
+    if (!orderedLights) return [];
+    const anyOn = orderedLights.some((l) => onMap[l.id] ?? l.on);
+    const dimmables = orderedLights.filter((l) => l.dimmable);
     const avgBri =
       dimmables.length > 0
         ? Math.round(
@@ -137,10 +216,10 @@ export function HuePanel({
       on: onMap["all"] ?? anyOn,
       brightness: briMap["all"] ?? avgBri,
       dimmable: dimmables.length > 0,
-      supports_color: lights.some((l) => l.supports_color),
+      supports_color: orderedLights.some((l) => l.supports_color),
       reachable: true,
     };
-    const lampRows: Row[] = lights.map((l) => ({
+    const lampRows: Row[] = orderedLights.map((l) => ({
       key: l.id,
       name: l.name,
       on: onMap[l.id] ?? l.on,
@@ -150,7 +229,7 @@ export function HuePanel({
       reachable: l.reachable,
     }));
     return [all, ...lampRows];
-  })();
+  }, [orderedLights, onMap, briMap]);
 
   // ── Mutators (optimistic + IPC) ───────────────────────────────────────────
   const applyOn = useCallback(
@@ -219,16 +298,24 @@ export function HuePanel({
           e.stopPropagation();
           setSel((s) => (e.shiftKey ? (s - 1 + n) % n : (s + 1) % n));
           break;
-        // ↑ / ↓ also move the selection (no wrap), as a convenience.
+        // ↑ / ↓ move the selection; Alt+↑ / Alt+↓ reorder the selected lamp.
         case "ArrowUp":
           e.preventDefault();
           e.stopPropagation();
-          setSel((s) => Math.max(0, s - 1));
+          if (e.altKey) {
+            if (sel > 1) reorderLamp(sel - 1, sel - 2);
+          } else {
+            setSel((s) => Math.max(0, s - 1));
+          }
           break;
         case "ArrowDown":
           e.preventDefault();
           e.stopPropagation();
-          setSel((s) => Math.min(n - 1, s + 1));
+          if (e.altKey) {
+            if (sel >= 1 && sel < n - 1) reorderLamp(sel - 1, sel);
+          } else {
+            setSel((s) => Math.min(n - 1, s + 1));
+          }
           break;
         // ← / → → 10% dimmer / brighter on the selected lamp.
         case "ArrowLeft":
@@ -266,7 +353,7 @@ export function HuePanel({
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [focused, status, rows, sel, applyOn, applyBrightness, applyColor, onExit]);
+  }, [focused, status, rows, sel, applyOn, applyBrightness, applyColor, reorderLamp, onExit]);
 
   // ── Connect actions ───────────────────────────────────────────────────────
   const discover = async () => {
@@ -418,49 +505,120 @@ export function HuePanel({
           {rows.map((row, i) => {
             const active = focused && i === sel;
             const master = row.key === "all";
+            const lampIdx = i - 1;
+            const lampCount = orderedLights?.length ?? 0;
+            const canReorder = !master && lampCount > 1;
+            const isDragging = dragId === row.key;
             return (
               <div
                 key={row.key}
+                data-lamp-id={master ? undefined : row.key}
                 ref={(el) => {
                   rowRefs.current[i] = el;
                 }}
                 onClick={() => setSel(i)}
                 className={
-                  "rounded-lg border px-3 py-2 transition-colors " +
-                  (active
-                    ? "border-[var(--color-accent)] bg-[var(--color-accent)]/10"
-                    : "border-[var(--color-border)] hover:bg-[var(--color-surface)]") +
+                  "group/row rounded-lg border px-3 py-2 transition-colors " +
+                  (isDragging
+                    ? "border-[var(--color-accent)] bg-[var(--color-accent)]/15 shadow-md ring-1 ring-[var(--color-accent)]/40"
+                    : active
+                      ? "border-[var(--color-accent)] bg-[var(--color-accent)]/10"
+                      : "border-[var(--color-border)] hover:bg-[var(--color-surface)]") +
                   (master ? " bg-[var(--color-surface)]" : "")
                 }
               >
                 <div className="flex items-center justify-between gap-2">
                   <span
                     className={
-                      "flex items-center gap-1.5 truncate text-[12px] " +
+                      "flex min-w-0 items-center gap-1.5 truncate text-[12px] " +
                       (master ? "font-semibold" : "")
                     }
                   >
-                    {master && <Lightbulb size={12} className="text-[var(--color-accent)]" />}
+                    {canReorder && (
+                      <button
+                        type="button"
+                        aria-label={t("hue.drag_to_reorder")}
+                        title={t("hue.drag_to_reorder")}
+                        onClick={(e) => e.stopPropagation()}
+                        onPointerDown={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          e.currentTarget.setPointerCapture?.(e.pointerId);
+                          dragIdRef.current = row.key;
+                          setDragId(row.key);
+                          setSel(i);
+                        }}
+                        onPointerMove={(e) => handleDragPointerMove(e, row.key)}
+                        onPointerUp={() => endDrag(row.key)}
+                        onPointerCancel={() => endDrag(row.key)}
+                        className={
+                          "touch-none -ml-1 shrink-0 rounded p-0.5 text-[var(--color-muted)] hover:text-[var(--color-fg)] " +
+                          (isDragging ? "cursor-grabbing text-[var(--color-accent)]" : "cursor-grab")
+                        }
+                      >
+                        <GripVertical size={13} />
+                      </button>
+                    )}
+                    {master && <Lightbulb size={12} className="shrink-0 text-[var(--color-accent)]" />}
                     <span className="truncate">{row.name}</span>
                     {!row.reachable && !master && (
-                      <span className="text-[10px] text-[var(--color-muted)]">{t("hue.off_network")}</span>
+                      <span className="shrink-0 text-[10px] text-[var(--color-muted)]">{t("hue.off_network")}</span>
                     )}
                   </span>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      applyOn(row.key, !row.on);
-                    }}
-                    className={
-                      "md3-press flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium " +
-                      (row.on
-                        ? "bg-[var(--color-accent)] text-[var(--color-accent-fg)]"
-                        : "border border-[var(--color-border)] text-[var(--color-muted)]")
-                    }
-                  >
-                    <Power size={11} /> {row.on ? "On" : t("common.off")}
-                  </button>
+                  <div className="flex shrink-0 items-center gap-1">
+                    {canReorder && (
+                      <div
+                        className={
+                          "flex items-center gap-0.5 transition-opacity " +
+                          (active || isDragging
+                            ? "opacity-100"
+                            : "opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100")
+                        }
+                      >
+                        <button
+                          type="button"
+                          disabled={lampIdx === 0}
+                          aria-label={t("hue.move_up")}
+                          title={t("hue.move_up")}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            reorderLamp(lampIdx, lampIdx - 1);
+                          }}
+                          className="rounded p-0.5 text-[var(--color-muted)] hover:bg-[var(--color-border)]/40 hover:text-[var(--color-fg)] disabled:pointer-events-none disabled:opacity-25"
+                        >
+                          <ChevronUp size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={lampIdx === lampCount - 1}
+                          aria-label={t("hue.move_down")}
+                          title={t("hue.move_down")}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            reorderLamp(lampIdx, lampIdx + 1);
+                          }}
+                          className="rounded p-0.5 text-[var(--color-muted)] hover:bg-[var(--color-border)]/40 hover:text-[var(--color-fg)] disabled:pointer-events-none disabled:opacity-25"
+                        >
+                          <ChevronDown size={13} />
+                        </button>
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        applyOn(row.key, !row.on);
+                      }}
+                      className={
+                        "md3-press flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium " +
+                        (row.on
+                          ? "bg-[var(--color-accent)] text-[var(--color-accent-fg)]"
+                          : "border border-[var(--color-border)] text-[var(--color-muted)]")
+                      }
+                    >
+                      <Power size={11} /> {row.on ? "On" : t("common.off")}
+                    </button>
+                  </div>
                 </div>
 
                 {row.dimmable && (

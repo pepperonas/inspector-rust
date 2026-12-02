@@ -155,6 +155,27 @@
 			<key>NSMenuItem</key>
 			<dict>
 				<key>default</key>
+				<string>IR: Convert to PNG</string>
+			</dict>
+			<key>NSMessage</key>
+			<string>irPng</string>
+			<key>NSPortName</key>
+			<string>InspectorRust</string>
+			<key>NSRequiredContext</key>
+			<dict/>
+			<key>NSSendFileTypes</key>
+			<array>
+				<string>org.webmproject.webp</string>
+				<string>public.svg-image</string>
+				<string>public.jpeg</string>
+				<string>com.compuserve.gif</string>
+				<string>com.microsoft.bmp</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict>
+				<key>default</key>
 				<string>IR: Halve Image</string>
 			</dict>
 			<key>NSMessage</key>

@@ -41,6 +41,7 @@ export type CommandKind =
   | "translate-pl-de"
   | "resize"
   | "optim"
+  | "2png"
   | "rmvvls"
   | "kill"
   | "reboot"
@@ -940,6 +941,16 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
     description_de: "Wie 2pdf: Datei → A4-PDF (Markdown, Word, Excel, CSV, HTML, Quelltext …)",
     requiresArg: false,
     platform: ["mac", "win"],
+  },
+  {
+    kind: "2png",
+    keyword: "2png",
+    syntax: "2png [path]",
+    description:
+      "Convert WebP, SVG, JPEG, GIF or BMP to PNG next to the file (Finder/Explorer selection or path)",
+    description_de:
+      "WebP, SVG, JPEG, GIF oder BMP in PNG umwandeln (neben der Datei; Finder/Explorer-Auswahl oder Pfad)",
+    requiresArg: false,
   },
   {
     kind: "shot-region",

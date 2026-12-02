@@ -240,6 +240,7 @@ import {
   type AppEntry,
   resizeFile,
   optimizeFile,
+  convertToPngFile,
   getFinderSelection,
   finderTouch,
   finderMkdir,
@@ -2187,6 +2188,14 @@ function App() {
         hint =
           t("cmd.optim.hint");
         break;
+      case "2png": {
+        const trimmed = arg.trim();
+        label = trimmed
+          ? t("cmd.2png.label_path", { path: trimmed })
+          : t("cmd.2png.label");
+        hint = t("cmd.2png.hint");
+        break;
+      }
       case "rmvvls": {
         const preview = arg.replace(/[aeiouAEIOUäöüÄÖÜ]/g, "");
         label = t("cmd.rmvvls.label", { arg, preview });
@@ -4893,6 +4902,55 @@ function App() {
           await optimizeClipboardImage();
         }
         await hidePopup();
+      } else if (commandKind === "2png") {
+        // Convert WebP, SVG, JPEG, GIF or BMP → sibling `<stem>.png` (or ` 2.png`).
+        // Takes an explicit path argument or falls back to the live Finder/Explorer selection.
+        const convertible = (path: string) => /\.(webp|svg|jpe?g|gif|bmp)$/i.test(path);
+        const explicit = arg.trim();
+        if (explicit) {
+          try {
+            const res = await convertToPngFile(explicit);
+            const name = res.path.split(/[\\/]/).pop() ?? res.path;
+            await showStatusToast("file", true, t("cmd.2png.label"), `${name} (${res.width}×${res.height})`);
+          } catch (e) {
+            await showStatusToast("file", false, t("cmd.2png.label"), String(e));
+            return true;
+          }
+          await hidePopup();
+        } else {
+          let targets: string[] = [];
+          try {
+            const sel = finderFiles ?? (await getFinderSelection());
+            targets = sel.map((f) => f.path).filter(convertible);
+          } catch (e) {
+            console.debug("2png: finder selection unavailable", e);
+          }
+          if (targets.length === 0) {
+            await showStatusToast("file", false, t("cmd.2png.label"), t("cmd.2png.none"));
+            return true;
+          }
+          let ok = 0;
+          let failed = 0;
+          await Promise.all(
+            targets.map((p) =>
+              convertToPngFile(p).then(
+                () => {
+                  ok += 1;
+                },
+                (e) => {
+                  console.error("convert_to_png_file failed", p, e);
+                  failed += 1;
+                },
+              ),
+            ),
+          );
+          const subtitle =
+            failed === 0
+              ? t("services.done", { n: ok })
+              : t("services.done_failed", { n: ok, failed });
+          await showStatusToast("file", ok > 0, t("cmd.2png.label"), subtitle);
+          await hidePopup();
+        }
       } else if (commandKind === "rmvvls") {
         const out = await removeVowelsToClipboard(arg);
         // The toast hides the popup itself and says what was copied.

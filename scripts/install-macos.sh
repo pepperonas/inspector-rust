@@ -299,10 +299,14 @@ resign_app() {
   local app="$1"
   local sign_id="$2"
   local preserve_ir_ocr="${3:-0}"
-  local -a base_args
-  base_args=(--force --sign "${sign_id}")
+  local -a dylib_args helper_args
+  dylib_args=(--force --sign "${sign_id}")
+  helper_args=(--force --sign "${sign_id}")
   if [[ -f "${ENTITLEMENTS}" ]]; then
-    base_args+=(--options runtime)
+    # Helper executables need `--entitlements` alongside `--options runtime`
+    # so `disable-library-validation` lets `ir-record-render` load the
+    # self-signed ffmpeg dylibs from `Contents/Frameworks/` (no Team ID).
+    helper_args+=(--entitlements "${ENTITLEMENTS}" --options runtime)
   fi
   # The signing keychain is unlocked + on the search list by
   # ensure_signing_cert, so codesign resolves the identity by name.
@@ -316,7 +320,7 @@ resign_app() {
   if [[ -d "${app}/Contents/Frameworks" ]]; then
     for fw in "${app}/Contents/Frameworks/"*; do
       [[ -e "${fw}" ]] || continue
-      codesign "${base_args[@]}" "${fw}"
+      codesign "${dylib_args[@]}" "${fw}"
     done
   fi
   if [[ -d "${app}/Contents/Resources/boom-driver.driver" ]]; then
@@ -330,7 +334,7 @@ resign_app() {
     if [[ "${name}" == "ir-ocr" && "${preserve_ir_ocr}" -eq 1 ]]; then
       continue
     fi
-    codesign "${base_args[@]}" "${bin}"
+    codesign "${helper_args[@]}" "${bin}"
   done
 
   local -a app_args
@@ -650,6 +654,15 @@ fi
 if otool -L "${INSTALL_PATH}/Contents/MacOS/inspector-rust" | grep -q libav; then
   echo "✘ the app binary links libav — ffmpeg belongs to ir-record-render only" >&2
   exit 1
+fi
+
+# Smoke-test the signed render helper so dyld / library-validation issues are
+# caught at install time instead of failing on the first video export.
+if [[ -x "${INSTALL_PATH}/Contents/MacOS/ir-record-render" ]]; then
+  if ! "${INSTALL_PATH}/Contents/MacOS/ir-record-render" </dev/null >/dev/null 2>&1; then
+    echo "✘ signed ir-record-render failed to launch (check codesign entitlements / dylibs)" >&2
+    exit 1
+  fi
 fi
 
 # Have macOS read the app's services again (Finder → Services).

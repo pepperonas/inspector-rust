@@ -267,3 +267,4 @@ Changelog in den Einstellungen — Settings → Info → Changelog zeigt alle Ve
 figlet als PNG speichern — Knöpfe „PNG speichern“ und „Transparentes PNG speichern“ unter dem Banner schreiben das Bild nach Downloads (v0.267.0)
 WebP & SVG → PNG (`2png` + Dienst „IR: In PNG umwandeln“) — wandelt WebP, SVG (lokal gerastert inkl. Systemschriften), JPEG, GIF und BMP neben der Datei in `<Name>.png` um (Kollisionsschutz `<Name> 2.png`); per Suchleiste (`2png [pfad]`) oder Finder-Kontextmenü (v0.278.0)
 Philips Hue Lampen sortieren — Reihenfolge der Lampen im Hue-Panel per Drag & Drop, Hoch-/Runter-Buttons oder `Alt+↑`/`Alt+↓` anpassen und dauerhaft speichern (v0.278.0)
+NoSpeaker (`nospeaker [text]`, macOS) — spielt Melodien, Frequenz-Sweeps, Beats und Sprache (LPC-Formantsynthese) direkt über den Force-Touch-Trackpad-Motor ab (auch stummgeschaltet); Start/Stopp und Presets im rechten Overlay (v0.279.0)

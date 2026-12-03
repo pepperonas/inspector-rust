@@ -40,6 +40,7 @@ const SpaceInvadersGame = lazy(() => import("./components/SpaceInvadersGame").th
 const BrightnessPanel = lazy(() => import("./components/BrightnessPanel").then((m) => ({ default: m.BrightnessPanel })));
 const SoundPanel = lazy(() => import("./components/SoundPanel").then((m) => ({ default: m.SoundPanel })));
 const HuePanel = lazy(() => import("./components/HuePanel").then((m) => ({ default: m.HuePanel })));
+const NoSpeakerPanel = lazy(() => import("./components/NoSpeakerPanel").then((m) => ({ default: m.NoSpeakerPanel })));
 const StatsPanel = lazy(() => import("./components/StatsPanel").then((m) => ({ default: m.StatsPanel })));
 const LocPanel = lazy(() => import("./components/LocPanel").then((m) => ({ default: m.LocPanel })));
 const PagespeedPanel = lazy(() => import("./components/PagespeedPanel").then((m) => ({ default: m.PagespeedPanel })));
@@ -474,6 +475,8 @@ function App() {
   // drive the panel (true) or the left list (false).
   const [hueMode, setHueMode] = useState(false);
   const [hueFocus, setHueFocus] = useState(false);
+  const [nospeakerMode, setNospeakerMode] = useState(false);
+  const [nospeakerFocus, setNospeakerFocus] = useState(false);
   // Stats mode — Enter on the `stats` command row renders the live
   // system-stats panel in the right preview column. Read-only, so `statsFocus`
   // just routes Esc to the panel; there's no selection model.
@@ -1395,6 +1398,16 @@ function App() {
       setHueFocus(false);
     }
   }, [isHueCmd, hueMode]);
+
+  const isNospeakerCmd = parsedCommand?.spec.kind === "nospeaker";
+  useEffect(() => {
+    if (isNospeakerCmd && !nospeakerMode) {
+      setNospeakerMode(true);
+    } else if (!isNospeakerCmd && nospeakerMode) {
+      setNospeakerMode(false);
+      setNospeakerFocus(false);
+    }
+  }, [isNospeakerCmd, nospeakerMode]);
 
   // Same auto-exit for stats mode.
   const isStatsCmd = parsedCommand?.spec.kind === "stats";
@@ -2375,6 +2388,10 @@ function App() {
       case "hue":
         label = t("cmd.hue.label");
         hint = t("cmd.hue.hint");
+        break;
+      case "nospeaker":
+        label = t("cmd.nospeaker.label");
+        hint = t("cmd.nospeaker.hint");
         break;
       case "iris": {
         const a = parseIrisArg(arg);
@@ -4570,7 +4587,7 @@ function App() {
       // behind a partial suggestion). Keep any typed argument for the commands
       // whose arg selects a sub-view (`calendar <date>`, `snitch map`).
       const PANEL_KINDS: CommandKind[] = [
-        "brightness", "sound", "hue", "stats", "lumen", "gestures", "boom", "uptime", "weather", "ip", "speedtest", "pulse", "tokens", "limits", "task", "calendar", "clean", "snitch", "shazam", "iris", "loc", "adb", "disk", "btsniff", "mailcheck", "clock", "cheatsheet", "rickroll", "repo", "repo-export", "nosleep", "alias", "pagespeed", "benchmark", "dezibel", "bluetooth", "logi", "convert", "8bit", "16bit", "transcribe", "spotify", "github", "record", "meeting",
+        "brightness", "sound", "hue", "nospeaker", "stats", "lumen", "gestures", "boom", "uptime", "weather", "ip", "speedtest", "pulse", "tokens", "limits", "task", "calendar", "clean", "snitch", "shazam", "iris", "loc", "adb", "disk", "btsniff", "mailcheck", "clock", "cheatsheet", "rickroll", "repo", "repo-export", "nosleep", "alias", "pagespeed", "benchmark", "dezibel", "bluetooth", "logi", "convert", "8bit", "16bit", "transcribe", "spotify", "github", "record", "meeting",
       ];
       if (PANEL_KINDS.includes(commandKind)) {
         const keepArg =
@@ -5187,6 +5204,11 @@ function App() {
         // Inline Philips Hue lamp controls in the preview column.
         setHueMode(true);
         setHueFocus(true);
+        return true;
+      } else if (commandKind === "nospeaker") {
+        // Inline Force Touch trackpad player in the preview column.
+        setNospeakerMode(true);
+        setNospeakerFocus(true);
         return true;
       } else if (commandKind === "iris") {
         // Resolve against the LIVE backend state, never against React state:
@@ -6274,6 +6296,18 @@ function App() {
                       onExit={() => {
                         setHueMode(false);
                         setHueFocus(false);
+                        requestAnimationFrame(() => searchRef.current?.focus());
+                      }}
+                    />
+                  </div>
+                ) : nospeakerMode ? (
+                  <div className="md3-pop-in h-full">
+                    <NoSpeakerPanel
+                      focused={nospeakerFocus}
+                      initialText={parsedCommand?.spec.kind === "nospeaker" ? parsedCommand.arg : ""}
+                      onExit={() => {
+                        setNospeakerMode(false);
+                        setNospeakerFocus(false);
                         requestAnimationFrame(() => searchRef.current?.focus());
                       }}
                     />

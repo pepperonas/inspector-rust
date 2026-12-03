@@ -90,6 +90,7 @@ export type CommandKind =
   | "clean"
   | "brightness"
   | "hue"
+  | "nospeaker"
   | "disco"
   | "random"
   | "convert"
@@ -1125,6 +1126,17 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
       "Control Philips Hue lamps — all-lamps switch + brightness + per-lamp colour",
     description_de: "Philips-Hue-Lampen steuern — Alle-Lampen-Schalter + Helligkeit + Farbe je Lampe",
     requiresArg: false,
+  },
+  {
+    kind: "nospeaker",
+    keyword: "nospeaker",
+    syntax: "nospeaker [text]",
+    description:
+      "Play tones, melodies, beats or speech through the MacBook Force Touch trackpad (even when muted)",
+    description_de:
+      "Töne, Melodien, Beats oder Sprache über das MacBook Force-Touch-Trackpad abspielen (auch stummgeschaltet)",
+    requiresArg: false,
+    platform: ["mac"],
   },
   {
     kind: "stats",

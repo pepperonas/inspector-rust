@@ -696,6 +696,31 @@ export function convertToPngFile(path: string): Promise<ConvertPngResult> {
   return invoke("convert_to_png_file", { path });
 }
 
+export interface NoSpeakerStatus {
+  available: boolean;
+  playing: boolean;
+  preset: string | null;
+  label: string | null;
+  hz: number;
+  progress: number;
+  error: string | null;
+}
+
+/** Query Force Touch trackpad haptic-audio availability & playback state. */
+export function nospeakerStatus(): Promise<NoSpeakerStatus> {
+  return invoke("nospeaker_status");
+}
+
+/** Start playing a NoSpeaker preset (`melody`, `sweep`, `scale`, `beat`, `say`). */
+export function nospeakerPlay(preset: string, text?: string): Promise<NoSpeakerStatus> {
+  return invoke("nospeaker_play", { preset, text: text ?? null });
+}
+
+/** Stop any active NoSpeaker trackpad playback immediately. */
+export function nospeakerStop(): Promise<NoSpeakerStatus> {
+  return invoke("nospeaker_stop");
+}
+
 /** Create a file named `name` in the frontmost Finder/Explorer window's folder
  *  (or the Desktop if no window is open), optionally with `content` written into
  *  it (`touch <name> > <text>`). Returns the absolute path created. Needs the

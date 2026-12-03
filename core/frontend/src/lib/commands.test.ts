@@ -50,7 +50,8 @@ describe("COMMANDS catalogue", () => {
     // +4 for `btsniff` and its `btcap`/`btcapture`/`blecap` aliases.
     // +4 for `mailcheck` and its `emailcheck`/`mailverify`/`mxcheck` aliases.
     // +1 for `2png`.
-    expect(COMMANDS.length).toBe(141);
+    // +1 for `nospeaker`.
+    expect(COMMANDS.length).toBe(142);
   });
 
   it("every keyword is unique", () => {
@@ -1437,6 +1438,18 @@ describe("2png", () => {
   it("is suggested on prefix '2p' and '2pn'", () => {
     expect(commandSuggestions("2p").map((s) => s.keyword)).toContain("2png");
     expect(commandSuggestions("2pn").map((s) => s.keyword)).toEqual(["2png"]);
+  });
+});
+
+describe("nospeaker", () => {
+  it("parses bare nospeaker and nospeaker with speech text", () => {
+    const bare = parseCommand("nospeaker");
+    expect(bare?.spec.kind).toBe("nospeaker");
+    expect(bare?.arg).toBe("");
+
+    const withText = parseCommand("nospeaker hello trackpad");
+    expect(withText?.spec.kind).toBe("nospeaker");
+    expect(withText?.arg).toBe("hello trackpad");
   });
 });
 

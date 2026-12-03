@@ -1448,6 +1448,33 @@ export const COMMAND_DOCS: CommandDoc[] = [
     related: ["disco", "boom"],
   },
   {
+    command: "nospeaker",
+    aliases: [],
+    category: CAT_AV,
+    version_added: "0.279.0",
+    tagline: "Play tones, melodies, beats or speech through the MacBook Force Touch trackpad.",
+    tagline_de: "Töne, Melodien, Beats oder Sprache über das Force-Touch-Trackpad abspielen.",
+    synopsis: "nospeaker [text]",
+    description:
+      "Drives the MacBook Force Touch trackpad's haptic motor at 100 Hz – 4 kHz via MultitouchSupport so the glass vibrates audibly even when your Mac is muted (inspired by os6/nospeaker). Opens an inline player in the right preview with Start/Stop, short presets (Retro Chime, Sweep, Arpeggio, Haptic Beat) and formant-synthesised trackpad speech.",
+    arguments: [
+      {
+        name: "text",
+        required: false,
+        description: "Optional phrase pre-filled in the trackpad speech input.",
+      },
+    ],
+    flags: [],
+    examples: [
+      { input: "nospeaker", result: "Opens the right-side trackpad player with Start/Stop and presets." },
+      { input: "nospeaker hello trackpad", result: "Pre-fills the speech box so the trackpad can say it." },
+      { input: "nospeaker", result: "Press Space/Enter in the overlay to start or stop any selected preset." },
+    ],
+    tips: ["Mute your Mac and rest it on a desk — keep your fingers off the glass while playing."],
+    caveats: ["macOS only; requires a Force Touch trackpad (MacBook 2015+ or Magic Trackpad 2+)."],
+    related: ["sound", "boom"],
+  },
+  {
     command: "iris",
     aliases: [],
     category: CAT_AV,

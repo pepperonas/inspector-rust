@@ -87,6 +87,7 @@ mod meme;
 mod mic_capture;
 mod models;
 mod nosleep;
+mod nospeaker;
 mod notes;
 mod ocr;
 #[cfg(target_os = "macos")]
@@ -1003,6 +1004,9 @@ pub fn run(context: tauri::Context<Wry>) {
             commands::clipboard_image_size,
             commands::optimize_file,
             commands::convert_to_png_file,
+            commands::nospeaker_status,
+            commands::nospeaker_play,
+            commands::nospeaker_stop,
             commands::finder_touch,
             commands::finder_context,
             commands::finder_mkdir,

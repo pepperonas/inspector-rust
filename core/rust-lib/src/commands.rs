@@ -5649,6 +5649,32 @@ fn convert_to_png_file_blocking(
     crate::image_ops::convert_file_to_png_neighbor(&expanded).map_err(map_err)
 }
 
+/// Current NoSpeaker (Force Touch trackpad haptic audio) status.
+#[tauri::command]
+pub fn nospeaker_status() -> crate::nospeaker::NoSpeakerStatus {
+    crate::nospeaker::status()
+}
+
+/// Start playing a NoSpeaker preset (`melody`, `sweep`, `scale`, `beat`, `say`)
+/// on the MacBook Force Touch trackpad actuator. Runs synthesis off the main thread.
+#[tauri::command]
+pub async fn nospeaker_play(
+    preset: String,
+    text: Option<String>,
+) -> Result<crate::nospeaker::NoSpeakerStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::nospeaker::play(&preset, text.as_deref())
+    })
+    .await
+    .map_err(|e| format!("nospeaker task: {e}"))?
+}
+
+/// Stop any active NoSpeaker playback immediately.
+#[tauri::command]
+pub fn nospeaker_stop() -> crate::nospeaker::NoSpeakerStatus {
+    crate::nospeaker::stop()
+}
+
 /// `touch <name>` — create an empty file in the frontmost file-manager
 /// window's folder (Finder on macOS, Explorer on Windows), or the Desktop
 /// when none is open. Returns the absolute path created. On macOS this needs

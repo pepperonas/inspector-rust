@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.279.0] — 2026-12-03
+
+### Added
+- **NoSpeaker** (`nospeaker [text]`, macOS): plays tones, melodies, beats, and formant-synthesised speech directly through the MacBook Force Touch trackpad actuator via `MultitouchSupport` (even when muted), with an inline Start/Stop player and live frequency/progress display in the right preview overlay.
+
+### Improved
+- **Faster macOS OCR**: skips redundant warm-up round-trips when the `ir-ocr` helper is already warm, yields warm-up retries immediately when a real OCR arrives, downscales oversized images above 2400 px, and preserves the signed `ir-ocr` binary across app rebuilds so Vision's compiled model cache stays warm.
+
 ## [0.278.0] — 2026-12-03
 
 ### Added

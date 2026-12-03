@@ -284,20 +284,61 @@ CNF
   return 0
 }
 
+ocr_helper_sha256() {
+  (
+    cd "${REPO_ROOT}"
+    find ocr-helper/src ocr-helper/Cargo.toml -type f 2>/dev/null \
+      | LC_ALL=C sort \
+      | xargs shasum -a 256 \
+      | shasum -a 256 \
+      | awk '{print $1}'
+  )
+}
+
 resign_app() {
   local app="$1"
   local sign_id="$2"
-  local -a args
-  args=(--force --deep --sign "${sign_id}" --identifier "${BUNDLE_ID}")
+  local preserve_ir_ocr="${3:-0}"
+  local -a base_args
+  base_args=(--force --sign "${sign_id}")
   if [[ -f "${ENTITLEMENTS}" ]]; then
-    args+=(--entitlements "${ENTITLEMENTS}" --options runtime)
+    base_args+=(--options runtime)
   fi
   # The signing keychain is unlocked + on the search list by
   # ensure_signing_cert, so codesign resolves the identity by name.
   if [[ "${sign_id}" != "-" ]]; then
     security unlock-keychain -p "${SIGN_KEYCHAIN_PW}" "${SIGN_KEYCHAIN}" 2>/dev/null || true
   fi
-  codesign "${args[@]}" "${app}"
+
+  # Sign inside-out instead of `--deep` so a preserved `ir-ocr` binary keeps
+  # its exact signature (and therefore macOS Vision's compiled model cache)
+  # across app updates.
+  if [[ -d "${app}/Contents/Frameworks" ]]; then
+    for fw in "${app}/Contents/Frameworks/"*; do
+      [[ -e "${fw}" ]] || continue
+      codesign "${base_args[@]}" "${fw}"
+    done
+  fi
+  if [[ -d "${app}/Contents/Resources/boom-driver.driver" ]]; then
+    codesign --force --deep --sign "${sign_id}" "${app}/Contents/Resources/boom-driver.driver"
+  fi
+  for bin in "${app}/Contents/MacOS/"*; do
+    [[ -f "${bin}" ]] || continue
+    local name
+    name="$(basename "${bin}")"
+    [[ "${name}" == "inspector-rust" ]] && continue
+    if [[ "${name}" == "ir-ocr" && "${preserve_ir_ocr}" -eq 1 ]]; then
+      continue
+    fi
+    codesign "${base_args[@]}" "${bin}"
+  done
+
+  local -a app_args
+  app_args=(--force --sign "${sign_id}" --identifier "${BUNDLE_ID}")
+  if [[ -f "${ENTITLEMENTS}" ]]; then
+    app_args+=(--entitlements "${ENTITLEMENTS}" --options runtime)
+  fi
+  codesign "${app_args[@]}" "${app}"
 }
 
 reset_tcc() {
@@ -405,6 +446,23 @@ fi
 # ── 3) install ──────────────────────────────────────────────────────────────
 
 kill_running
+
+# Preserve the existing signed `ir-ocr` helper if `ocr-helper/` has not
+# changed, so its Mach-O signature stays byte-identical across app updates
+# and macOS Vision keeps its compiled model cache warm.
+NEW_OCR_HASH="$(ocr_helper_sha256)"
+OLD_OCR_HASH=""
+if [[ -f "${INSTALL_PATH}/Contents/Resources/.ir-ocr-source-hash" ]]; then
+  OLD_OCR_HASH="$(cat "${INSTALL_PATH}/Contents/Resources/.ir-ocr-source-hash")"
+fi
+SAVED_IR_OCR=""
+if [[ -n "${NEW_OCR_HASH}" \
+   && "${NEW_OCR_HASH}" == "${OLD_OCR_HASH}" \
+   && -f "${INSTALL_PATH}/Contents/MacOS/ir-ocr" ]] \
+   && codesign --verify --strict "${INSTALL_PATH}/Contents/MacOS/ir-ocr" 2>/dev/null; then
+  SAVED_IR_OCR="$(mktemp "${TMPDIR:-/tmp}/ir-ocr-saved.XXXXXX")"
+  cp -p "${INSTALL_PATH}/Contents/MacOS/ir-ocr" "${SAVED_IR_OCR}"
+fi
 
 echo "▸ Replacing ${INSTALL_PATH}…"
 rm -rf "${INSTALL_PATH}"
@@ -515,14 +573,22 @@ fi
 # signing, so the signature covers them.
 bash "${REPO_ROOT}/scripts/bundle-services.sh" "${INSTALL_PATH}"
 
-# Bundle the `ir-ocr` helper next to the app binary, before signing so the
-# signature covers it. OCR runs in this separate process because macOS caches
-# the compiled Vision model per binary: the app binary changes every release
-# (70–110 s first OCR after each update), this one only when ocr-helper/
-# changes. Without it the app falls back to in-process OCR.
-if env -u CARGO_TARGET_DIR cargo build --release -p ir-ocr-helper --bin ir-ocr --manifest-path "${REPO_ROOT}/Cargo.toml"; then
+# Bundle the `ir-ocr` helper next to the app binary. OCR runs in this
+# separate process because macOS caches the compiled Vision model per binary
+# (keyed by binary + signature): the app binary changes every release (30–110 s
+# cold OCR after each update), this one only when `ocr-helper/` changes.
+# When `ocr-helper/` is unchanged we keep the previously signed binary untouched.
+IR_OCR_PRESERVED=0
+if [[ -n "${SAVED_IR_OCR}" && -f "${SAVED_IR_OCR}" ]]; then
+  cp -p "${SAVED_IR_OCR}" "${INSTALL_PATH}/Contents/MacOS/ir-ocr"
+  rm -f "${SAVED_IR_OCR}"
+  echo -n "${NEW_OCR_HASH}" > "${INSTALL_PATH}/Contents/Resources/.ir-ocr-source-hash"
+  IR_OCR_PRESERVED=1
+  echo "▸ Preserved signed ir-ocr helper (ocr-helper unchanged — Vision cache stays warm)"
+elif env -u CARGO_TARGET_DIR cargo build --release -p ir-ocr-helper --bin ir-ocr --manifest-path "${REPO_ROOT}/Cargo.toml"; then
   cp "${REPO_ROOT}/target/release/ir-ocr" "${INSTALL_PATH}/Contents/MacOS/ir-ocr"
   xattr -c "${INSTALL_PATH}/Contents/MacOS/ir-ocr" 2>/dev/null || true
+  echo -n "${NEW_OCR_HASH}" > "${INSTALL_PATH}/Contents/Resources/.ir-ocr-source-hash"
   echo "▸ Bundled the ir-ocr helper"
 else
   echo "  ⚠ ir-ocr helper build failed — OCR runs in-process (slow first OCR after updates)"
@@ -557,7 +623,7 @@ fi
 if [[ -f "${ENTITLEMENTS}" ]]; then
   echo "  using entitlements: ${ENTITLEMENTS}"
 fi
-resign_app "${INSTALL_PATH}" "${SIGN_ID}"
+resign_app "${INSTALL_PATH}" "${SIGN_ID}" "${IR_OCR_PRESERVED}"
 
 if [[ "${DO_RESET}" -eq 1 ]]; then
   reset_tcc

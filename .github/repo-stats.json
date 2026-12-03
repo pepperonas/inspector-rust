@@ -1,9 +1,9 @@
 {
-  "loc": 331165,
-  "loc_rust": 176830,
+  "loc": 331311,
+  "loc_rust": 176976,
   "loc_ts": 154335,
-  "tests": 7842,
-  "tests_rust": 3248,
+  "tests": 7845,
+  "tests_rust": 3251,
   "tests_frontend": 4594,
   "commands": 82,
   "features": 253,

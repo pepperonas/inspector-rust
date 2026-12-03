@@ -10,6 +10,68 @@
 //! given the existing objc2 plumbing.
 
 use anyhow::Result;
+use std::borrow::Cow;
+
+/// Longest edge (px) above which images are downscaled before OCR.
+/// Keeps Vision fast on 5K screenshots and high-MP photos while preserving
+/// crisp text legibility (normalised coordinates are unchanged).
+const MAX_OCR_EDGE: u32 = 2400;
+
+/// Header-only fast path: returns `Cow::Borrowed` when the image is already
+/// within [`MAX_OCR_EDGE`], or a proportionally downscaled PNG otherwise.
+pub(crate) fn downscale_for_ocr(png_bytes: &[u8]) -> Cow<'_, [u8]> {
+    use image::{ImageFormat, ImageReader};
+    use std::io::Cursor;
+
+    let Ok(reader) = ImageReader::new(Cursor::new(png_bytes)).with_guessed_format() else {
+        return Cow::Borrowed(png_bytes);
+    };
+    let Ok((w, h)) = reader.into_dimensions() else {
+        return Cow::Borrowed(png_bytes);
+    };
+    if w <= MAX_OCR_EDGE && h <= MAX_OCR_EDGE {
+        return Cow::Borrowed(png_bytes);
+    }
+    let Ok(img) = ImageReader::new(Cursor::new(png_bytes))
+        .with_guessed_format()
+        .and_then(|r| r.decode().map_err(std::io::Error::other))
+    else {
+        return Cow::Borrowed(png_bytes);
+    };
+    let resized = img.resize(MAX_OCR_EDGE, MAX_OCR_EDGE, image::imageops::FilterType::Triangle);
+    let mut out = Vec::with_capacity(png_bytes.len() / 2);
+    if resized.write_to(&mut Cursor::new(&mut out), ImageFormat::Png).is_ok() {
+        tracing::debug!(
+            "ocr: downscaled {w}x{h} → {}x{} ({} KB → {} KB)",
+            resized.width(),
+            resized.height(),
+            png_bytes.len() / 1024,
+            out.len() / 1024
+        );
+        Cow::Owned(out)
+    } else {
+        Cow::Borrowed(png_bytes)
+    }
+}
+
+/// Counts active user-initiated OCR calls so background `prewarm()` immediately
+/// yields instead of hogging the helper lock with extra retry attempts.
+static USER_WAITING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+struct UserWaitGuard;
+
+impl UserWaitGuard {
+    fn enter() -> Self {
+        USER_WAITING.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Self
+    }
+}
+
+impl Drop for UserWaitGuard {
+    fn drop(&mut self) {
+        USER_WAITING.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
 
 /// Run OCR on the supplied PNG bytes, returning the recognized text
 /// joined with `\n` between observations (Vision returns one
@@ -20,7 +82,9 @@ pub fn recognize(png_bytes: &[u8]) -> Result<String> {
     if png_bytes.is_empty() {
         anyhow::bail!("empty image data");
     }
-    recognize_impl(png_bytes, Level::Accurate)
+    let _guard = UserWaitGuard::enter();
+    let img = downscale_for_ocr(png_bytes);
+    recognize_impl(&img, Level::Accurate)
 }
 
 /// Every recognised line with the box of each word, as the helper's JSON
@@ -30,7 +94,9 @@ pub fn words_json(png_bytes: &[u8]) -> Result<String> {
     if png_bytes.is_empty() {
         anyhow::bail!("empty image data");
     }
-    words_impl(png_bytes)
+    let _guard = UserWaitGuard::enter();
+    let img = downscale_for_ocr(png_bytes);
+    words_impl(&img)
 }
 
 #[cfg(target_os = "macos")]
@@ -61,7 +127,7 @@ fn words_impl(_png_bytes: &[u8]) -> Result<String> {
 const WARMUP_PNG: &[u8] = include_bytes!("../assets/ocr_warmup.png");
 
 /// Background warm-up attempts before giving up until the next trigger.
-const WARMUP_ATTEMPTS: u32 = 3;
+const WARMUP_ATTEMPTS: u32 = 2;
 
 static WARMING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -69,42 +135,58 @@ static WARMING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::n
 /// fast. Measured 2026-10-20 on an M1 Pro: warm 0.1–0.3 s, a process start
 /// 0.3–0.4 s, and **69 s** once macOS had dropped the model — that is the
 /// "OCR often takes too long". Called when an OCR starts (the model then loads
-/// while the user still drags the region) and once after app start. A warm-up
-/// already running is not started twice; a failure only costs the head start.
+/// while the user still drags the region) and once after app start.
+///
+/// Fast-paths immediately when the running helper is already warm or a real
+/// user OCR is already in flight, and aborts retries if a user OCR arrives so
+/// background warm-up never stalls interactive recognition behind the helper
+/// mutex.
 pub fn prewarm() {
     use std::sync::atomic::Ordering;
     // Only Vision keeps a model that the OS can drop; tesseract (Linux) is a
     // fresh process per call and Windows OCR is cheap to create.
-    if !cfg!(target_os = "macos") {
-        return;
-    }
-    if WARMING.swap(true, Ordering::SeqCst) {
-        return;
-    }
-    let spawned = std::thread::Builder::new()
-        .name("ir-ocr-warmup".into())
-        .spawn(|| {
-            // A first load after the model cache was lost can fail outright
-            // (`CRImageReaderError 1`, 2026-10-29); a later attempt continues
-            // from what the failed one cached. Try a few times here, in the
-            // background, so the user's OCR does not pay for it.
-            for attempt in 1..=WARMUP_ATTEMPTS {
-                let t = std::time::Instant::now();
-                match recognize_impl(WARMUP_PNG, Level::Accurate) {
-                    Ok(_) => {
-                        tracing::info!("ocr: model warm-up {} ms (attempt {attempt})", t.elapsed().as_millis());
+    #[cfg(not(target_os = "macos"))]
+    return;
+
+    #[cfg(target_os = "macos")]
+    {
+        if helper::is_warm() || USER_WAITING.load(Ordering::Acquire) > 0 {
+            return;
+        }
+        if WARMING.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let spawned = std::thread::Builder::new()
+            .name("ir-ocr-warmup".into())
+            .spawn(|| {
+                // Single attempt per loop iteration (no inner double-retry):
+                // if a user OCR arrives mid-warmup, yield after the current
+                // call finishes rather than holding the helper lock across
+                // multiple cold-start retries.
+                for attempt in 1..=WARMUP_ATTEMPTS {
+                    if helper::is_warm() || USER_WAITING.load(Ordering::Acquire) > 0 {
                         break;
                     }
-                    Err(e) => tracing::warn!(
-                        "ocr: warm-up attempt {attempt} failed after {} ms: {e:#}",
-                        t.elapsed().as_millis()
-                    ),
+                    let t = std::time::Instant::now();
+                    match recognize_once_macos(WARMUP_PNG, Level::Accurate) {
+                        Ok(_) => {
+                            tracing::info!(
+                                "ocr: model warm-up {} ms (attempt {attempt})",
+                                t.elapsed().as_millis()
+                            );
+                            break;
+                        }
+                        Err(e) => tracing::warn!(
+                            "ocr: warm-up attempt {attempt} failed after {} ms: {e:#}",
+                            t.elapsed().as_millis()
+                        ),
+                    }
                 }
-            }
+                WARMING.store(false, Ordering::SeqCst);
+            });
+        if spawned.is_err() {
             WARMING.store(false, Ordering::SeqCst);
-        });
-    if spawned.is_err() {
-        WARMING.store(false, Ordering::SeqCst);
+        }
     }
 }
 
@@ -114,6 +196,18 @@ pub fn prewarm() {
 pub enum Level {
     Accurate,
     Fast,
+}
+
+#[cfg(target_os = "macos")]
+fn recognize_once_macos(png_bytes: &[u8], level: Level) -> Result<String> {
+    let lvl = match level {
+        Level::Accurate => ir_ocr_helper::Level::Accurate,
+        Level::Fast => ir_ocr_helper::Level::Fast,
+    };
+    let Some(path) = helper::path() else {
+        return ir_ocr_helper::recognize(png_bytes, lvl).map_err(anyhow::Error::msg);
+    };
+    helper::recognize(&path, png_bytes, lvl).map_err(anyhow::Error::msg)
 }
 
 /// macOS: Vision, run in the bundled `ir-ocr` helper process when it is
@@ -152,6 +246,7 @@ mod helper {
     use std::io::BufReader;
     use std::path::{Path, PathBuf};
     use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Mutex;
 
     /// File name inside `Contents/MacOS`, next to the app binary.
@@ -164,6 +259,14 @@ mod helper {
     }
 
     static HELPER: Mutex<Option<Running>> = Mutex::new(None);
+    /// True once the currently running helper has answered at least one
+    /// request successfully (cleared whenever the helper dies or fails).
+    static WARM: AtomicBool = AtomicBool::new(false);
+
+    /// Lock-free check: has the active helper already warmed the Vision model?
+    pub fn is_warm() -> bool {
+        WARM.load(Ordering::Acquire)
+    }
 
     pub fn path() -> Option<PathBuf> {
         let exe = std::env::current_exe().ok()?;
@@ -211,7 +314,10 @@ mod helper {
             Ok(None) => Err("helper exited".to_string()),
             Err(e) => Err(format!("helper I/O: {e}")),
         };
-        if result.is_err() {
+        if result.is_ok() {
+            WARM.store(true, Ordering::Release);
+        } else {
+            WARM.store(false, Ordering::Release);
             if let Some(mut dead) = guard.take() {
                 let _ = dead.child.kill();
                 let _ = dead.child.wait();
@@ -397,6 +503,43 @@ mod wiring_tests {
         let capture = body.find("region_picker::capture()").unwrap();
         assert!(warm < capture);
     }
+
+    #[test]
+    fn downscale_for_ocr_borrows_normal_images_without_reencoding() {
+        let out = super::downscale_for_ocr(super::WARMUP_PNG);
+        assert!(matches!(out, std::borrow::Cow::Borrowed(_)));
+        assert_eq!(out.as_ref(), super::WARMUP_PNG);
+        // Non-image bytes fall back to borrowed without panicking.
+        let bad = super::downscale_for_ocr(b"not a png");
+        assert!(matches!(bad, std::borrow::Cow::Borrowed(_)));
+    }
+
+    #[test]
+    fn downscale_for_ocr_shrinks_oversized_images_proportionally() {
+        let big = image::RgbImage::from_pixel(3600, 1800, image::Rgb([255, 255, 255]));
+        let mut png = Vec::new();
+        big.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let out = super::downscale_for_ocr(&png);
+        assert!(matches!(out, std::borrow::Cow::Owned(_)));
+        let (w, h) = image::ImageReader::new(std::io::Cursor::new(out.as_ref()))
+            .with_guessed_format()
+            .unwrap()
+            .into_dimensions()
+            .unwrap();
+        assert_eq!((w, h), (2400, 1200));
+    }
+
+    #[test]
+    fn user_wait_guard_tracks_active_ocr_calls() {
+        use std::sync::atomic::Ordering;
+        let before = super::USER_WAITING.load(Ordering::SeqCst);
+        {
+            let _g = super::UserWaitGuard::enter();
+            assert_eq!(super::USER_WAITING.load(Ordering::SeqCst), before + 1);
+        }
+        assert_eq!(super::USER_WAITING.load(Ordering::SeqCst), before);
+    }
 }
 
 #[cfg(all(test, target_os = "macos"))]
@@ -425,10 +568,13 @@ mod helper_tests {
         let lvl = ir_ocr_helper::Level::Accurate;
 
         assert_eq!(helper::recognize(&ok, b"png", lvl).unwrap(), "hello");
+        assert!(helper::is_warm(), "successful helper call marks helper warm");
         // Same slot, process has exited: this call fails and clears the slot …
         assert!(helper::recognize(&ok, b"png", lvl).is_err());
+        assert!(!helper::is_warm(), "failed/dead helper clears warm flag");
         // … so the next one starts a fresh helper and works again.
         assert_eq!(helper::recognize(&ok, b"png", lvl).unwrap(), "hello");
+        assert!(helper::is_warm());
         // A replaced helper that answers with an error drops the slot as well.
         let _ = helper::recognize(&ok, b"png", lvl); // retire the exited one
         assert_eq!(helper::recognize(&err, b"png", lvl).unwrap_err(), "boom");

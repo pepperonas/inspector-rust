@@ -8736,6 +8736,25 @@ pub async fn trim_file_info(path: String) -> Option<TrimFileInfo> {
     .flatten()
 }
 
+/// Probe a media file, stage a zero-copy cache hardlink for webview playback,
+/// and extract waveform peaks for the inline right-preview trim timeline.
+#[tauri::command]
+pub async fn trim_prepare_preview(path: String) -> Result<crate::media_trim::TrimPreview, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let trimmed = path.trim().trim_matches('"').trim_matches('\'');
+        let expanded = if let Some(rest) = trimmed.strip_prefix("~/") {
+            dirs::home_dir()
+                .map(|h| h.join(rest))
+                .unwrap_or_else(|| std::path::PathBuf::from(trimmed))
+        } else {
+            std::path::PathBuf::from(trimmed)
+        };
+        crate::media_trim::prepare_preview(&expanded)
+    })
+    .await
+    .map_err(|e| format!("trim preview task: {e}"))?
+}
+
 /// Trim a file; returns the output path (revealed). `async` → off main thread.
 #[tauri::command]
 pub async fn trim_apply(
@@ -10084,6 +10103,7 @@ mod main_thread_tests {
             "list_processes",
             "audio_swap_probe",
             "trim_file_info",
+            "trim_prepare_preview",
             "get_app_icon",
             "image_chromaticity",
             "optimize_file",

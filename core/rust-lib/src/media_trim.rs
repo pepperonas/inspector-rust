@@ -5,10 +5,177 @@
 //!
 //! Engine: ffmpeg. The pure argv builder + output-path logic are unit-tested.
 
+use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 pub use crate::audio_swap::ERR_NO_FFMPEG;
+
+/// Supported audio/video extensions for Finder-selection detection.
+pub const MEDIA_EXTS: &[&str] = &[
+    "mp4", "mov", "m4v", "mkv", "avi", "webm", // video
+    "mp3", "m4a", "aac", "wav", "flac", "ogg", "opus", "aiff", // audio
+];
+
+/// True if `path` has a recognised audio/video extension.
+pub fn is_media_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| MEDIA_EXTS.iter().any(|x| x.eq_ignore_ascii_case(e)))
+}
+
+/// Metadata + asset-protocol-accessible preview path + waveform peaks for the
+/// inline `TrimPanel` in the right preview column.
+#[derive(Debug, Clone, Serialize)]
+pub struct TrimPreview {
+    pub path: String,
+    pub preview_path: Option<String>,
+    pub duration: f64,
+    pub is_video: bool,
+    pub peaks: Vec<f32>,
+}
+
+/// Bucket raw 16-bit signed LE mono PCM bytes into `buckets` normalised peak
+/// amplitudes (`0.0..=1.0`). Pure & unit-tested.
+pub fn peaks_from_pcm_i16(bytes: &[u8], buckets: usize) -> Vec<f32> {
+    if buckets == 0 || bytes.len() < 2 {
+        return Vec::new();
+    }
+    let samples = bytes.as_chunks::<2>().0;
+    let total = samples.len();
+    if total == 0 {
+        return Vec::new();
+    }
+    let mut raw = Vec::with_capacity(buckets);
+    let mut global_max: f32 = 0.0;
+    for b in 0..buckets {
+        let lo = (b * total) / buckets;
+        let hi = (((b + 1) * total) / buckets).max(lo + 1).min(total);
+        let mut peak: i32 = 0;
+        for &pair in &samples[lo..hi] {
+            let v = i32::from(i16::from_le_bytes(pair)).abs();
+            if v > peak {
+                peak = v;
+            }
+        }
+        let norm = (peak as f32) / 32768.0;
+        if norm > global_max {
+            global_max = norm;
+        }
+        raw.push(norm);
+    }
+    if global_max > 1e-4 {
+        for v in &mut raw {
+            *v = (*v / global_max).clamp(0.0, 1.0);
+        }
+    }
+    raw
+}
+
+/// Extract `buckets` waveform peak bars via a fast single-pass audio-only
+/// ffmpeg decode (`-vn -ac 1 -ar 2000 -f s16le`). Best-effort: returns empty
+/// vec if ffmpeg is missing or the file has no audio stream.
+fn extract_waveform_peaks(file: &Path, buckets: usize) -> Vec<f32> {
+    let Some(ffmpeg) = crate::ffmpeg_util::ffmpeg_path() else {
+        return Vec::new();
+    };
+    let Ok(out) = Command::new(ffmpeg)
+        .args([
+            "-v", "error",
+            "-i",
+        ])
+        .arg(file)
+        .args([
+            "-vn",
+            "-ac", "1",
+            "-ar", "2000",
+            "-f", "s16le",
+            "pipe:1",
+        ])
+        .output()
+    else {
+        return Vec::new();
+    };
+    if !out.status.success() || out.stdout.is_empty() {
+        return Vec::new();
+    }
+    peaks_from_pcm_i16(&out.stdout, buckets)
+}
+
+/// Stage `src` inside `$CACHE/InspectorRust/trim-preview/` via a zero-copy
+/// hardlink (falling back to copy for cross-volume files <= 150 MB) so the
+/// webview's `asset://` protocol can play it without widening `tauri.conf.json`.
+fn stage_preview_in_cache(src: &Path) -> Option<PathBuf> {
+    use sha2::{Digest, Sha256};
+
+    let cache_dir = dirs::cache_dir()?.join("InspectorRust").join("trim-preview");
+    std::fs::create_dir_all(&cache_dir).ok()?;
+
+    // Keep the cache tidy: drop older preview files when more than 4 accumulate.
+    if let Ok(entries) = std::fs::read_dir(&cache_dir) {
+        let mut files: Vec<(std::time::SystemTime, PathBuf)> = entries
+            .flatten()
+            .filter_map(|e| {
+                let meta = e.metadata().ok()?;
+                if !meta.is_file() {
+                    return None;
+                }
+                let mtime = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
+                Some((mtime, e.path()))
+            })
+            .collect();
+        if files.len() > 4 {
+            files.sort_by_key(|(t, _)| *t);
+            for (_, old) in files.iter().take(files.len() - 4) {
+                let _ = std::fs::remove_file(old);
+            }
+        }
+    }
+
+    let meta = std::fs::metadata(src).ok()?;
+    let mut h = Sha256::new();
+    h.update(src.to_string_lossy().as_bytes());
+    h.update(meta.len().to_le_bytes());
+    let digest = format!("{:x}", h.finalize());
+    let ext = src
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("mp4");
+    let dst = cache_dir.join(format!("{}.{}", &digest[..16], ext));
+    if dst.exists() {
+        return Some(dst);
+    }
+    if std::fs::hard_link(src, &dst).is_ok() {
+        return Some(dst);
+    }
+    // Cross-volume fallback (e.g. external drive): copy up to 150 MB.
+    if meta.len() <= 150 * 1024 * 1024 && std::fs::copy(src, &dst).is_ok() {
+        return Some(dst);
+    }
+    None
+}
+
+/// Probe `src`, stage a cache hardlink for `<video>`/`<audio>` playback, and
+/// extract 96 waveform peaks for the inline trim timeline.
+pub fn prepare_preview(src: &Path) -> Result<TrimPreview, String> {
+    if !src.is_file() {
+        return Err(format!("file not found: {}", src.display()));
+    }
+    if !is_media_path(src) {
+        return Err(format!("unsupported media format: {}", src.display()));
+    }
+    let duration = crate::audio_swap::probe_duration(src).unwrap_or(0.0);
+    let is_video = has_video_stream(src);
+    let preview_path = stage_preview_in_cache(src).map(|p| p.to_string_lossy().into_owned());
+    let peaks = extract_waveform_peaks(src, 96);
+    Ok(TrimPreview {
+        path: src.to_string_lossy().into_owned(),
+        preview_path,
+        duration,
+        is_video,
+        peaks,
+    })
+}
 
 fn fmt(v: f64) -> String {
     let s = format!("{v:.3}");
@@ -263,5 +430,41 @@ mod tests {
         assert!(!j.contains("-c copy"), "re-encode mode must not stream-copy");
         assert!(j.contains("-preset veryfast"));
         assert!(j.contains("-pix_fmt yuv420p"));
+    }
+
+    #[test]
+    fn is_media_path_recognises_audio_and_video_case_insensitively() {
+        for p in ["/a/clip.MP4", "/a/movie.mov", "/a/song.mp3", "/a/track.FLAC", "/a/voice.m4a"] {
+            assert!(is_media_path(Path::new(p)), "should accept {p}");
+        }
+        for p in ["/a/pic.png", "/a/doc.pdf", "/a/noext"] {
+            assert!(!is_media_path(Path::new(p)), "should reject {p}");
+        }
+    }
+
+    #[test]
+    fn peaks_from_pcm_i16_normalises_buckets_and_handles_empty_or_silent() {
+        assert!(peaks_from_pcm_i16(&[], 16).is_empty());
+        assert!(peaks_from_pcm_i16(&[0, 0, 0, 0], 0).is_empty());
+
+        // Silent buffer stays all zeros.
+        let silent = vec![0u8; 64];
+        let s_peaks = peaks_from_pcm_i16(&silent, 8);
+        assert_eq!(s_peaks.len(), 8);
+        assert!(s_peaks.iter().all(|&v| v == 0.0));
+
+        // 4 buckets with increasing amplitudes: 1000, 2000, 4000, 8000 → 0.125, 0.25, 0.5, 1.0.
+        let mut pcm = Vec::new();
+        for amp in [1000i16, 2000, 4000, 8000] {
+            for _ in 0..4 {
+                pcm.extend_from_slice(&amp.to_le_bytes());
+            }
+        }
+        let peaks = peaks_from_pcm_i16(&pcm, 4);
+        assert_eq!(peaks.len(), 4);
+        assert!((peaks[0] - 0.125).abs() < 1e-3);
+        assert!((peaks[1] - 0.25).abs() < 1e-3);
+        assert!((peaks[2] - 0.5).abs() < 1e-3);
+        assert!((peaks[3] - 1.0).abs() < 1e-3);
     }
 }

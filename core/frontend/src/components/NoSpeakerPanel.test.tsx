@@ -69,7 +69,7 @@ describe("NoSpeakerPanel", () => {
       fireEvent.click(startBtn);
       await Promise.resolve();
     });
-    expect(nospeakerPlay).toHaveBeenCalledWith("melody", undefined);
+    expect(nospeakerPlay).toHaveBeenCalledWith("vivaldi", undefined);
 
     // Header button now shows Stop — clicking it stops playback.
     const stopButtons = screen.getAllByRole("button", { name: /^stop$/i });

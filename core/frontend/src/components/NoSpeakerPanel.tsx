@@ -11,13 +11,25 @@ import { t, useT } from "../lib/i18n";
 type I18nKey = Parameters<typeof t>[0];
 
 interface PresetDef {
-  id: "melody" | "sweep" | "scale" | "beat";
+  id: "melody" | "vivaldi" | "italia" | "sweep" | "scale" | "beat";
   titleKey: I18nKey;
   descKey: I18nKey;
   duration: string;
 }
 
 const PRESETS: readonly PresetDef[] = [
+  {
+    id: "vivaldi",
+    titleKey: "nospeaker.preset.vivaldi",
+    descKey: "nospeaker.preset.vivaldi_desc",
+    duration: "5.2 s",
+  },
+  {
+    id: "italia",
+    titleKey: "nospeaker.preset.italia",
+    descKey: "nospeaker.preset.italia_desc",
+    duration: "5.5 s",
+  },
   {
     id: "melody",
     titleKey: "nospeaker.preset.melody",

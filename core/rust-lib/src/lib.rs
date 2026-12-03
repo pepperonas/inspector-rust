@@ -1497,6 +1497,7 @@ pub fn run(context: tauri::Context<Wry>) {
             commands::trim_open_overlay,
             commands::trim_cancel_overlay,
             commands::trim_file_info,
+            commands::trim_prepare_preview,
             commands::trim_apply,
             commands::brightness_open,
             commands::brightness_close,

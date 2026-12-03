@@ -41,6 +41,7 @@ const BrightnessPanel = lazy(() => import("./components/BrightnessPanel").then((
 const SoundPanel = lazy(() => import("./components/SoundPanel").then((m) => ({ default: m.SoundPanel })));
 const HuePanel = lazy(() => import("./components/HuePanel").then((m) => ({ default: m.HuePanel })));
 const NoSpeakerPanel = lazy(() => import("./components/NoSpeakerPanel").then((m) => ({ default: m.NoSpeakerPanel })));
+const TrimPanel = lazy(() => import("./components/TrimPanel").then((m) => ({ default: m.TrimPanel })));
 const StatsPanel = lazy(() => import("./components/StatsPanel").then((m) => ({ default: m.StatsPanel })));
 const LocPanel = lazy(() => import("./components/LocPanel").then((m) => ({ default: m.LocPanel })));
 const PagespeedPanel = lazy(() => import("./components/PagespeedPanel").then((m) => ({ default: m.PagespeedPanel })));
@@ -264,7 +265,6 @@ import {
   screenshotRepeatLast,
   listMemes,
   copyMeme,
-  trimOpenOverlay,
   qrCopyPng,
   showStatusToast,
   type ShazamDone,
@@ -477,6 +477,8 @@ function App() {
   const [hueFocus, setHueFocus] = useState(false);
   const [nospeakerMode, setNospeakerMode] = useState(false);
   const [nospeakerFocus, setNospeakerFocus] = useState(false);
+  const [trimMode, setTrimMode] = useState(false);
+  const [trimFocus, setTrimFocus] = useState(false);
   // Stats mode — Enter on the `stats` command row renders the live
   // system-stats panel in the right preview column. Read-only, so `statsFocus`
   // just routes Esc to the panel; there's no selection model.
@@ -1408,6 +1410,16 @@ function App() {
       setNospeakerFocus(false);
     }
   }, [isNospeakerCmd, nospeakerMode]);
+
+  const isTrimCmd = parsedCommand?.spec.kind === "trim";
+  useEffect(() => {
+    if (isTrimCmd && !trimMode) {
+      setTrimMode(true);
+    } else if (!isTrimCmd && trimMode) {
+      setTrimMode(false);
+      setTrimFocus(false);
+    }
+  }, [isTrimCmd, trimMode]);
 
   // Same auto-exit for stats mode.
   const isStatsCmd = parsedCommand?.spec.kind === "stats";
@@ -4587,7 +4599,7 @@ function App() {
       // behind a partial suggestion). Keep any typed argument for the commands
       // whose arg selects a sub-view (`calendar <date>`, `snitch map`).
       const PANEL_KINDS: CommandKind[] = [
-        "brightness", "sound", "hue", "nospeaker", "stats", "lumen", "gestures", "boom", "uptime", "weather", "ip", "speedtest", "pulse", "tokens", "limits", "task", "calendar", "clean", "snitch", "shazam", "iris", "loc", "adb", "disk", "btsniff", "mailcheck", "clock", "cheatsheet", "rickroll", "repo", "repo-export", "nosleep", "alias", "pagespeed", "benchmark", "dezibel", "bluetooth", "logi", "convert", "8bit", "16bit", "transcribe", "spotify", "github", "record", "meeting",
+        "brightness", "sound", "hue", "nospeaker", "trim", "stats", "lumen", "gestures", "boom", "uptime", "weather", "ip", "speedtest", "pulse", "tokens", "limits", "task", "calendar", "clean", "snitch", "shazam", "iris", "loc", "adb", "disk", "btsniff", "mailcheck", "clock", "cheatsheet", "rickroll", "repo", "repo-export", "nosleep", "alias", "pagespeed", "benchmark", "dezibel", "bluetooth", "logi", "convert", "8bit", "16bit", "transcribe", "spotify", "github", "record", "meeting",
       ];
       if (PANEL_KINDS.includes(commandKind)) {
         const keepArg =
@@ -5069,16 +5081,10 @@ function App() {
         }
         await hidePopup();
       } else if (commandKind === "trim") {
-        // Open the trim overlay (it has the file picker + timeline). Hide the
-        // popup so the overlay window takes focus.
-        try {
-          await trimOpenOverlay();
-        } catch (e) {
-          setPasteError("other");
-          console.error("trim overlay failed", e);
-          return true;
-        }
-        await hidePopup();
+        // Inline audio/video trimmer in the right preview column (auto-loads Finder selection).
+        setTrimMode(true);
+        setTrimFocus(true);
+        return true;
       } else if (commandKind === "track") {
         // Time tracking: `track on` starts a session, `track off` ends it.
         // (Bare `track` opens the timesheet — the tab lands in a later step;
@@ -6308,6 +6314,19 @@ function App() {
                       onExit={() => {
                         setNospeakerMode(false);
                         setNospeakerFocus(false);
+                        requestAnimationFrame(() => searchRef.current?.focus());
+                      }}
+                    />
+                  </div>
+                ) : trimMode ? (
+                  <div className="md3-pop-in h-full">
+                    <TrimPanel
+                      focused={trimFocus}
+                      initialPath={parsedCommand?.spec.kind === "trim" ? parsedCommand.arg : ""}
+                      finderPaths={finderFiles?.map((f) => f.path)}
+                      onExit={() => {
+                        setTrimMode(false);
+                        setTrimFocus(false);
                         requestAnimationFrame(() => searchRef.current?.focus());
                       }}
                     />

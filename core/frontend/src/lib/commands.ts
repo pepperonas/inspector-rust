@@ -905,9 +905,11 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
   {
     kind: "trim",
     keyword: "trim",
-    syntax: "trim",
-    description: "Trim a local audio/video file — pick a file, set start/end, save",
-    description_de: "Lokale Audio-/Videodatei zuschneiden — Datei wählen, Start/Ende setzen, sichern",
+    syntax: "trim [path]",
+    description:
+      "Trim the selected video or audio file in Finder directly in the preview (waveform, playback, lossless or frame-accurate)",
+    description_de:
+      "Ausgewählte Video- oder Audiodatei im Finder direkt in der Vorschau trimmen (Wellenform, Wiedergabe, verlustfrei oder bildgenau)",
     requiresArg: false,
   },
   {

@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.280.0] — 2026-12-03
+
+### Added
+- **Inline media trimmer in the preview** (`trim [path]`): automatically loads the video or audio file selected in Finder right inside the popup's preview column with live `<video>`/`<audio>` playback, a 96-bar audio waveform timeline, draggable Start/End handles with live frame scrubbing, `I`/`O` cut-point shortcuts, 2-second start/end preview, and lossless or frame-accurate non-destructive export.
+- **NoSpeaker classical & anthem presets**: added Vivaldi's *Four Seasons — Spring* Allegro theme and the *Italian National Anthem* (*Fratelli d'Italia* marching chorus) to the trackpad player.
+
 ## [0.279.0] — 2026-12-03
 
 ### Added

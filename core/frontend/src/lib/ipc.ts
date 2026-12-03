@@ -4242,6 +4242,19 @@ export function trimCancelOverlay(): Promise<void> {
 export function trimFileInfo(path: string): Promise<TrimFileInfo | null> {
   return invoke("trim_file_info", { path });
 }
+
+export interface TrimPreview {
+  path: string;
+  preview_path: string | null;
+  duration: number;
+  is_video: boolean;
+  peaks: number[];
+}
+
+/** Probe a media file, stage a cache hardlink for inline playback, and extract waveform peaks. */
+export function trimPreparePreview(path: string): Promise<TrimPreview> {
+  return invoke("trim_prepare_preview", { path });
+}
 /** Trim a file to [start, end] (seconds); returns the output path (revealed). */
 export function trimApply(
   input: string,

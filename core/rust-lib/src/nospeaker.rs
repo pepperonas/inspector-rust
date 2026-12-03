@@ -122,7 +122,7 @@ pub fn play(preset: &str, text: Option<&str>) -> Result<NoSpeakerStatus, String>
 
     let (label, steps) = match preset {
         "melody" => ("Retro Chime".to_string(), build_melody()),
-        "vivaldi" => ("Vivaldi — Spring".to_string(), build_vivaldi_spring()),
+        "vivaldi" => ("Vivaldi — Winter (RV 297)".to_string(), build_vivaldi_winter()),
         "italia" => ("Fratelli d'Italia".to_string(), build_italian_anthem()),
         "sweep" => ("Sweep 150–3500 Hz".to_string(), build_sweep()),
         "scale" => ("Arpeggio C4–C6".to_string(), build_scale()),
@@ -230,68 +230,92 @@ pub fn build_melody() -> Vec<Step> {
     out
 }
 
-/// Vivaldi — The Four Seasons, "Spring" (Op. 8 No. 1, Allegro) iconic opening theme
-/// in E major (~4.8 s), placed in the trackpad's bright E5–B5 register.
-pub fn build_vivaldi_spring() -> Vec<Step> {
-    // E5=76, F#5=78, G#5=80, A5=81, B5=83, D#5=75, B4=71
-    let notes: &[(f64, f64)] = &[
-        // Phrase 1: E | G# G# G# F# E | B. B A | G# G# G# F# E | B. B A | G# A B A G# F# | D# B
-        (76.0, 170.0),
-        (80.0, 165.0), (80.0, 165.0), (80.0, 165.0), (78.0, 110.0), (76.0, 110.0),
-        (83.0, 390.0), (83.0, 105.0), (81.0, 105.0),
-        (80.0, 165.0), (80.0, 165.0), (80.0, 165.0), (78.0, 110.0), (76.0, 110.0),
-        (83.0, 390.0), (83.0, 105.0), (81.0, 105.0),
-        (80.0, 130.0), (81.0, 130.0), (83.0, 190.0), (81.0, 130.0), (80.0, 130.0), (78.0, 220.0),
-        (75.0, 180.0), (71.0, 240.0),
-        // Resolution flourish: E | G# G# G# F# E | B. B A | G# A B A G# F# | E!
-        (76.0, 170.0),
-        (80.0, 165.0), (80.0, 165.0), (80.0, 165.0), (78.0, 110.0), (76.0, 110.0),
-        (83.0, 390.0), (83.0, 105.0), (81.0, 105.0),
-        (80.0, 130.0), (81.0, 130.0), (83.0, 190.0), (81.0, 130.0), (80.0, 130.0), (78.0, 180.0),
-        (76.0, 420.0),
-    ];
-    let mut out = Vec::with_capacity(notes.len() * 2);
-    for &(midi, ms) in notes {
-        out.push(note_step(midi, ms * 0.86, 0.92));
-        out.push(rest_step(ms * 0.14));
+/// Vivaldi — The Four Seasons, "Winter" (*L'inverno*, Op. 8 No. 4 in F minor,
+/// RV 297, Allegro non molto) — the iconic 16th-note storm sequence (~5.4 s),
+/// transposed into the trackpad's punchy F4–Bb5 register.
+pub fn build_vivaldi_winter() -> Vec<Step> {
+    // F4=65, Ab4=68, Bb4=70, C5=72, Db5=73, Eb5=75, E5=76, F5=77, G5=79, Ab5=80, Bb5=82, C6=84
+    let mut out = Vec::with_capacity(96);
+    let mut push16 = |midi: f64, level: f32| {
+        out.push(note_step(midi, 78.0, level));
+        out.push(rest_step(14.0));
+    };
+
+    // 1. C7/E shivering tension: G5–E5 rapid alternation (1 bar)
+    for i in 0..8 {
+        push16(if i % 2 == 0 { 79.0 } else { 76.0 }, if i % 4 == 0 { 0.98 } else { 0.85 });
     }
+    // 2. Iconic F minor storm descent: Ab5–F5–C5–F5 (×2)
+    for _ in 0..2 {
+        for &(m, lv) in &[(80.0, 1.0), (77.0, 0.88), (72.0, 0.82), (77.0, 0.88)] {
+            push16(m, lv);
+        }
+    }
+    // 3. Db / Gdim surge: Bb5–G5–Db5–G5 (×2)
+    for _ in 0..2 {
+        for &(m, lv) in &[(82.0, 1.0), (79.0, 0.88), (73.0, 0.82), (79.0, 0.88)] {
+            push16(m, lv);
+        }
+    }
+    // 4. Ab / Eb7 cascade: C6–Ab5–Eb5–Ab5 → Bb5–G5–Eb5–G5
+    for &(m, lv) in &[
+        (84.0, 1.0), (80.0, 0.9), (75.0, 0.84), (80.0, 0.9),
+        (82.0, 0.98), (79.0, 0.88), (75.0, 0.82), (79.0, 0.88),
+    ] {
+        push16(m, lv);
+    }
+    // 5. F minor → C7 → F minor dramatic cadence
+    for &(m, lv) in &[
+        (80.0, 0.98), (77.0, 0.88), (72.0, 0.82), (77.0, 0.88),
+        (79.0, 0.98), (76.0, 0.88), (72.0, 0.82), (76.0, 0.88),
+    ] {
+        push16(m, lv);
+    }
+    // Final accented F5–C5 power chord
+    out.push(Step {
+        tones: vec![
+            Tone { hz: midi_to_hz(77.0), amp: 0.65 }, // F5
+            Tone { hz: midi_to_hz(72.0), amp: 0.35 }, // C5
+        ],
+        ms: 420.0,
+        level: 1.0,
+    });
     out
 }
 
 /// Italian National Anthem (*Il Canto degli Italiani / Fratelli d'Italia*) —
-/// the iconic marching chorus ("Stringiamci a coorte, siam pronti alla morte… Sì!")
-/// in C5 major (~5.2 s) for crisp, loud trackpad projection.
+/// the iconic opening melody ("Fratelli d'Italia, l'Italia s'è desta,
+/// dell'elmo di Scipio s'è cinta la testa!") in Bb major (~5.8 s).
 pub fn build_italian_anthem() -> Vec<Step> {
-    // G4=67, C5=72, D5=74, E5=76, F5=77, G5=79, C6=84
+    // G4=67, A4=69, Bb4=70, C5=72, D5=74, Eb5=75, F5=77, G5=79, Bb5=82
     let notes: &[(f64, f64)] = &[
-        // "Stringiamci a coorte,"
-        (67.0, 160.0),
-        (72.0, 260.0), (67.0, 110.0), (72.0, 260.0), (74.0, 110.0),
-        (76.0, 320.0), (76.0, 320.0),
-        // "siam pronti alla morte,"
-        (77.0, 175.0), (76.0, 175.0), (74.0, 175.0), (76.0, 175.0),
-        (77.0, 320.0), (74.0, 320.0),
-        // "siam pronti alla morte,"
-        (67.0, 160.0),
-        (72.0, 260.0), (67.0, 110.0), (72.0, 260.0), (74.0, 110.0),
-        (76.0, 320.0), (76.0, 320.0),
-        // "l'Italia chiamò!"
-        (77.0, 175.0), (76.0, 175.0), (74.0, 175.0), (72.0, 175.0),
-        (74.0, 290.0), (72.0, 380.0),
+        // "Fra-tel-li d'I-ta-lia,"
+        (65.0, 150.0), // F4 pickup
+        (70.0, 290.0), (74.0, 160.0), (74.0, 160.0),
+        (77.0, 270.0), (75.0, 120.0), (74.0, 170.0), (72.0, 170.0),
+        // "l'I-ta-lia s'è de-sta,"
+        (72.0, 280.0), (74.0, 160.0), (72.0, 160.0),
+        (70.0, 290.0), (69.0, 160.0), (67.0, 170.0),
+        // "dell'el-mo di Sci-pio"
+        (65.0, 150.0),
+        (70.0, 290.0), (74.0, 160.0), (74.0, 160.0),
+        (77.0, 270.0), (75.0, 120.0), (74.0, 170.0), (72.0, 170.0),
+        // "s'è cin-ta la te-sta!"
+        (74.0, 260.0), (74.0, 130.0), (77.0, 180.0), (75.0, 180.0),
+        (74.0, 280.0), (72.0, 280.0),
     ];
     let mut out = Vec::with_capacity(notes.len() * 2 + 2);
     for &(midi, ms) in notes {
-        out.push(note_step(midi, ms * 0.85, 0.95));
-        out.push(rest_step(ms * 0.15));
+        out.push(note_step(midi, ms * 0.86, 0.94));
+        out.push(rest_step(ms * 0.14));
     }
-    // Dramatic pause + triumphant "SÌ!"
-    out.push(rest_step(160.0));
+    // Triumphant final Bb chord
     out.push(Step {
         tones: vec![
-            Tone { hz: midi_to_hz(84.0), amp: 0.7 }, // C6
-            Tone { hz: midi_to_hz(76.0), amp: 0.3 }, // E5
+            Tone { hz: midi_to_hz(70.0), amp: 0.55 }, // Bb4
+            Tone { hz: midi_to_hz(82.0), amp: 0.45 }, // Bb5
         ],
-        ms: 360.0,
+        ms: 420.0,
         level: 1.0,
     });
     out
@@ -952,7 +976,7 @@ mod tests {
     fn all_presets_stay_within_safe_motor_bounds() {
         for (name, steps) in [
             ("melody", build_melody()),
-            ("vivaldi", build_vivaldi_spring()),
+            ("vivaldi", build_vivaldi_winter()),
             ("italia", build_italian_anthem()),
             ("sweep", build_sweep()),
             ("scale", build_scale()),

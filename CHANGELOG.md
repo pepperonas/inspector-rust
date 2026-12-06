@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.282.0] — 2026-12-06
+
+### Fixed
+- An alarm rang late after the Mac had slept: the waiting time was counted on a clock that stops during sleep. One scheduler now checks the real time at least every five seconds, so an overdue alarm rings within seconds of waking.
+
+### Added
+- Timers and alarms survive a restart of the app. One that came due while the app was closed rings at the next start and says when it should have rung.
+
 ## [0.281.3] — 2026-12-06
 
 ### Fixed

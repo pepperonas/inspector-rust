@@ -4219,6 +4219,7 @@
   "spx.track": "Titel",
   "timer.notif_body": "Timer abgelaufen — {label}",
   "timer.notif_subtitle": "Timer ausgelöst",
+  "timer.missed": "{label} (verpasst, war fällig um {time})",
   "trx.cancelled": "Abgebrochen — {done} von {total} fertig",
   "trx.created_n": "{n} Transkripte erstellt",
   "trx.created_one": "{name} erstellt",

@@ -606,6 +606,8 @@ export interface TimerView {
   id: number;
   label: string;
   remaining_secs: number;
+  /** Wall-clock due time (ms since epoch). */
+  fires_at_ms: number;
 }
 
 /** Start a new timer; backend spawns a worker thread that sleeps for

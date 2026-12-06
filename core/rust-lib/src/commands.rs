@@ -290,7 +290,7 @@ pub fn start_timer(
     seconds: u64,
     label: String,
 ) -> Result<u64, String> {
-    let id = crate::timer::start(state.inner(), app.clone(), seconds, label)?;
+    let id = crate::timer::start(state.inner(), seconds, label)?;
     let _ = app.emit("timers-changed", ());
     Ok(id)
 }

@@ -99,6 +99,9 @@ pub fn open(path: &PathBuf) -> Result<DbHandle> {
     // GitHub analytics: account + repository snapshots (the `github` command).
     crate::github::store::init_schema(&conn)
         .with_context(|| "failed to create github tables")?;
+    // Search-bar timers and alarms (survive a restart).
+    crate::timer::init_schema(&conn)
+        .with_context(|| "failed to create timers table")?;
     Ok(Arc::new(Mutex::new(conn)))
 }
 

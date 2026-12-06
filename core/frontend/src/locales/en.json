@@ -4219,6 +4219,7 @@
   "spx.track": "Track",
   "timer.notif_body": "Timer done — {label}",
   "timer.notif_subtitle": "Timer fired",
+  "timer.missed": "{label} (missed, was due at {time})",
   "trx.cancelled": "Cancelled — {done} of {total} done",
   "trx.created_n": "{n} transcripts created",
   "trx.created_one": "{name} created",

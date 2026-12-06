@@ -1015,6 +1015,7 @@ Plan: `~/.claude/plans/pasted-content-id-c473-ich-habe-quiet-forest.md` (stages:
 - One pairing at a time (`AdbPairState`); a new QR cancels the running attempt; the view cancels on unmount unless done. Progress event `adb-pair-progress`, device-list change `adb-devices-changed`.
 - **Remembered phones** (`devices.rs`, setting `adb.devices` JSON): keyed by the mDNS guid — never `ip:port`, which changes every time Wireless debugging is switched on. Re-pairing the same phone gives a new random suffix; `remember` replaces by hardware serial and keeps the user's name. `ir-adb-reconnect` thread (first after 20 s, then 15 s) runs adb ONLY when a phone is remembered, `adb.auto_reconnect` ≠ "0" and no pairing runs; `reconnect_targets` = advertised connect services of remembered phones that adb has neither under the guid nor the address.
 - `adb_overview` (replaces `adb_status` for the panel; `adb_status` stays for Settings) dedups a phone listed twice (`ip:port` + mDNS name) via the connect services, returns remembered + `adb.selected`. `AdbDevice.wifi` is now also true for mDNS serials.
+- ⚠️ mDNS is unauthenticated: after a reconnect `serial_matches(guid, getprop ro.serialno)` must hold, else `adb disconnect` (v0.281.1, security review). NOT `adb get-serialno` — for a Wi-Fi connection it answers with the address (checked on the S24).
 - `run()` sets `ADB_MDNS_OPENSCREEN=1` (only matters when that call starts the adb server).
 - Not verified by me on the phone yet: the QR scan itself (needs the user's hands).
 

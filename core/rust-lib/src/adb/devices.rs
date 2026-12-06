@@ -124,6 +124,13 @@ pub fn reconnect_targets(
         .collect()
 }
 
+/// mDNS is unauthenticated: anything in the Wi-Fi can advertise a remembered
+/// phone's name. After a reconnect the device must report the hardware serial
+/// inside that name, or it is disconnected again.
+pub fn serial_matches(guid: &str, serialno: &str) -> bool {
+    hw_serial(guid).is_some_and(|want| want == serialno.trim())
+}
+
 /// One reconnect pass against the real adb. Returns the addresses connected.
 pub fn reconnect_tick(remembered: &[Remembered]) -> Vec<String> {
     if remembered.is_empty() {
@@ -136,11 +143,23 @@ pub fn reconnect_tick(remembered: &[Remembered]) -> Vec<String> {
     let devices = super::list_devices().unwrap_or_default();
     let mut done = vec![];
     for addr in reconnect_targets(remembered, &services, &devices) {
-        if run(&["connect", &addr], Duration::from_secs(8))
+        let Some(guid) = services.iter().find(|s| s.addr == addr).map(|s| s.name.clone()) else {
+            continue;
+        };
+        let connected = run(&["connect", &addr], Duration::from_secs(8))
             .map(|o| o.contains("connected"))
-            .unwrap_or(false)
-        {
+            .unwrap_or(false);
+        if !connected {
+            continue;
+        }
+        let serialno = // `get-serialno` answers with the address for Wi-Fi connections;
+        // the property is the hardware serial.
+        run(&["-s", &addr, "shell", "getprop ro.serialno"], Duration::from_secs(5)).unwrap_or_default();
+        if serial_matches(&guid, &serialno) {
             done.push(addr);
+        } else {
+            tracing::warn!("adb: {addr} claimed to be a remembered phone but reports another serial — disconnected");
+            let _ = run(&["disconnect", &addr], Duration::from_secs(5));
         }
     }
     done
@@ -160,6 +179,14 @@ mod tests {
 
     fn rem(guid: &str, name: &str) -> Remembered {
         Remembered { guid: guid.into(), model: "SM S928B".into(), name: name.into(), last_seen_ms: 1 }
+    }
+
+    #[test]
+    fn a_reconnected_device_must_report_the_serial_in_its_name() {
+        assert!(serial_matches("adb-RFCX10L7PVN-plyKTn", "RFCX10L7PVN\n"));
+        assert!(!serial_matches("adb-RFCX10L7PVN-plyKTn", "R5CT000"));
+        assert!(!serial_matches("adb-RFCX10L7PVN-plyKTn", ""));
+        assert!(!serial_matches("not-a-guid", "not-a-guid"));
     }
 
     #[test]

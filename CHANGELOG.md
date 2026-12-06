@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.281.1] — 2026-12-06
+
+### Security
+- Reconnecting a remembered Android phone now checks that the device reports the hardware serial in its mDNS name (`ro.serialno`) and disconnects it otherwise — mDNS names are unauthenticated, so another device in the Wi-Fi could have claimed a remembered phone's name.
+
 ## [0.281.0] — 2026-12-06
 
 ### Added

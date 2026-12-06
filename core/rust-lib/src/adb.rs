@@ -33,6 +33,8 @@
 pub mod devices;
 pub mod ipc;
 pub mod pair;
+#[cfg(test)]
+mod parse_tests;
 
 use serde::{Deserialize, Serialize};
 use std::io::Read;

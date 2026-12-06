@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.281.3] — 2026-12-06
+
+### Fixed
+- The captions pane recognises its named looks again: the font name was compared in lower case on one side only, so no look (Classic, Bold, Minimal, Light) ever showed as active.
+
+### Tests
+- 108 new unit tests (8014 in total): caption contrast, plates, looks and clamps; copy feedback; the `gestures` argument; adb parsers, validators, command forms, pairing and remembered phones.
+
 ## [0.281.2] — 2026-12-06
 
 ### Security

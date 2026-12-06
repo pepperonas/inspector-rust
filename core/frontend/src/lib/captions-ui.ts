@@ -79,7 +79,7 @@ const LOOK_KEYS: (keyof CaptionLook)[] = ["fontFamily", "bold", "fontSize", "col
 /** The named look the settings match exactly, or `null` once anything was tuned. */
 export function captionLookOf(s: RecordCaptionSettings): CaptionLookId | null {
   for (const [id, look] of CAPTION_LOOKS) {
-    if (LOOK_KEYS.every((k) => (typeof look[k] === "string" ? String(s[k]).toLowerCase() === look[k] : s[k] === look[k]))) {
+    if (LOOK_KEYS.every((k) => (typeof look[k] === "string" ? String(s[k]).toLowerCase() === String(look[k]).toLowerCase() : s[k] === look[k]))) {
       return id as CaptionLookId;
     }
   }

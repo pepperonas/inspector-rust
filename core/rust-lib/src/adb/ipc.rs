@@ -24,9 +24,10 @@ fn save_remembered(db: &DbHandle, list: &[Remembered]) -> Result<(), String> {
     settings::set(db, KEY_DEVICES, &json).map_err(|e| e.to_string())
 }
 
-/// Auto-reconnect is on unless the user switched it off.
+/// Reconnecting is OFF unless the user switched it on: mDNS names can be
+/// claimed by any device in the Wi-Fi (adb's own auto-connect is unaffected).
 pub fn auto_reconnect(db: &DbHandle) -> bool {
-    settings::get(db, KEY_AUTO_RECONNECT).ok().flatten().as_deref() != Some("0")
+    settings::get(db, KEY_AUTO_RECONNECT).ok().flatten().as_deref() == Some("1")
 }
 
 #[derive(serde::Serialize)]

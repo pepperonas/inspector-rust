@@ -5438,9 +5438,10 @@
   "adbpair.err.busy": "A pairing is already running.",
   "adbpair.err.no_adb": "adb is not installed (brew install android-platform-tools).",
   "set.adb.remembered": "Paired phones",
-  "set.adb.remembered_hint": "Phones paired without a cable. Inspector Rust reconnects them when they appear in the Wi-Fi.",
+  "set.adb.remembered_hint": "Phones paired without a cable. adb reconnects them by itself when they appear in the Wi-Fi.",
   "set.adb.none": "No phone paired yet — type “adb pair”.",
   "set.adb.forget": "Forget",
   "set.adb.rename": "Name",
-  "set.adb.auto_reconnect": "Reconnect paired phones automatically"
+  "set.adb.auto_reconnect": "Reconnect paired phones automatically",
+  "set.adb.auto_reconnect_hint": "Off by default: Wi-Fi names are not authenticated, so another device in the network could pose as a remembered phone. Inspector Rust then checks the serial number, which catches mix-ups but not a deliberate fake. adb itself still reconnects paired phones."
 }

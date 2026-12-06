@@ -104,29 +104,34 @@ pub fn dedup_devices(devices: &[AdbDevice], services: &[MdnsService]) -> Vec<Adb
 
 /// Which connect services of remembered phones need an `adb connect`:
 /// advertised now, but adb has the phone neither under its mDNS name nor
-/// under that address.
+/// under that address. Returns `(guid, addr)` — the name that matched is the
+/// one checked afterwards. An address advertised under more than one name is
+/// skipped: one phone has one name.
 pub fn reconnect_targets(
     remembered: &[Remembered],
     services: &[MdnsService],
     devices: &[AdbDevice],
-) -> Vec<String> {
-    services
+) -> Vec<(String, String)> {
+    let connect: Vec<&MdnsService> = services.iter().filter(|s| s.kind == ServiceKind::Connect).collect();
+    connect
         .iter()
-        .filter(|s| s.kind == ServiceKind::Connect)
         .filter(|s| remembered.iter().any(|r| r.guid == s.name))
+        .filter(|s| !connect.iter().any(|o| o.addr == s.addr && o.name != s.name))
         .filter(|s| {
             !devices.iter().any(|d| {
                 d.state == "device"
                     && (d.serial == s.addr || d.serial.starts_with(&format!("{}.", s.name)))
             })
         })
-        .map(|s| s.addr.clone())
+        .map(|s| (s.name.clone(), s.addr.clone()))
         .collect()
 }
 
 /// mDNS is unauthenticated: anything in the Wi-Fi can advertise a remembered
 /// phone's name. After a reconnect the device must report the hardware serial
-/// inside that name, or it is disconnected again.
+/// inside that name, or it is disconnected again. ⚠️ This catches mix-ups,
+/// not an attacker — the serial is part of the advertised name, so a fake
+/// device can repeat it. That is why reconnecting is off unless switched on.
 pub fn serial_matches(guid: &str, serialno: &str) -> bool {
     hw_serial(guid).is_some_and(|want| want == serialno.trim())
 }
@@ -142,10 +147,7 @@ pub fn reconnect_tick(remembered: &[Remembered]) -> Vec<String> {
     let services = parse_mdns(&out);
     let devices = super::list_devices().unwrap_or_default();
     let mut done = vec![];
-    for addr in reconnect_targets(remembered, &services, &devices) {
-        let Some(guid) = services.iter().find(|s| s.addr == addr).map(|s| s.name.clone()) else {
-            continue;
-        };
+    for (guid, addr) in reconnect_targets(remembered, &services, &devices) {
         let connected = run(&["connect", &addr], Duration::from_secs(8))
             .map(|o| o.contains("connected"))
             .unwrap_or(false);
@@ -179,6 +181,16 @@ mod tests {
 
     fn rem(guid: &str, name: &str) -> Remembered {
         Remembered { guid: guid.into(), model: "SM S928B".into(), name: name.into(), last_seen_ms: 1 }
+    }
+
+    #[test]
+    fn an_address_with_two_names_is_skipped() {
+        let svc = parse_mdns(
+            "List of discovered mdns services\n\
+adb-SER-x\t_adb-tls-connect._tcp\t192.168.1.20:40001\n\
+adb-EVIL-y\t_adb-tls-connect._tcp\t192.168.1.20:40001\n",
+        );
+        assert!(reconnect_targets(&[rem("adb-SER-x", "")], &svc, &[]).is_empty());
     }
 
     #[test]
@@ -255,7 +267,10 @@ adb-UP-z\t_adb-tls-connect._tcp\t192.168.1.40:40003\n",
         );
         let devs = parse_devices("List of devices attached\nadb-UP-z._adb-tls-connect._tcp device model:A\n");
         let remembered = vec![rem("adb-SER-x", ""), rem("adb-UP-z", "")];
-        assert_eq!(reconnect_targets(&remembered, &svc, &devs), vec!["192.168.1.20:40001".to_string()]);
+        assert_eq!(
+            reconnect_targets(&remembered, &svc, &devs),
+            vec![("adb-SER-x".to_string(), "192.168.1.20:40001".to_string())]
+        );
         assert!(reconnect_targets(&[], &svc, &devs).is_empty());
     }
 }

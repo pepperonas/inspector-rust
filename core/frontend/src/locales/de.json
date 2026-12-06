@@ -5438,9 +5438,10 @@
   "adbpair.err.busy": "Es läuft schon eine Kopplung.",
   "adbpair.err.no_adb": "adb ist nicht installiert (brew install android-platform-tools).",
   "set.adb.remembered": "Gekoppelte Handys",
-  "set.adb.remembered_hint": "Ohne Kabel gekoppelte Handys. Inspector Rust verbindet sie wieder, sobald sie im WLAN auftauchen.",
+  "set.adb.remembered_hint": "Ohne Kabel gekoppelte Handys. adb verbindet sie von selbst, sobald sie im WLAN auftauchen.",
   "set.adb.none": "Noch kein Handy gekoppelt — tipp „adb pair“.",
   "set.adb.forget": "Vergessen",
   "set.adb.rename": "Name",
-  "set.adb.auto_reconnect": "Gekoppelte Handys automatisch wieder verbinden"
+  "set.adb.auto_reconnect": "Gekoppelte Handys automatisch wieder verbinden",
+  "set.adb.auto_reconnect_hint": "Standardmäßig aus: Namen im WLAN sind nicht abgesichert, ein anderes Gerät im Netz könnte sich als gemerktes Handy ausgeben. Inspector Rust prüft dann die Seriennummer; das fängt Verwechslungen ab, aber keine gezielte Fälschung. adb selbst verbindet gekoppelte Handys weiterhin."
 }

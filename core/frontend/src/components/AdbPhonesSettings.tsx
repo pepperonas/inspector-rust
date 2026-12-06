@@ -14,7 +14,7 @@ import { useT } from "../lib/i18n";
 export function AdbPhonesSettings() {
   const t = useT();
   const [phones, setPhones] = useState<RememberedPhone[] | null>(null);
-  const [auto, setAuto] = useState(true);
+  const [auto, setAuto] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => {
@@ -84,6 +84,7 @@ export function AdbPhonesSettings() {
         />
         {t("set.adb.auto_reconnect")}
       </label>
+      <p className="text-[11px] text-[var(--color-muted)]">{t("set.adb.auto_reconnect_hint")}</p>
       {err && <p className="text-[11px] text-red-500">{err}</p>}
     </div>
   );

@@ -36,10 +36,14 @@ Dialog wurde inzwischen neu geöffnet und hat einen neuen Code.
 
 **Gemerkte Handys:** nach der Kopplung merkt sich IR den mDNS-Namen des
 Handys (`adb-<Seriennummer>-<Zufall>`), nicht `IP:Port` — der Port ändert sich
-bei jedem Einschalten von Drahtlosem Debugging. Alle 15 s prüft IR, ob ein
-gemerktes Handy im WLAN auftaucht, das adb nicht schon von selbst verbunden
-hat, und verbindet es (Settings → Android (adb): umbenennen, vergessen,
-automatisches Verbinden aus). Ohne gemerkte Handys startet IR dafür kein adb.
+bei jedem Einschalten von Drahtlosem Debugging. adb selbst verbindet gekoppelte
+Handys wieder, sobald sie im WLAN auftauchen. Zusätzlich kann IR das alle 15 s
+nachholen (Settings → Android (adb), **standardmäßig aus**): Namen im WLAN sind
+nicht abgesichert, ein fremdes Gerät könnte sich als gemerktes Handy ausgeben.
+IR prüft nach dem Verbinden die Seriennummer (`ro.serialno`) und trennt bei
+Abweichung — das fängt Verwechslungen, aber keine gezielte Fälschung, denn die
+Seriennummer steht im angekündigten Namen. Eine Adresse, die unter mehreren
+Namen auftaucht, wird übersprungen.
 
 Ein Handy, das adb zweimal listet (einmal als `IP:Port`, einmal unter dem
 mDNS-Namen), erscheint im Panel nur einmal.

@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.281.2] — 2026-12-06
+
+### Security
+- Inspector Rust's own reconnect of remembered Android phones is now off by default and explains why: the serial-number check catches mix-ups but not a device that deliberately repeats the serial from the advertised name. adb's built-in reconnect is unaffected.
+- The reconnect checks the serial against the name that led to the connection, and skips an address advertised under more than one name.
+
 ## [0.281.1] — 2026-12-06
 
 ### Security

@@ -2500,7 +2500,9 @@ function App() {
         break;
       case "adb": {
         const v = arg.trim().toLowerCase();
-        label = v.startsWith("remote")
+        label = v.startsWith("pair") || v.startsWith("koppel") || v.startsWith("qr")
+          ? t("cmd.adb.pair")
+          : v.startsWith("remote")
           ? t("cmd.adb.remote")
           : v.startsWith("app")
             ? t("cmd.adb.apps")
@@ -3265,6 +3267,7 @@ function App() {
   const adbSubEntries: ListEntry[] = useMemo(() => {
     if (!isAdbCmd || (parsedCommand?.arg ?? "").trim() !== "") return [];
     return [
+      { keyword: "adb pair", description: t("cmd.adb.sub_pair") },
       { keyword: "adb remote", description: t("cmd.adb.sub_remote") },
       { keyword: "adb apps", description: t("cmd.adb.sub_apps") },
       { keyword: "adb wifi", description: t("cmd.adb.sub_wifi") },
@@ -5321,7 +5324,9 @@ function App() {
         // Android control panel; the arg picks the view (remote/apps/wifi).
         const view = arg.trim().toLowerCase();
         setAdbView(
-          view.startsWith("remote")
+          view.startsWith("pair") || view.startsWith("koppel") || view.startsWith("qr")
+            ? "pair"
+            : view.startsWith("remote")
             ? "remote"
             : view.startsWith("app")
               ? "apps"

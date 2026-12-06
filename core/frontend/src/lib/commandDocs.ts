@@ -1542,20 +1542,22 @@ export const COMMAND_DOCS: CommandDoc[] = [
     version_added: "0.119.0",
     tagline: "Control your Android phone — dashboard, remote, screenshot, apps, WiFi-ADB.",
     tagline_de: "Android-Handy steuern — Dashboard, Fernbedienung, Screenshot, Apps, WLAN-ADB.",
-    synopsis: "adb [remote|apps|wifi]",
+    synopsis: "adb [pair|remote|apps|wifi]",
     description:
-      "The popup-sized companion to the ADBOSS desktop app: five views over a USB- or WiFi-connected Android device. **Info** — live dashboard (model, Android version, battery with temperature, RAM, storage, WLAN/IP/RSSI, resolution) polling every 5 s, plus device screenshot (→ Mac clipboard + history) and screen recording (→ ~/Downloads). **Steuern** — WiFi/Bluetooth/airplane/DND toggles, brightness + media-volume sliders, screen wake/sleep/lock. **Remote** — navigation keys, D-pad, send text (ASCII), tap/swipe at coordinates. **Apps** — search installed packages, launch / force-stop / clear data / uninstall (with confirmation). **WLAN** — switch a USB device to TCP/IP mode and connect wirelessly (cable off afterwards), or connect a known ip:port directly. Every device command is the battle-tested ADBOSS form; values are strictly validated before touching a shell.",
+      "**Pair** without a cable: the panel shows a QR code — scan it on the phone under Developer options → Wireless debugging → *Pair device with QR code* and Inspector Rust pairs and connects by itself (six-digit pairing code as fallback). Paired phones are remembered and reconnected when they show up in the Wi-Fi. The popup-sized companion to the ADBOSS desktop app: five more views over a USB- or WiFi-connected Android device. **Info** — live dashboard (model, Android version, battery with temperature, RAM, storage, WLAN/IP/RSSI, resolution) polling every 5 s, plus device screenshot (→ Mac clipboard + history) and screen recording (→ ~/Downloads). **Steuern** — WiFi/Bluetooth/airplane/DND toggles, brightness + media-volume sliders, screen wake/sleep/lock. **Remote** — navigation keys, D-pad, send text (ASCII), tap/swipe at coordinates. **Apps** — search installed packages, launch / force-stop / clear data / uninstall (with confirmation). **WLAN** — switch a USB device to TCP/IP mode and connect wirelessly (cable off afterwards), or connect a known ip:port directly. Every device command is the battle-tested ADBOSS form; values are strictly validated before touching a shell.",
     arguments: [
-      { name: "remote|apps|wifi", required: false, description: "Open the panel directly on that view; bare `adb` starts on the dashboard.", default: "Info" },
+      { name: "pair|remote|apps|wifi", required: false, description: "Open the panel directly on that view; bare `adb` starts on the dashboard (or on pairing when nothing is connected).", default: "Info" },
     ],
     flags: [],
     examples: [
       { input: "adb", result: "Dashboard + quick controls for the connected device." },
+      { input: "adb pair", result: "QR code to pair a phone over Wi-Fi — scan it, done." },
       { input: "adb remote", result: "Remote control: keys, D-pad, text, tap/swipe." },
       { input: "adb apps", result: "Search apps, launch/stop/uninstall." },
       { input: "adb wifi", result: "Enable WiFi-ADB on the USB device or connect an ip:port." },
     ],
     tips: [
+      "No cable needed on Android 11+: `adb pair`, scan the QR code under Wireless debugging. The phone reconnects by itself next time, even though its port changes.",
       "One-time phone setup: Developer options → USB debugging, then confirm the RSA dialog on the phone (details: Settings → Android (adb)).",
       "Screenshot lands straight in the Mac clipboard AND the history — paste it anywhere immediately.",
       "WiFi flow: plug in USB once → adb wifi → \"WLAN-ADB aktivieren\" — the cable can come off.",

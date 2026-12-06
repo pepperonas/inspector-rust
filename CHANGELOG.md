@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.281.0] — 2026-12-06
+
+### Added
+- **Pair an Android phone by QR code** (`adb pair`): the panel shows a QR code; scan it on the phone under Developer options → Wireless debugging → *Pair device with QR code* and Inspector Rust finds the phone over mDNS, pairs and connects by itself. The six-digit pairing code works as a fallback, and a rejected code is explained.
+- **Remembered phones**: paired phones are kept by their mDNS name and reconnected when they show up in the Wi-Fi, even though their port changes. Rename, forget and switch reconnecting off under Settings → Android (adb).
+
+### Changed
+- A phone that adb lists twice (by address and by mDNS name) shows once in the device picker; with nothing connected, `adb` opens on pairing.
+
 ## [0.280.0] — 2026-12-03
 
 ### Added

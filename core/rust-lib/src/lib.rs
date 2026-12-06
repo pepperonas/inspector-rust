@@ -366,6 +366,8 @@ pub fn run(context: tauri::Context<Wry>) {
             }
             app.manage(color_loupe::LoupeState::default());
             app.manage(adb::AdbRecordState::default());
+            app.manage(adb::pair::AdbPairState::default());
+            adb::ipc::start_reconnect(app.handle().clone());
             app.manage(alarm::AlarmState::default());
             app.manage(commands::MicCaptureState::default());
             app.manage(iris::IrisState::default());
@@ -1120,6 +1122,16 @@ pub fn run(context: tauri::Context<Wry>) {
             commands::adb_wifi_tcpip,
             commands::adb_wifi_connect,
             commands::adb_wifi_disconnect,
+            adb::ipc::adb_overview,
+            adb::ipc::adb_select,
+            adb::ipc::adb_pair_qr_start,
+            adb::ipc::adb_pair_code,
+            adb::ipc::adb_pair_cancel,
+            adb::ipc::adb_mdns_ok,
+            adb::ipc::adb_forget,
+            adb::ipc::adb_rename,
+            adb::ipc::get_adb_auto_reconnect,
+            adb::ipc::set_adb_auto_reconnect,
             commands::get_status_toast,
             commands::hide_status_toast,
             commands::status_toast_hit_rect,

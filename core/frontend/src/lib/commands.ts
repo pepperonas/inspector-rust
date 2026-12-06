@@ -528,10 +528,10 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
   {
     kind: "adb",
     keyword: "adb",
-    syntax: "adb [remote|apps|wifi]",
+    syntax: "adb [pair|remote|apps|wifi]",
     description:
-      "Control an Android device (ADBOSS companion): dashboard, toggles, remote, screenshot, apps, WiFi ADB",
-    description_de: "Android-Gerät steuern (ADBOSS-Companion): Dashboard, Toggles, Fernbedienung, Screenshot, Apps, WLAN-ADB",
+      "Control an Android device: pair by QR code, dashboard, toggles, remote, screenshot, apps, WiFi ADB",
+    description_de: "Android-Gerät steuern: per QR-Code koppeln, Dashboard, Toggles, Fernbedienung, Screenshot, Apps, WLAN-ADB",
     requiresArg: false,
   },
   // ── loc — lines-of-code statistics ────────────────────────────────

@@ -30,7 +30,11 @@
 //! seconds on a sleeping WiFi device — `run` enforces a hard timeout via a
 //! watchdog so a wedged adb can never hang a worker forever).
 
-use serde::Serialize;
+pub mod devices;
+pub mod ipc;
+pub mod pair;
+
+use serde::{Deserialize, Serialize};
 use std::io::Read;
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -66,10 +70,13 @@ pub fn adb_path() -> Option<std::path::PathBuf> {
 /// Run `adb <args>` with a hard timeout (watchdog kills a wedged adb — a
 /// sleeping WiFi device can block `shell` for minutes otherwise). Returns
 /// stdout; a non-zero exit yields Err with stderr (trimmed).
-fn run(args: &[&str], timeout: Duration) -> Result<String, String> {
+pub(crate) fn run(args: &[&str], timeout: Duration) -> Result<String, String> {
     let adb = adb_path().ok_or_else(|| ERR_NO_ADB.to_string())?;
     let mut child = Command::new(&adb)
         .args(args)
+        // Only matters when this call starts the adb server: use the built-in
+        // mDNS discovery, which wireless pairing depends on.
+        .env("ADB_MDNS_OPENSCREEN", "1")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -192,13 +199,13 @@ pub fn escape_input_text(text: &str) -> Result<String, String> {
 
 // ── Devices ─────────────────────────────────────────────────────────────────
 
-#[derive(Serialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct AdbDevice {
     pub serial: String,
     /// `device` | `unauthorized` | `offline` (verbatim from adb).
     pub state: String,
     pub model: String,
-    /// True when the serial is `ip:port` (a WiFi-ADB connection).
+    /// True for a wireless connection (`ip:port` or an mDNS name).
     pub wifi: bool,
 }
 
@@ -225,7 +232,7 @@ pub fn parse_devices(out: &str) -> Vec<AdbDevice> {
             serial: serial.to_string(),
             state: state.to_string(),
             model: if model.is_empty() { "unknown".into() } else { model },
-            wifi: serial.contains(':'),
+            wifi: serial.contains(':') || serial.contains("._adb-tls-connect."),
         });
     }
     devices

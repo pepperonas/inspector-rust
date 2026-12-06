@@ -18,7 +18,6 @@ import {
   XCircle,
 } from "lucide-react";
 import {
-  adbStatus,
   adbDashboard,
   adbSet,
   adbKey,
@@ -48,6 +47,18 @@ import {
   textSendable,
 } from "../lib/adb";
 import { confirmDialog } from "../lib/confirm";
+import { listen } from "@tauri-apps/api/event";
+import {
+  adbOverview,
+  adbSelect,
+  offlineRemembered,
+  phoneLabel,
+  pickSerial,
+  EVENT_DEVICES,
+  type AdbOverview,
+  type RememberedPhone,
+} from "../lib/adb-pair";
+import { AdbPairView } from "./AdbPairView";
 import { t, useT } from "../lib/i18n";
 
 /**
@@ -57,7 +68,7 @@ import { t, useT } from "../lib/i18n";
  * (`adb remote` / `adb apps` / `adb wifi`). Enter-activated; the dashboard
  * polls every 5 s while visible (the ADBOSS default cadence).
  */
-export type AdbView = "info" | "control" | "remote" | "apps" | "wifi";
+export type AdbView = "pair" | "info" | "control" | "remote" | "apps" | "wifi";
 
 const POLL_MS = 5000;
 
@@ -71,7 +82,7 @@ export function AdbPanel({
   onExit: () => void;
 }) {
   useT();
-  const [status, setStatus] = useState<AdbStatus | null>(null);
+  const [status, setStatus] = useState<AdbOverview | null>(null);
   const [serial, setSerial] = useState<string | null>(null);
   const [view, setView] = useState<AdbView>(initialView);
   const [dash, setDash] = useState<AdbDashboard | null>(null);
@@ -79,20 +90,22 @@ export function AdbPanel({
   const [note, setNote] = useState<string | null>(null);
   const aliveRef = useRef(true);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const autoPairedRef = useRef(false);
 
   // Device discovery — on mount + every poll (a plugged/unplugged phone must
   // surface without reopening the panel).
   const refreshStatus = useCallback(() => {
-    adbStatus()
+    adbOverview()
       .then((s) => {
         if (!aliveRef.current) return;
         setStatus(s);
         setErr(null);
-        setSerial((cur) => {
-          const online = s.devices.filter((d) => d.state === "device");
-          if (cur && s.devices.some((d) => d.serial === cur)) return cur;
-          return online[0]?.serial ?? s.devices[0]?.serial ?? null;
-        });
+        setSerial((cur) => pickSerial(s.devices, cur, s.selected));
+        // Nothing connected and nothing asked for: start with pairing.
+        if (s.found && s.devices.length === 0 && !autoPairedRef.current) {
+          autoPairedRef.current = true;
+          setView((v) => (v === "info" ? "pair" : v));
+        }
       })
       .catch((e) => {
         if (aliveRef.current) setErr(String(e));
@@ -103,11 +116,22 @@ export function AdbPanel({
     aliveRef.current = true;
     refreshStatus();
     const id = window.setInterval(refreshStatus, POLL_MS);
+    let off: (() => void) | undefined;
+    void listen(EVENT_DEVICES, () => refreshStatus()).then((u) => {
+      if (aliveRef.current) off = u;
+      else u();
+    });
     return () => {
       aliveRef.current = false;
       window.clearInterval(id);
+      off?.();
     };
   }, [refreshStatus]);
+
+  const pick = useCallback((s: string) => {
+    setSerial(s);
+    void adbSelect(s).catch(() => undefined);
+  }, []);
 
   // Dashboard poll — only in the Info view, only with an authorized device.
   const device = status?.devices.find((d) => d.serial === serial) ?? null;
@@ -179,7 +203,7 @@ export function AdbPanel({
           <DevicePicker
             status={status}
             serial={serial}
-            onPick={setSerial}
+            onPick={pick}
           />
           {device?.state === "unauthorized" && (
             <SetupCard
@@ -187,7 +211,7 @@ export function AdbPanel({
               body={t("adb.on_the_phone_confirm_allow")}
             />
           )}
-          {status.devices.length === 0 && (
+          {status.devices.length === 0 && view !== "pair" && (
             <SetupCard
               title={t("adb.no_device_connected")}
               body={t("adb.connect_the_phone_by_usb")}
@@ -197,6 +221,15 @@ export function AdbPanel({
           {err && <p className="text-[11px] text-amber-500">{err}</p>}
           {note && <p className="text-[11px] text-emerald-500">{note}</p>}
 
+          {view === "pair" && (
+            <AdbPairView
+              onPaired={(s) => {
+                pick(s);
+                refreshStatus();
+                setView("info");
+              }}
+            />
+          )}
           {view === "info" && deviceReady && serial && (
             <InfoView dash={dash} recording={status.recording} serial={serial} onFlash={flash} onStatus={refreshStatus} />
           )}
@@ -233,36 +266,49 @@ function DevicePicker({
   serial,
   onPick,
 }: {
-  status: AdbStatus;
+  status: AdbOverview;
   serial: string | null;
   onPick: (s: string) => void;
 }) {
-  if (status.devices.length === 0) return null;
-  if (status.devices.length === 1) {
-    const d = status.devices[0];
-    return (
-      <p className="text-[11px] text-[var(--color-muted)]">
-        {deviceLabel(d)} <span className="opacity-60">· {d.serial}</span>
-      </p>
-    );
-  }
+  const offline = offlineRemembered(status.remembered, status.devices);
+  const label = (d: AdbStatus["devices"][number]) =>
+    `${phoneLabel(d, status.remembered)}${d.wifi ? " · WLAN" : " · USB"}${d.state !== "device" ? ` (${d.state})` : ""}`;
   return (
-    <select
-      value={serial ?? ""}
-      onChange={(e) => onPick(e.target.value)}
-      className="rounded-md border border-[var(--color-border)] bg-[var(--color-bg)] px-1.5 py-1 text-[11px] outline-none"
-      aria-label={t("adb.choose_device")}
-    >
-      {status.devices.map((d) => (
-        <option key={d.serial} value={d.serial}>
-          {deviceLabel(d)}
-        </option>
-      ))}
-    </select>
+    <div className="flex flex-col gap-1">
+      {status.devices.length === 1 && (
+        <p className="text-[11px] text-[var(--color-muted)]" title={status.devices[0].serial}>
+          {label(status.devices[0])}
+        </p>
+      )}
+      {status.devices.length > 1 && (
+        <select
+          value={serial ?? ""}
+          onChange={(e) => onPick(e.target.value)}
+          className="rounded-md border border-[var(--color-border)] bg-[var(--color-bg)] px-1.5 py-1 text-[11px] outline-none"
+          aria-label={t("adb.choose_device")}
+        >
+          {status.devices.map((d) => (
+            <option key={d.serial} value={d.serial}>
+              {label(d)}
+            </option>
+          ))}
+        </select>
+      )}
+      {offline.length > 0 && (
+        <p className="text-[10px] text-[var(--color-muted)]" data-testid="adb-offline">
+          {t("adbpair.offline_list", { names: offline.map(rememberedName).join(", ") })}
+        </p>
+      )}
+    </div>
   );
 }
 
+function rememberedName(r: RememberedPhone): string {
+  return r.name || r.model;
+}
+
 const VIEWS: Array<{ id: AdbView; label: string }> = [
+  { id: "pair", get label() { return t("adb.view.pair"); } },
   { id: "info", get label() { return t("adb.view.info"); } },
   { id: "control", get label() { return t("adb.view.control"); } },
   { id: "remote", get label() { return t("adb.view.remote"); } },

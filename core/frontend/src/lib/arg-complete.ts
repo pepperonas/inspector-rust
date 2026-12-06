@@ -184,6 +184,7 @@ export const ARG_TREES: Partial<Record<CommandKind, ArgNode>> = {
   "8bit": retro("8bit"),
   "16bit": retro("16bit"),
   adb: [
+    { value: "pair", hint: "arg.adb_pair" },
     { value: "remote", hint: "arg.adb_remote" },
     { value: "apps", hint: "arg.adb_apps" },
     { value: "wifi", hint: "arg.adb_wifi" },

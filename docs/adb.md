@@ -14,6 +14,36 @@ verbundenes Android-Gerät sehen und steuern, ohne die große App zu starten.
    bestätigen (Haken bei „immer erlauben"). Solange das aussteht, zeigt das
    Panel „nicht autorisiert".
 
+## Ohne Kabel koppeln (QR-Code, ab v0.281.0)
+
+`adb pair` (oder `adb` ohne verbundenes Gerät) zeigt einen QR-Code.
+
+1. Handy und Mac im selben WLAN.
+2. Am Handy: Einstellungen → Entwickleroptionen → **Drahtloses Debugging** einschalten.
+3. **„Gerät über QR-Code koppeln“** antippen und den Code scannen.
+
+Inspector Rust sieht das Handy danach in `adb mdns services` (Dienst
+`_adb-tls-pairing._tcp` mit genau dem Namen aus dem QR-Code), ruft
+`adb pair` auf und verbindet sich. Das ist dasselbe Verfahren wie in
+Android Studio; die Kamera des Macs braucht es nicht.
+
+**Rückfall Kopplungscode:** Reiter „Kopplungscode“, am Handy „Gerät über
+Kopplungscode koppeln“ öffnen, die sechs Ziffern eintippen. Das Handy wird im
+WLAN gefunden; den angezeigten Port nur eintragen, wenn mehrere Handys gerade
+koppeln wollen, `IP:Port` nur, wenn die WLAN-Suche nicht läuft (Gast- und
+Firmennetze sperren mDNS oft). Ein abgelehnter Code heißt fast immer: der
+Dialog wurde inzwischen neu geöffnet und hat einen neuen Code.
+
+**Gemerkte Handys:** nach der Kopplung merkt sich IR den mDNS-Namen des
+Handys (`adb-<Seriennummer>-<Zufall>`), nicht `IP:Port` — der Port ändert sich
+bei jedem Einschalten von Drahtlosem Debugging. Alle 15 s prüft IR, ob ein
+gemerktes Handy im WLAN auftaucht, das adb nicht schon von selbst verbunden
+hat, und verbindet es (Settings → Android (adb): umbenennen, vergessen,
+automatisches Verbinden aus). Ohne gemerkte Handys startet IR dafür kein adb.
+
+Ein Handy, das adb zweimal listet (einmal als `IP:Port`, einmal unter dem
+mDNS-Namen), erscheint im Panel nur einmal.
+
 ## Die fünf Ansichten
 
 | Ansicht | Aufruf | Inhalt |

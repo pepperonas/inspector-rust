@@ -1,3 +1,4 @@
+import { AdbPhonesSettings } from "./AdbPhonesSettings";
 import { CellCountField } from "./CellCountField";
 import { AiProvidersSection } from "./AiProvidersSection";
 import { appVersion as fetchAppVersion, getPulseConfig, setPulseConfig, type PulseConfig } from "../lib/ipc";
@@ -6249,6 +6250,7 @@ function AdbSection() {
           <InlineMd text={t("set.adb.install")} />
         </p>
       )}
+      {status?.found && <AdbPhonesSettings />}
       <details className="mt-3 text-[12px]">
         <summary className="cursor-pointer text-[var(--color-fg)]">
           {t("set.adb.setup")}

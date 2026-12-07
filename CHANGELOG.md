@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.287.0] — 2026-12-07
+
+### Added
+- Files in the Android workbench (`adb dateien`, or the Files tab): browse the phone with breadcrumbs, quick jumps and the keyboard; download to Downloads, open a file with its Mac app, upload by button or by dropping files from Finder, new folder, rename, delete. Transfers show progress and can be cancelled; a cancelled transfer leaves no half copy behind.
+- Nothing on the phone is overwritten: an upload whose name is taken becomes `name 2.ext`, a new folder or rename onto an existing name is refused. Storage roots and the top level can never be deleted or renamed.
+- With root (`su` on the phone) file actions also work outside shared storage; downloads are copied to `/data/local/tmp` first, because adb cannot read root-only files.
+
 ## [0.286.0] — 2026-12-07
 
 ### Added

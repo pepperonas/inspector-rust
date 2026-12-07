@@ -109,6 +109,35 @@ offen, wenn das Popup schließt; Schließen beendet laufende Ströme.
 - Am Ende der Liste läuft die Anzeige mit; wer hochscrollt, hält sie an,
   „↓ Mitlaufen“ holt sie zurück.
 
+### Dateien (ab v0.287.0)
+
+`adb dateien` oder der Reiter **Dateien**. Startet im zuletzt besuchten Ordner
+des Handys (sonst `/sdcard`).
+
+- Liste aus `ls -la` (Namen mit Leerzeichen bleiben ganz, Links zeigen ihr
+  Ziel und lassen sich öffnen), Ordner zuerst. Versteckte Dateien nur auf
+  Wunsch, Filter über den Namen.
+- Tastatur: ↑↓ wählen, Enter öffnet (Ordner betreten, Datei mit der Mac-App
+  öffnen), ⌫ eine Ebene höher, Leertaste markiert, ⌘A alle, F2 umbenennen.
+- **Herunterladen** (`adb pull -a`) nach `~/Downloads`, bei belegtem Namen
+  `name 2.ext`; **Öffnen** lädt in einen Cache-Ordner und öffnet die Datei.
+- **Hochladen** per Knopf oder Ziehen aus dem Finder in den angezeigten
+  Ordner; belegte Namen werden zu `name 2.ext`, am Handy wird nichts
+  überschrieben.
+- Neuer Ordner, Umbenennen (verweigert, wenn der Name schon existiert),
+  Löschen mit zwei Klicks. `/`, Ordner direkt unter `/` und die
+  Speicherwurzeln (`/storage/emulated/0`, `…/Android`) werden nie gelöscht
+  oder umbenannt.
+- Fortschritt: adb meldet keinen, wenn es nicht an einem Terminal hängt —
+  IR misst deshalb selbst (beim Herunterladen die Größe der lokalen Kopie,
+  beim Hochladen `du -sk` am Handy, höchstens einmal pro Sekunde).
+  Abbrechen entfernt die halbe Kopie.
+- Ohne root liest adb nur den gemeinsamen Speicher; `/data` meldet „Kein
+  Zugriff“. Mit root (`su` vorhanden) erscheint ein Schalter: Aktionen laufen
+  über `su -c`, Downloads werden vorher nach `/data/local/tmp` kopiert.
+- Alle Pfade gehen nur über `sh_quote` in die Handy-Shell, an `adb pull/push`
+  als einzelne Argumente.
+
 ## Spiegeln (scrcpy)
 
 Spiegeln nutzt [scrcpy](https://github.com/Genymobile/scrcpy) — einmal
@@ -144,8 +173,8 @@ erklärt.
   mit Hinweis ab, statt kaputte Zeichen zu senden.
 - Bluetooth-Toggle via `svc bluetooth` funktioniert nicht auf jeder
   Android-Version (herstellerabhängig eingeschränkt).
-- Dateien, Shell, Einstellungs-Browser, Leistung und Bluetooth folgen in
-  der Werkbank.
+- Shell, Einstellungs-Browser, Leistung und Bluetooth folgen in der
+  Werkbank.
 - Simulationen (Akku, Ruhemodus, Demo-Modus) bleiben am Handy aktiv, bis
   zurückgesetzt wird; solange zeigt „Steuern“ ein gelbes Banner mit
   „Alles zurücksetzen“.

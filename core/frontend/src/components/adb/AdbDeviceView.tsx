@@ -62,6 +62,7 @@ export function AdbDeviceView({ dash, serial, recording, request, onFlash, onSta
     else if (request.action === "record") toggleRecord();
     else if (request.action === "mirror") setMirrorOpen(true);
     else if (request.action === "reboot") setRebootOpen(true);
+    else if (request.action === "files") void adbOpenWorkbench("files", true);
     else if (request.action === "logcat" || request.action === "workbench") void adbOpenWorkbench("logcat", true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request.n]);

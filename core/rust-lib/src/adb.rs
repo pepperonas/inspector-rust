@@ -33,6 +33,7 @@
 pub mod apps;
 pub mod control;
 pub mod devices;
+pub mod files;
 pub mod ipc;
 pub mod logcat;
 pub mod mirror;

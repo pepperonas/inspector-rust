@@ -8,13 +8,16 @@ use std::path::PathBuf;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
+use std::sync::Arc;
+
+use super::files::{self, Listing, RemoteItem, TransferState};
 use super::logcat::{self, LogLine, LogcatState, LogcatStatus};
 
 pub const LABEL: &str = "android-workbench";
 /// Sent to an open window to switch its tab.
 pub const EVENT_TAB: &str = "adb-workbench-tab";
 /// Tabs the window knows (the frontend keeps the same list).
-pub const TABS: [&str; 1] = ["logcat"];
+pub const TABS: [&str; 2] = ["logcat", "files"];
 
 #[cfg(target_os = "macos")]
 fn keep_on_app_hide(win: &tauri::WebviewWindow) {
@@ -63,6 +66,9 @@ pub fn show(app: &AppHandle, tab: &str) {
                         // A closed window takes its streams along.
                         if let Some(s) = app.try_state::<LogcatState>() {
                             s.stop();
+                        }
+                        if let Some(t) = app.try_state::<Arc<TransferState>>() {
+                            t.cancel();
                         }
                     }
                 });
@@ -156,6 +162,72 @@ pub async fn adb_logcat_save(lines: Vec<LogLine>) -> Result<Saved, String> {
         Ok(Saved { path: path.to_string_lossy().into_owned() })
     })
     .await
+}
+
+// ── Files ────────────────────────────────────────────────────────────────
+
+#[tauri::command]
+pub async fn adb_files_list(serial: String, path: String, root: bool) -> Result<Listing, String> {
+    blocking(move || files::list(&serial, &path, root)).await
+}
+
+#[tauri::command]
+pub async fn adb_files_root(serial: String) -> Result<bool, String> {
+    blocking(move || Ok(files::has_root(&serial))).await
+}
+
+#[tauri::command]
+pub async fn adb_files_mkdir(serial: String, dir: String, name: String, root: bool) -> Result<String, String> {
+    blocking(move || files::mkdir(&serial, &dir, &name, root)).await
+}
+
+#[tauri::command]
+pub async fn adb_files_rename(serial: String, path: String, name: String, root: bool) -> Result<String, String> {
+    blocking(move || files::rename(&serial, &path, &name, root)).await
+}
+
+#[tauri::command]
+pub async fn adb_files_delete(serial: String, paths: Vec<String>, root: bool) -> Result<(), String> {
+    blocking(move || files::delete(&serial, &paths, root)).await
+}
+
+/// Download to ~/Downloads (shown in Finder), or with `open` to a cache
+/// folder and open it with its app.
+#[tauri::command]
+pub fn adb_files_download(
+    app: AppHandle,
+    state: State<'_, Arc<TransferState>>,
+    serial: String,
+    items: Vec<RemoteItem>,
+    root: bool,
+    open: bool,
+) -> Result<u64, String> {
+    let (dest, kind) = if open {
+        let d = dirs::cache_dir().ok_or("no cache dir")?.join("InspectorRust").join("adb-open");
+        (d, "open")
+    } else {
+        (dirs::download_dir().ok_or("no Downloads dir")?, "download")
+    };
+    files::start_pull(&app, state.inner(), serial, items, root, dest, kind)
+}
+
+/// Upload local files/folders into `dir` (lists the folder first, so it
+/// runs off the main thread).
+#[tauri::command]
+pub async fn adb_files_upload(
+    app: AppHandle,
+    state: State<'_, Arc<TransferState>>,
+    serial: String,
+    locals: Vec<String>,
+    dir: String,
+) -> Result<u64, String> {
+    let st = state.inner().clone();
+    blocking(move || files::start_push(&app, &st, serial, locals, dir)).await
+}
+
+#[tauri::command]
+pub fn adb_files_cancel(state: State<'_, Arc<TransferState>>) {
+    state.cancel();
 }
 
 #[cfg(test)]

@@ -369,6 +369,7 @@ pub fn run(context: tauri::Context<Wry>) {
             app.manage(adb::AdbRecordState::default());
             app.manage(adb::mirror::MirrorState::default());
             app.manage(adb::logcat::LogcatState::default());
+            app.manage(std::sync::Arc::new(adb::files::TransferState::default()));
             app.manage(adb::pair::AdbPairState::default());
             adb::ipc::start_reconnect(app.handle().clone());
             app.manage(alarm::AlarmState::default());
@@ -1154,6 +1155,14 @@ pub fn run(context: tauri::Context<Wry>) {
             adb::workbench::adb_logcat_clear,
             adb::workbench::adb_logcat_pids,
             adb::workbench::adb_logcat_save,
+            adb::workbench::adb_files_list,
+            adb::workbench::adb_files_root,
+            adb::workbench::adb_files_mkdir,
+            adb::workbench::adb_files_rename,
+            adb::workbench::adb_files_delete,
+            adb::workbench::adb_files_download,
+            adb::workbench::adb_files_upload,
+            adb::workbench::adb_files_cancel,
             adb::ipc::adb_select,
             adb::ipc::adb_pair_qr_start,
             adb::ipc::adb_pair_code,

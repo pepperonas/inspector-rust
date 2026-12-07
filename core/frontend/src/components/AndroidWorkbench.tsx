@@ -1,19 +1,21 @@
 /**
  * The "Android-Werkbank" window (v0.286.0): tasks that need room or run for
- * a while. Sidebar with tabs (Logcat now; files, shell, settings, performance
+ * a while. Sidebar with tabs (Logcat, files; shell, settings, performance
  * and Bluetooth follow), a device line on top. Opened from the `adb` popup
  * or with `adb logcat` / `adb werkbank`.
  */
 import { useCallback, useEffect, useState } from "react";
-import { ScrollText, Smartphone } from "lucide-react";
+import { FolderOpen, ScrollText, Smartphone } from "lucide-react";
 import { listen } from "@tauri-apps/api/event";
 import { adbOverview, phoneLabel, pickSerial, type AdbOverview } from "../lib/adb-pair";
 import { EVENT_TAB } from "../lib/adb-logcat";
 import { t, useT, type MessageKey } from "../lib/i18n";
+import { FilesTab } from "./android/FilesTab";
 import { LogcatTab } from "./android/LogcatTab";
 
 const TABS: Array<{ id: string; label: MessageKey; icon: typeof ScrollText }> = [
   { id: "logcat", label: "adb.wb.tab.logcat", icon: ScrollText },
+  { id: "files", label: "adb.wb.tab.files", icon: FolderOpen },
 ];
 
 function tabFromHash(): string {
@@ -98,6 +100,7 @@ export function AndroidWorkbench() {
         </header>
         <div className="min-h-0 flex-1">
           {tab === "logcat" && <LogcatTab serial={device ? device.serial : null} />}
+          {tab === "files" && <FilesTab serial={device ? device.serial : null} />}
         </div>
       </main>
     </div>

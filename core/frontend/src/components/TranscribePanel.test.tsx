@@ -124,4 +124,30 @@ describe("TranscribePanel", () => {
     expect(screen.getByText("Keine Audio-/Videodatei im Finder ausgewählt")).toBeTruthy();
     expect(screen.getByTestId("transcribe-phase").textContent).toBe("Fehlgeschlagen");
   });
+
+  it("shows the AI correction while it runs and what it did afterwards", () => {
+    const { rerender } = render(
+      <TranscribePanel
+        job={job([file("eins.mp4", { state: "running", progress: 1, fixing: true })])}
+        focused
+        onExit={() => {}}
+        onRestart={() => {}}
+      />,
+    );
+    expect(screen.getByTestId("transcribe-fix").textContent).toContain("KI korrigiert");
+    rerender(
+      <TranscribePanel
+        job={job([file("eins.mp4", { state: "done", progress: 1, output: "/a/eins.txt", fix_note: "Von der KI korrigiert" })], "finished")}
+        focused
+        onExit={() => {}}
+        onRestart={() => {}}
+      />,
+    );
+    expect(screen.getByTestId("transcribe-fix").textContent).toBe("Von der KI korrigiert");
+  });
+
+  it("no correction, no extra line", () => {
+    render(<TranscribePanel job={job([file("eins.mp4", { state: "done", progress: 1 })], "finished")} focused onExit={() => {}} onRestart={() => {}} />);
+    expect(screen.queryByTestId("transcribe-fix")).toBeNull();
+  });
 });

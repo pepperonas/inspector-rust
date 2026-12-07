@@ -225,6 +225,16 @@ function StatusRow({ job }: { job: LiveJob }) {
           <Loader2 size={11} className="animate-spin" /> {t("trx.live.loading", { model: job.loading_model })}
         </span>
       )}
+      {job.correcting && (
+        <span className="flex items-center gap-1 text-[11px] text-[var(--color-muted)]" data-testid="live-fixing">
+          <Loader2 size={11} className="animate-spin" /> {t("trx.ai.fixing")}
+        </span>
+      )}
+      {!job.correcting && job.fix_note && (
+        <span className="text-[11px] text-[var(--color-muted)]" data-testid="live-fix-note">
+          {job.fix_note}
+        </span>
+      )}
     </div>
   );
 }

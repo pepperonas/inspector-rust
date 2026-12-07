@@ -183,6 +183,10 @@ pub struct LiveJob {
     /// The text the session ended with (what was copied) — set at the end, so
     /// the panel shows exactly that without re-deriving it.
     pub result: Option<String>,
+    /// The AI is correcting the text before it is copied (v0.285.0).
+    pub correcting: bool,
+    /// What the correction did, shown under the text.
+    pub fix_note: Option<String>,
     #[serde(skip)]
     last_final_seq: u64,
     #[serde(skip)]
@@ -238,6 +242,8 @@ impl LiveJob {
             song: None,
             recognize_tries: 0,
             result: None,
+            correcting: false,
+            fix_note: None,
             last_final_seq: 0,
             partial_seq: 0,
         }
@@ -775,6 +781,31 @@ fn wait_stopped(rx: &std::sync::mpsc::Receiver<Event>, max: Duration) -> bool {
     false
 }
 
+/// Run the AI correction on dictated text; the panel shows "correcting"
+/// meanwhile. Any failure keeps the text as heard.
+fn correct_dictation(app: &tauri::AppHandle, text: String, lang: Option<&str>) -> String {
+    use tauri::Manager;
+    let Some(db) = app.try_state::<crate::db::DbHandle>() else { return text };
+    let db = db.inner().clone();
+    if !crate::transcript_fix::enabled(&db) {
+        return text;
+    }
+    update(|j| j.correcting = true);
+    publish(app);
+    let res = crate::transcript_fix::fix_with_settings(&db, &text, lang);
+    let (out, note) = match res {
+        Ok(Some((fixed, r))) if r.changed > 0 => (fixed, Some(crate::i18n::t("trx.ai.fixed_live"))),
+        Ok(Some((fixed, r))) => (fixed, crate::transcribe::fix_note(Ok(Some(r)))),
+        Ok(None) => (text, None),
+        Err(e) => (text, crate::transcribe::fix_note(Err(e))),
+    };
+    update(|j| {
+        j.correcting = false;
+        j.fix_note = note;
+    });
+    out
+}
+
 /// End of a session: copy the text (unless cancelled), settle the state,
 /// clean up, announce. `error` = the session failed (the text so far is
 /// still copied — dictated words are never lost to a crash).
@@ -784,14 +815,21 @@ fn finish(app: &tauri::AppHandle, error: Option<String>, dir: Option<&Path>) {
     if let Some(d) = dir {
         let _ = std::fs::remove_dir_all(d);
     }
-    let (cancelled, text) = {
+    let (cancelled, mut text, source, language) = {
         let guard = JOB.lock();
         let job = guard.as_ref();
         (
             job.is_some_and(|j| j.state == LiveState::Cancelled),
             job.map(LiveJob::result_text).unwrap_or_default(),
+            job.map(|j| j.source).unwrap_or(LiveSource::Mic),
+            job.and_then(|j| j.language.clone()),
         )
     };
+    // Spoken text goes through the AI correction before it is copied; song
+    // and room mode copy lyrics or music, which have nothing to "mishear".
+    if !cancelled && source == LiveSource::Mic && !text.trim().is_empty() {
+        text = correct_dictation(app, text, language.as_deref());
+    }
     let copied = !cancelled
         && !text.trim().is_empty()
         && crate::commands::commit_transformed_text(app.clone(), text.clone(), None, None).is_ok();

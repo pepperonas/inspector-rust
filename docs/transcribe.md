@@ -123,6 +123,34 @@ microphone lowers the system output to 10 % and restores it afterwards (not if
 you changed the volume meanwhile). Off by default: the music is never touched
 unless you ask for it, and never in song mode.
 
+## AI correction (v0.285.0)
+
+Whisper mishears names, technical terms and words that sound alike. With an
+AI provider set up under **Settings → AI** (the same key the AI tasks use,
+or the local Claude Code), every finished transcript goes through the model
+once — from the `transcribe` command, from the Finder's **Services** menu and
+from dictation (`transcribe --start`). The model fixes what was evidently
+misheard, judged from the context, plus punctuation and capitalisation. It
+doesn't summarise, reorder or add anything.
+
+- **Files:** the corrected text is written to `<name>.txt`; the text as heard
+  stays next to it as `<name>.raw.txt` (only when something changed). The row
+  in the panel says "AI is correcting…" and afterwards what happened.
+- **Dictation:** corrected before it is copied. Song and room mode
+  (`--song`, `--room`) are not corrected — that text is lyrics.
+- **Safety net:** long texts go in chunks of about 6000 characters, each with
+  the end of the previous one as context. An answer that is much shorter or
+  longer than the input, empty, or starts with chatter keeps the original
+  chunk. If the provider fails, the transcript stays as heard and the row says
+  why. A missing provider is named too ("no AI provider set up").
+- **Privacy:** the text goes to the chosen provider. Switch it off under
+  Settings → AI → *Correct transcripts with AI*.
+
+Measured with Claude Code: "Rast" → "Rust", "gemörscht" → "gemergt",
+"Gelaxy S24 ultra" → "Galaxy S24 Ultra", rest unchanged, 5.8 s for a short
+paragraph. Live check:
+`cargo test -p inspector-rust-core --lib transcript_fix_live -- --ignored --nocapture`.
+
 ## Results
 
 The command checks the input and starts a background job. The overlay stays

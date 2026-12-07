@@ -279,6 +279,10 @@ export interface TranscribeFile {
   error: string | null;
   started_ms: number | null;
   finished_ms: number | null;
+  /** The AI is correcting the finished text (v0.285.0). */
+  fixing?: boolean;
+  /** What the AI correction did. */
+  fix_note?: string | null;
 }
 
 /** A transcription job. Mirrors `transcribe::Job`. */
@@ -290,6 +294,19 @@ export interface TranscribeJob {
   error: string | null;
   started_ms: number;
   finished_ms: number | null;
+}
+
+/** AI correction of transcripts (Settings → AI). */
+export interface TranscriptFixStatus {
+  enabled: boolean;
+  ready: boolean;
+  provider: string;
+}
+export function transcriptFixStatus(): Promise<TranscriptFixStatus> {
+  return invoke("transcript_fix_status");
+}
+export function setTranscriptFix(enabled: boolean): Promise<void> {
+  return invoke("set_transcript_fix", { enabled });
 }
 
 /** Payload of `transcribe-done`. */
@@ -347,6 +364,10 @@ export interface LiveJob {
   song?: LiveSong | null;
   /** Shazam attempts so far (song sessions). */
   recognize_tries?: number;
+  /** The AI is correcting the dictated text before it is copied (v0.285.0). */
+  correcting?: boolean;
+  /** What the AI correction did. */
+  fix_note?: string | null;
   /** The text the session ended with (what was copied). */
   result?: string | null;
 }

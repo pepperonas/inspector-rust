@@ -232,6 +232,10 @@ pub struct FileJob {
     pub error: Option<String>,
     pub started_ms: Option<u64>,
     pub finished_ms: Option<u64>,
+    /// The AI is correcting the finished text (v0.285.0).
+    pub fixing: bool,
+    /// What the AI correction did ("3 passages corrected", "no provider", …).
+    pub fix_note: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -320,6 +324,8 @@ impl Job {
                     error: None,
                     started_ms: None,
                     finished_ms: None,
+                    fixing: false,
+                    fix_note: None,
                 })
                 .collect(),
             error: None,
@@ -595,6 +601,9 @@ fn run_file(app: &tauri::AppHandle, index: usize, path: &Path, lang: Lang, model
         loop {
             match rx.recv_timeout(FILE_SILENCE) {
                 Ok(ev) => {
+                    if let Event::FileDone { txt, lang } = &ev {
+                        correct_file(app, index, txt, lang.as_deref());
+                    }
                     if let Some(we) = file_event(index, &ev) {
                         let now = now_ms();
                         update(app, |job| job.apply(we, now));
@@ -618,6 +627,42 @@ fn run_file(app: &tauri::AppHandle, index: usize, path: &Path, lang: Lang, model
         go_on = false;
     }
     go_on
+}
+
+/// The AI correction of a finished file (the row shows "AI is correcting…"
+/// meanwhile). Never fails the file: the raw transcript stays when the
+/// provider is missing or down, and the row says why.
+fn correct_file(app: &tauri::AppHandle, index: usize, txt: &Path, lang: Option<&str>) {
+    use tauri::Manager;
+    let Some(db) = app.try_state::<crate::db::DbHandle>() else { return };
+    let db = db.inner().clone();
+    if !crate::transcript_fix::enabled(&db) {
+        return;
+    }
+    update(app, |job| {
+        if let Some(f) = job.files.get_mut(index) {
+            f.fixing = true;
+        }
+    });
+    let note = fix_note(crate::transcript_fix::fix_file(&db, txt, lang));
+    update(app, |job| {
+        if let Some(f) = job.files.get_mut(index) {
+            f.fixing = false;
+            f.fix_note = note;
+        }
+    });
+}
+
+/// The row's note for a correction result. Pure.
+pub fn fix_note(res: Result<Option<crate::transcript_fix::FixReport>, String>) -> Option<String> {
+    use crate::i18n::{t, tf};
+    match res {
+        Ok(None) => None,
+        Ok(Some(r)) if r.changed == 0 => Some(t("trx.ai.unchanged")),
+        Ok(Some(r)) => Some(tf("trx.ai.fixed", &[("n", &r.changed.to_string())])),
+        Err(e) if e == "transcribe.ai_fix.no_provider" => Some(t("trx.ai.no_provider")),
+        Err(e) => Some(tf("trx.ai.failed", &[("error", &user_error(&e))])),
+    }
 }
 
 fn run_job(app: tauri::AppHandle, paths: Vec<PathBuf>, lang: Lang, model: String) {
@@ -720,6 +765,17 @@ pub fn notify_completion(message: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_ai_note_says_what_happened() {
+        use crate::transcript_fix::FixReport;
+        assert_eq!(fix_note(Ok(None)), None, "switched off: no note");
+        let r = |changed| Ok(Some(FixReport { chunks: 2, changed, rejected: 0 }));
+        assert!(fix_note(r(0)).unwrap().to_lowercase().contains("no"));
+        assert!(fix_note(r(3)).unwrap().contains('3'));
+        assert!(fix_note(Err("transcribe.ai_fix.no_provider".into())).unwrap().contains("AI"));
+        assert!(fix_note(Err("401 bad key".into())).unwrap().contains("401"));
+    }
 
     #[test]
     fn selection_and_language_only() {

@@ -272,6 +272,10 @@ same-id job. Live check: `cargo test --release -p transcribe-helper --test helpe
 file_mode -- --ignored --nocapture` (WAV + an `afconvert` M4A, word for word). See
 [transcribe.md](./docs/transcribe.md).
 
+### Transcript AI correction (`transcript_fix.rs`, v0.285.0)
+
+Every finished transcript (file job incl. the Services menu, and mic dictation before it is copied; NOT `--song`/`--room`, that text is lyrics) goes through the AI provider of Settings → AI (`ai_tasks::get_config` + `provider::complete`, same keys as the AI tasks; Claude Code counts when the binary exists). Setting `transcribe.ai_fix` (default on). Pure core: `chunks` (≤ `CHUNK_CHARS` 6000, cut at paragraph → sentence → space, `concat` = original exactly, char-safe), `system_prompt` (fix misheard words + punctuation only; no summary/reorder/translation), `user_message` (previous 600 chars as read-only `<previous_context>`), `clean_answer` (strips tags/fences), `plausible` (length ratio 0.75–1.3, no "Here is…" preface) — a refused or failed chunk keeps its original; `fix_text` errors only when EVERY call failed. `fix_file` writes the raw text to `<name>.raw.txt` and the corrected one via temp + rename, only when something changed. Wiring: `transcribe::run_file` calls `correct_file` on `FileDone` BEFORE the Done event is applied (`FileJob.fixing`/`fix_note`; `fix_note` pure, tested); `live_transcribe::finish` → `correct_dictation` (`LiveJob.correcting`/`fix_note`). The call blocks the worker thread, never the main thread. IPC `transcript_fix_status`/`set_transcript_fix`; UI switch under the AI providers (`TranscriptFixRow`). Live check with Claude Code: `transcript_fix_live` (ignored).
+
 ### Live dictation — `transcribe --start` / `--stop`, `--song`, `--room` (`live_transcribe.rs`, `TranscribeLivePanel.tsx`; on the helper since v0.233.0) — reference: `docs/transcribe.md` → Live dictation
 
 Since v0.233.0 the audio, VAD, segmentation and Whisper run in the `ir-transcribe` helper:

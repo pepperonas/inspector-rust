@@ -62,7 +62,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   sec("figlet", ["figlet", "banner", "ascii"]),
   sec("security", ["security", "sec", "nmap", "pentest"]),
   sec("meme", ["meme", "memes", "gif"]),
-  sec("ai", ["ki", "ki-anbieter", "ai", "ai providers", "api key", "api-schlüssel", "claude", "gemini", "chatgpt", "openai", "anthropic", "modell", "model"]),
+  sec("ai", ["ki", "ki-anbieter", "ai", "ai providers", "api key", "api-schlüssel", "claude", "gemini", "chatgpt", "openai", "anthropic", "modell", "model", "ki-korrektur", "transkript korrigieren", "transcript correction"]),
   sec("weather", ["weather", "wetter", "openweather", "forecast"]),
   sec("timer-alarm", ["timer", "alarm", "wecker"]),
   sec("input-lock", ["input lock", "freeze", "lock chord"]),

@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.285.0] — 2026-12-07
+
+### Added
+- Transcripts are corrected by AI: words the speech recognition misheard (names, technical terms, words that sound alike) are fixed from the context, along with punctuation. It works for `transcribe`, the Finder's Services menu and dictation, with the AI provider set up under Settings → AI. Nothing is summarised or reworded; long texts go in chunks, and an answer that doesn't look like a correction is ignored.
+- Transcribed files keep the text as heard next to the corrected one as `<name>.raw.txt`.
+- The transcription panels show "AI is correcting…" and afterwards what the correction did, or why it was skipped.
+- Settings → AI → "Correct transcripts with AI" (on by default; it names the provider the text goes to).
+
 ## [0.284.0] — 2026-12-07
 
 ### Added

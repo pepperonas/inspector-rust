@@ -194,6 +194,17 @@ export function TranscribePanel({ job, focused, onExit, onRestart }: Props) {
               >
                 {fileStatus(f, now)}
               </div>
+              {(f.fixing || f.fix_note) && (
+                <div className="flex items-center gap-1 truncate text-xs text-[var(--color-muted)]" data-testid="transcribe-fix">
+                  {f.fixing ? (
+                    <>
+                      <Loader2 size={11} className="shrink-0 animate-spin" /> {t("trx.ai.fixing")}
+                    </>
+                  ) : (
+                    <span className="truncate" title={f.fix_note ?? ""}>{f.fix_note}</span>
+                  )}
+                </div>
+              )}
             </div>
           );
         })}

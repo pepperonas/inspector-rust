@@ -81,6 +81,7 @@ mod meeting;
 mod meeting_ui;
 mod ticker;
 mod transcribe_client;
+mod transcript_fix;
 mod media_name;
 mod media_trim;
 mod meme;
@@ -1128,6 +1129,8 @@ pub fn run(context: tauri::Context<Wry>) {
             commands::adb_wifi_tcpip,
             commands::adb_wifi_connect,
             commands::adb_wifi_disconnect,
+            transcript_fix::transcript_fix_status,
+            transcript_fix::set_transcript_fix,
             adb::ipc::adb_overview,
             adb::tools_ipc::adb_controls,
             adb::tools_ipc::adb_control_set,

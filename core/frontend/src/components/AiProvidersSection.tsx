@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { Bot, Check, KeyRound, Loader2, Terminal, X } from "lucide-react";
-import { aiGetConfig, aiProviderStatus, aiSetConfig, aiSetKey, aiTestProvider } from "../lib/ipc";
+import {
+  aiGetConfig,
+  aiProviderStatus,
+  aiSetConfig,
+  aiSetKey,
+  aiTestProvider,
+  setTranscriptFix,
+  transcriptFixStatus,
+  type TranscriptFixStatus,
+} from "../lib/ipc";
 import type { AiConfig, AiProviderId, AiProviderStatus } from "../lib/tasks";
 import { useT } from "../lib/i18n";
 import { InlineMd } from "./InlineMd";
@@ -181,6 +190,38 @@ export function AiProvidersSection() {
           })}
         </div>
       </div>
+      <TranscriptFixRow revision={`${cfg.provider}|${list.map((p) => p.configured).join(",")}`} />
+    </div>
+  );
+}
+
+/** "Correct transcripts with AI" — uses the provider chosen above. */
+function TranscriptFixRow({ revision }: { revision: string }) {
+  const t = useT();
+  const [st, setSt] = useState<TranscriptFixStatus | null>(null);
+  useEffect(() => {
+    transcriptFixStatus().then(setSt).catch(() => undefined);
+  }, [revision]);
+  if (!st) return null;
+  return (
+    <div className="mt-3 rounded-lg border border-[var(--color-border)] p-4" data-testid="transcript-fix">
+      <label className="flex items-center gap-2 text-[12px] font-medium">
+        <input
+          type="checkbox"
+          checked={st.enabled}
+          onChange={(e) => {
+            const enabled = e.target.checked;
+            setSt({ ...st, enabled });
+            void setTranscriptFix(enabled).catch(() => setSt(st));
+          }}
+          className="accent-[var(--color-accent)]"
+        />
+        {t("tfix.title")}
+      </label>
+      <p className="mt-1.5 text-[11px] leading-snug text-[var(--color-muted)]">{t("tfix.hint")}</p>
+      <p className={`mt-1.5 text-[11px] ${st.ready ? "text-[var(--color-muted)]" : "text-amber-500"}`}>
+        {st.ready ? t("tfix.uses", { provider: st.provider }) : t("tfix.not_ready")}
+      </p>
     </div>
   );
 }

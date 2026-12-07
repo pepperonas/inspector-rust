@@ -366,6 +366,7 @@ pub fn run(context: tauri::Context<Wry>) {
             }
             app.manage(color_loupe::LoupeState::default());
             app.manage(adb::AdbRecordState::default());
+            app.manage(adb::mirror::MirrorState::default());
             app.manage(adb::pair::AdbPairState::default());
             adb::ipc::start_reconnect(app.handle().clone());
             app.manage(alarm::AlarmState::default());
@@ -1128,6 +1129,20 @@ pub fn run(context: tauri::Context<Wry>) {
             commands::adb_wifi_connect,
             commands::adb_wifi_disconnect,
             adb::ipc::adb_overview,
+            adb::tools_ipc::adb_controls,
+            adb::tools_ipc::adb_control_set,
+            adb::tools_ipc::adb_reboot,
+            adb::tools_ipc::adb_open_url,
+            adb::tools_ipc::adb_app_details,
+            adb::tools_ipc::adb_permissions,
+            adb::tools_ipc::adb_permission_set,
+            adb::tools_ipc::adb_app_extra,
+            adb::tools_ipc::adb_bg_restricted,
+            adb::tools_ipc::adb_apk_backup,
+            adb::tools_ipc::adb_install,
+            adb::tools_ipc::adb_mirror_info,
+            adb::tools_ipc::adb_mirror_start,
+            adb::tools_ipc::adb_mirror_stop,
             adb::ipc::adb_select,
             adb::ipc::adb_pair_qr_start,
             adb::ipc::adb_pair_code,
@@ -1558,6 +1573,9 @@ pub fn run(context: tauri::Context<Wry>) {
             #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
             record::editor_ipc::shutdown(_app);
             control::stop();
+            if let Some(m) = _app.try_state::<adb::mirror::MirrorState>() {
+                m.stop();
+            }
             boom::shutdown();
             modkeys::shutdown();
             live_transcribe::restore_output();

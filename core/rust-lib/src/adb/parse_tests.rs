@@ -6,10 +6,10 @@ use super::*;
 #[test]
 fn battery_with_unknown_codes_keeps_them_verbatim() {
     let (level, status, health, temp, volt) =
-        parse_battery("  level: 57\n  status: 9\n  health: 7\n  temperature: 315\n  voltage: 4123\n");
+        parse_battery("  level: 57\n  status: 9\n  health: 8\n  temperature: 315\n  voltage: 4123\n");
     assert_eq!(level, Some(57));
     assert_eq!(status, "9");
-    assert_eq!(health, "7");
+    assert_eq!(health, "8");
     assert_eq!(temp, Some(31.5));
     assert_eq!(volt, Some(4123));
 }
@@ -24,8 +24,9 @@ fn battery_without_fields_is_empty_not_zero() {
 #[test]
 fn battery_full_and_overheat_have_names() {
     let (_, status, health, _, _) = parse_battery("status: 5\nhealth: 3\n");
-    assert_eq!(status, "Voll");
-    assert_eq!(health, "Überhitzt");
+    // Codes, not text: the frontend translates them.
+    assert_eq!(status, "full");
+    assert_eq!(health, "overheat");
 }
 
 #[test]

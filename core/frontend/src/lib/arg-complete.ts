@@ -184,10 +184,15 @@ export const ARG_TREES: Partial<Record<CommandKind, ArgNode>> = {
   "8bit": retro("8bit"),
   "16bit": retro("16bit"),
   adb: [
-    { value: "pair", hint: "arg.adb_pair" },
-    { value: "remote", hint: "arg.adb_remote" },
+    { value: "koppeln", hint: "arg.adb_pair" },
+    { value: "steuern", hint: "arg.adb_control" },
+    { value: "fernbedienung", hint: "arg.adb_remote" },
     { value: "apps", hint: "arg.adb_apps" },
-    { value: "wifi", hint: "arg.adb_wifi" },
+    { value: "spiegeln", hint: "arg.adb_mirror" },
+    { value: "screenshot", hint: "arg.adb_screenshot" },
+    { value: "aufnahme", hint: "arg.adb_record" },
+    { value: "installieren", hint: "arg.adb_install" },
+    { value: "neustart", hint: "arg.adb_reboot" },
   ],
   snitch: [{ value: "map", hint: "arg.snitch_map" }],
   shazam: [

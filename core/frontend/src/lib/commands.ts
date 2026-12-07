@@ -528,10 +528,18 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
   {
     kind: "adb",
     keyword: "adb",
-    syntax: "adb [pair|remote|apps|wifi]",
+    syntax: "adb [koppeln|steuern|fernbedienung|apps|spiegeln|installieren|…]",
     description:
-      "Control an Android device: pair by QR code, dashboard, toggles, remote, screenshot, apps, WiFi ADB",
-    description_de: "Android-Gerät steuern: per QR-Code koppeln, Dashboard, Toggles, Fernbedienung, Screenshot, Apps, WLAN-ADB",
+      "Control an Android phone: pair by QR code, dashboard, switches, remote, screenshot, mirroring, apps and APK install",
+    description_de: "Android-Handy steuern: per QR-Code koppeln, Übersicht, Schalter, Fernbedienung, Screenshot, Spiegeln, Apps und APK-Installation",
+    requiresArg: false,
+  },
+  {
+    kind: "adb",
+    keyword: "android",
+    syntax: "android [koppeln|steuern|…]",
+    description: "Android phone control — alias of `adb` (same command).",
+    description_de: "Android-Handy steuern — Alias von `adb` (gleicher Befehl).",
     requiresArg: false,
   },
   // ── loc — lines-of-code statistics ────────────────────────────────

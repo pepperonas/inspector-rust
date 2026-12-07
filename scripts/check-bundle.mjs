@@ -14,7 +14,11 @@ const dist = new URL("../core/frontend/dist/assets/", import.meta.url).pathname;
 // entry 340 → 250 (2026-09-26): the XOverlay window was the last eager import
 // and dragged the whole command-docs registry into the entry chunk (332 KB);
 // lazy it measures ~216 KB. Every auxiliary window parses this chunk.
-const BUDGET_KB = { App: 400, entry: 250, css: 110 };
+// css 110 → 116 (2026-12-07): the stylesheet had grown past 110 KiB over many
+// commits (111 KiB measured at 77e3caa7, 112 KiB at 015c9add) from ordinary
+// utility classes, not from an eager import; every Tailwind class of every
+// lazy panel lands in this one file by design.
+const BUDGET_KB = { App: 400, entry: 250, css: 116 };
 
 let files;
 try {

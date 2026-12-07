@@ -6,6 +6,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.284.0] — 2026-12-07
+
+### Added
+- `adb` (second name `android`) is rebuilt around five views on numbered chips (⌘1–⌘5): Device, Controls, Remote, Apps, Connect.
+- Controls show what the phone reports after every change. New: mobile data, auto brightness, dark mode, screen timeout, rotation, font size, stay awake on the charger, ring and alarm volume, developer options (layout bounds, GPU overdraw, show touches, pointer location, animation speed), demo mode for clean screenshots, and a battery and doze simulation with one reset button.
+- Mirroring through scrcpy: screen or camera, sound, recording to Downloads, phone screen off, a single app on its own virtual display, and keyboard and mouse as real devices. Without scrcpy the panel shows how to install it.
+- Restart menu (normal, recovery, bootloader), each needing two clicks.
+- Remote: media keys, notifications and quick settings, and opening a link on the phone (a link on the Mac clipboard is offered).
+- Apps: version and dates, enable or disable, background restriction, permissions changed one at a time, saving the APK with all its split files, and uninstalling while keeping the data.
+- Installing apps: drop .apk, .apks or .apkm files, several split APKs or a folder anywhere on the panel, or pick them. Install errors are explained in a sentence.
+- The device view adds CPU load, battery health and technology, and copyable serial and build.
+- Typed words open a view or run an action on Enter: `adb steuern`, `adb spiegeln`, `adb installieren`, `adb neustart`, in German or English.
+
+### Changed
+- The Wi-Fi view is now part of Connect, under "Other ways".
+
 ## [0.283.0] — 2026-12-06
 
 ### Added

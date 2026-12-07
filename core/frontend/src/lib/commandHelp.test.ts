@@ -176,11 +176,11 @@ describe("searchDocs", () => {
   });
 
   it("matches ACROSS an inline-Markdown marker (v0.131.0)", () => {
-    // adb's description reads `**Info** — live dashboard …`; searching the raw
+    // adb's description reads `**Gerät** — model, …`; searching the raw
     // string made a query spanning the `**` miss it entirely.
     const adb = allDocs().find((d) => d.command === "adb");
-    expect(adb?.description).toContain("**Info**");
-    expect(searchDocs("info — live").map((d) => d.command)).toContain("adb");
+    expect(adb?.description).toContain("**Gerät**");
+    expect(searchDocs("gerät — model").map((d) => d.command)).toContain("adb");
   });
   it("full-text: tagline/description matches surface, ranked below name hits", () => {
     const hits = searchDocs("clipboard");

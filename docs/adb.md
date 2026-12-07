@@ -16,7 +16,7 @@ verbundenes Android-Gerät sehen und steuern, ohne die große App zu starten.
 
 ## Ohne Kabel koppeln (QR-Code, ab v0.281.0)
 
-`adb pair` (oder `adb` ohne verbundenes Gerät) zeigt einen QR-Code.
+`adb koppeln` (oder `adb` ohne verbundenes Gerät) zeigt einen QR-Code.
 
 1. Handy und Mac im selben WLAN.
 2. Am Handy: Einstellungen → Entwickleroptionen → **Drahtloses Debugging** einschalten.
@@ -48,15 +48,64 @@ Namen auftaucht, wird übersprungen.
 Ein Handy, das adb zweimal listet (einmal als `IP:Port`, einmal unter dem
 mDNS-Namen), erscheint im Panel nur einmal.
 
-## Die fünf Ansichten
+## Die fünf Ansichten (ab v0.284.0)
 
-| Ansicht | Aufruf | Inhalt |
-|---|---|---|
-| **Info** | `adb` | Live-Dashboard (5-s-Poll): Modell, Android-Version, SDK, Auflösung, Uptime · Akku mit Temperatur/Spannung · RAM- und Speicher-Balken · WLAN-SSID/IP/RSSI. Dazu **Screenshot** und **Bildschirmaufnahme**. |
-| **Steuern** | Chip im Panel | WLAN/Bluetooth/Flugmodus/Nicht-stören (an/aus), Helligkeit (0–255), Medien-Lautstärke (0–15), Display wecken/aus/sperren. |
-| **Remote** | `adb remote` | Navigationstasten (Home/Back/Recents/Power/Volume…), D-Pad mit OK/Enter, Text senden, Tap und Swipe auf Koordinaten. |
-| **Apps** | `adb apps` | Installierte Pakete durchsuchen (System-Apps zuschaltbar), Start / Stoppen / Daten löschen / Deinstallieren — destruktives mit nativer Bestätigung. |
-| **WLAN** | `adb wifi` | USB-Gerät auf TCP/IP schalten (`adb tcpip 5555`), IP wird automatisch erkannt und verbunden — danach kann das Kabel ab. Alternativ direkte `ip:port`-Verbindung, Trennen pro Gerät. |
+`adb` oder `android`, dann Chips oder **⌘1–⌘5**. Ein Wort hinter dem Befehl
+öffnet eine Ansicht oder löst beim Enter eine Aktion aus (deutsch oder
+englisch, Wortanfänge reichen): `adb steuern`, `adb fernbedienung`,
+`adb apps`, `adb koppeln`, `adb spiegeln`, `adb screenshot`, `adb aufnahme`,
+`adb installieren`, `adb neustart`.
+
+| Ansicht | Inhalt |
+|---|---|
+| **Gerät** | Modell, Android-Version, SDK, Auflösung, Laufzeit, kopierbare Seriennummer und Build · Akku mit Zustand, Gesundheit, Temperatur, Spannung, Technik · CPU, RAM, Speicher (Balken grün → gelb → rot) · WLAN. Darüber die Aktionsleiste: **Screenshot**, **Aufnahme**, **Spiegeln**, **Neustart**. |
+| **Steuern** | Jeder Schalter liest nach dem Setzen neu und zeigt, was das Handy meldet. Verbindungen (WLAN, Bluetooth, mobile Daten, Flugmodus, Nicht stören) · Bildschirm (Helligkeit, Auto-Helligkeit, Dunkelmodus, Wach beim Laden, Timeout, Drehung, Schriftgröße, wecken/aus/sperren) · Ton (Medien, Klingeln, Wecker) · Entwickler (Layoutgrenzen, GPU-Überzeichnung, Tippen anzeigen, Zeigerposition, Animationen, Demo-Modus) · Simulation (Akku-Pegel melden, Stecker ziehen, laden, Ruhemodus erzwingen, zurücksetzen). |
+| **Fernbedienung** | Navigation, D-Pad, Medientasten, Benachrichtigungen und Schnelleinstellungen aufklappen, Text (ASCII), **Link auf dem Handy öffnen** (ein Link aus der Mac-Zwischenablage wird angeboten), Tippen und Wischen auf Koordinaten. |
+| **Apps** | Suche mit Version, Start, Stopp, App-Info am Handy, aktivieren/deaktivieren, Hintergrund einschränken, **Berechtigungen einzeln** schalten, **APK sichern** (alle Split-Dateien), Daten löschen, deinstallieren (auch mit „Daten behalten“). |
+| **Koppeln** | QR-Code oder Kopplungscode (siehe oben); unter „Andere Wege“ USB → WLAN (`adb tcpip 5555`) und Verbinden per IP. |
+
+### Befehle, die dahinter laufen
+
+| Funktion | Gerätebefehl |
+|---|---|
+| Zustand lesen | ein `adb shell`-Aufruf mit `settings get …`, `cmd uimode night`, `getprop debug.*`, `media volume --get`, `dumpsys battery`, `dumpsys deviceidle get deep` |
+| Mobile Daten | `svc data enable/disable` |
+| Timeout | `settings put system screen_off_timeout <ms>` |
+| Drehung | `accelerometer_rotation` + `user_rotation` |
+| Dunkelmodus | `cmd uimode night yes/no` |
+| Schriftgröße | `settings put system font_scale` |
+| Wach beim Laden | `settings put global stay_on_while_plugged_in 7/0` |
+| Layoutgrenzen / Überzeichnung | `setprop debug.layout` / `debug.hwui.overdraw` + `service call activity 1599295570` |
+| Animationen | `window_/transition_/animator_duration_scale` |
+| Demo-Modus | `sysui_demo_allowed 1` + `am broadcast -a com.android.systemui.demo` (Uhr 12:00, volle Balken, keine Benachrichtigungssymbole) |
+| Akku-Simulation | `dumpsys battery set level/ac/status`, `unplug`, `reset` |
+| Ruhemodus | `dumpsys deviceidle force-idle` / `unforce` |
+| Link öffnen | `am start -a android.intent.action.VIEW -d '<link>'` |
+| Berechtigung | `pm grant/revoke <paket> <recht>` — immer nur das eine angeklickte |
+| Hintergrund | `cmd appops set <paket> RUN_ANY_IN_BACKGROUND ignore/allow` |
+| APK sichern | `pm path <paket>` → jede Datei mit `adb pull` |
+| Installieren | `adb install -r` · mehrere APKs/Ordner: `adb install-multiple -r` · `.apks`/`.apkm`/`.xapk`: entpacken, dann `install-multiple` |
+| Neustart | `adb reboot [recovery|bootloader]` |
+
+## Spiegeln (scrcpy)
+
+Spiegeln nutzt [scrcpy](https://github.com/Genymobile/scrcpy) — einmal
+`brew install scrcpy`; fehlt es, zeigt die Karte den Befehl zum Kopieren.
+Optionen (werden gemerkt): Bildschirm oder **Kamera** (scrcpy 2.2+,
+Android 12+), Ton (Android 11+), Aufnahme nach Downloads, Handy-Bildschirm aus,
+wach halten, Größe, **echte Tastatur/Maus** (scrcpy 2.4+, Umlaute und Kürzel
+gehen) und **nur eine App** auf einer eigenen virtuellen Anzeige (scrcpy 3+ —
+das Handy bleibt dabei bedienbar). Optionen, die die installierte Version
+nicht kennt, werden nicht angeboten. scrcpy bekommt das adb von IR über die
+Umgebungsvariable `ADB`, es startet also keinen zweiten adb-Server.
+
+## Apps installieren
+
+Dateien aufs Popup ziehen (es bleibt dabei offen) oder „APK installieren“:
+eine `.apk`, ein `.apks`/`.apkm`/`.xapk`-Paket, mehrere `.apk`-Dateien einer
+App oder ein Ordner damit (genau das, was „APK sichern“ bei Split-Apps
+erzeugt). Fehlercodes wie `INSTALL_FAILED_VERSION_DOWNGRADE` werden als Satz
+erklärt.
 
 ## Screenshot & Aufnahme
 
@@ -73,14 +122,19 @@ mDNS-Namen), erscheint im Panel nur einmal.
   mit Hinweis ab, statt kaputte Zeichen zu senden.
 - Bluetooth-Toggle via `svc bluetooth` funktioniert nicht auf jeder
   Android-Version (herstellerabhängig eingeschränkt).
-- Logcat-Viewer, Bluetooth-HCI-Analyzer, Datei-Browser und Settings-Browser
-  bleiben bewusst in **ADBOSS** — dafür braucht es ein volles Fenster.
+- Logcat, Dateien, Shell, Einstellungs-Browser, Leistung und Bluetooth
+  folgen in einem eigenen Fenster („Android-Werkbank“).
+- Simulationen (Akku, Ruhemodus, Demo-Modus) bleiben am Handy aktiv, bis
+  zurückgesetzt wird; solange zeigt „Steuern“ ein gelbes Banner mit
+  „Alles zurücksetzen“.
+- `cmd clipboard` (Text in die Handy-Zwischenablage) ist seit Android 10 für
+  adb gesperrt — deshalb gibt es dafür keinen Knopf.
 - Alle Werte werden vor jedem Shell-Aufruf strikt validiert (Paketnamen,
   Keycodes, Koordinaten-Ranges, IP:Port) — Shell-Metazeichen kommen nie durch.
 
 ## Sicherheit
 
 Jede Geräte-Interaktion läuft über die von ADBOSS erprobten Kommandoformen.
-Text-Eingaben werden POSIX-korrekt gequotet (`'\''`-Form — Backslash-Escaping
+Text-Eingaben, Links und alle freien Werte werden POSIX-korrekt gequotet (`sh_quote`) (`'\''`-Form — Backslash-Escaping
 existiert in Single-Quotes nicht und wäre eine Injection-Lücke gewesen;
 Sicherheitsreview 2026-08-24, per Test gepinnt).

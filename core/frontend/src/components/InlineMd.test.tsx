@@ -68,7 +68,7 @@ describe("the doc registry renders without raw markers", () => {
     expect(adb, "adb doc exists").toBeTruthy();
     const { container } = render(<InlineMd text={adb!.description} />);
     const bold = [...container.querySelectorAll("strong")].map((e) => e.textContent);
-    expect(bold).toContain("Info");
+    expect(bold).toContain("Gerät");
     expect(container.textContent).not.toContain("**");
   });
 });

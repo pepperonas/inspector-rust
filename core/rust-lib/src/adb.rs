@@ -30,9 +30,13 @@
 //! seconds on a sleeping WiFi device — `run` enforces a hard timeout via a
 //! watchdog so a wedged adb can never hang a worker forever).
 
+pub mod apps;
+pub mod control;
 pub mod devices;
 pub mod ipc;
+pub mod mirror;
 pub mod pair;
+pub mod tools_ipc;
 #[cfg(test)]
 mod parse_tests;
 
@@ -135,6 +139,15 @@ fn shell(serial: &str, command: &str, timeout: Duration) -> Result<String, Strin
 }
 
 // ── Validators (injection safety — pure, tested) ────────────────────────────
+
+/// POSIX single-quote a value for the device shell: `'…'`, with each `'`
+/// closed, escaped and reopened (`'\''`). Inside single quotes nothing else
+/// is special, so `;`, `$(…)`, backticks and spaces stay literal. Every
+/// free-text value that reaches `adb shell` (paths, setting values, links)
+/// goes through this.
+pub fn sh_quote(v: &str) -> String {
+    format!("'{}'", v.replace('\'', "'\\''"))
+}
 
 /// Android package names: letters, digits, dots, underscores. Anything else
 /// (spaces, quotes, `;`, `$(`, …) is rejected before it can reach a shell.
@@ -270,6 +283,10 @@ pub struct AdbDashboard {
     pub dpi: String,
     pub brightness: Option<i64>,
     pub volume_media: Option<i64>,
+    pub serial: String,
+    pub battery_tech: String,
+    /// Whole-device CPU load in percent (from `top`).
+    pub cpu_pct: Option<f64>,
 }
 
 /// Battery fields from `dumpsys battery` — ADBOSS' status/health maps,
@@ -285,19 +302,20 @@ pub fn parse_battery(out: &str) -> (Option<i64>, String, String, Option<f64>, Op
             "level" => level = v.parse().ok(),
             "status" => {
                 status = match v {
-                    "2" => "Lädt".into(),
-                    "3" => "Entlädt".into(),
-                    "4" => "Lädt nicht".into(),
-                    "5" => "Voll".into(),
+                    "2" => "charging".into(),
+                    "3" => "discharging".into(),
+                    "4" => "not_charging".into(),
+                    "5" => "full".into(),
                     other => other.into(),
                 }
             }
             "health" => {
                 health = match v {
-                    "2" => "Gut".into(),
-                    "3" => "Überhitzt".into(),
-                    "4" => "Defekt".into(),
-                    "5" => "Überspannung".into(),
+                    "2" => "good".into(),
+                    "3" => "overheat".into(),
+                    "4" => "dead".into(),
+                    "5" => "over_voltage".into(),
+                    "7" => "cold".into(),
                     other => other.into(),
                 }
             }
@@ -307,6 +325,44 @@ pub fn parse_battery(out: &str) -> (Option<i64>, String, String, Option<f64>, Op
         }
     }
     (level, status, health, temp, volt)
+}
+
+/// `technology: Li-ion` from `dumpsys battery`.
+pub fn parse_battery_tech(out: &str) -> String {
+    out.lines()
+        .find_map(|l| l.trim().strip_prefix("technology:"))
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default()
+}
+
+/// Whole-device CPU load from `top -b -n 1`. Toybox prints
+/// `800%cpu  12%user 0%nice 20%sys 760%idle …` (100 % per core); older tops
+/// print `User 5%, System 3%`.
+pub fn parse_top_cpu(out: &str) -> Option<f64> {
+    for line in out.lines() {
+        let l = line.trim();
+        if l.contains("%cpu") && l.contains("%idle") {
+            let num = |suffix: &str| -> Option<f64> {
+                l.split_whitespace()
+                    .find_map(|w| w.strip_suffix(suffix))
+                    .and_then(|n| n.parse::<f64>().ok())
+            };
+            let total = num("%cpu")?;
+            let idle = num("%idle")?;
+            if total > 0.0 {
+                return Some(((total - idle) / total * 100.0).clamp(0.0, 100.0));
+            }
+        }
+        if let (Some(u), Some(sy)) = (l.find("User "), l.find("System ")) {
+            let grab = |i: usize, skip: usize| -> Option<f64> {
+                l[i + skip..].split('%').next()?.trim().parse().ok()
+            };
+            if let (Some(a), Some(b)) = (grab(u, 5), grab(sy, 7)) {
+                return Some((a + b).clamp(0.0, 100.0));
+            }
+        }
+    }
+    None
 }
 
 /// `MemTotal`/`MemAvailable` in kB (ADBOSS `parse_meminfo`).
@@ -407,8 +463,10 @@ pub fn dashboard(serial: &str) -> Result<AdbDashboard, String> {
         android_version: getprop("ro.build.version.release"),
         sdk: getprop("ro.build.version.sdk"),
         build_id: getprop("ro.build.display.id"),
+        serial: getprop("ro.serialno"),
         ..Default::default()
     };
+    d.cpu_pct = shell(serial, "top -b -n 1 -m 1", T_SLOW).ok().and_then(|o| parse_top_cpu(&o));
     if let Ok(up) = shell(serial, "cat /proc/uptime", T_FAST) {
         d.uptime_secs = up
             .split_whitespace()
@@ -424,6 +482,7 @@ pub fn dashboard(serial: &str) -> Result<AdbDashboard, String> {
         d.battery_health = health;
         d.battery_temp_c = temp;
         d.battery_voltage_mv = volt;
+        d.battery_tech = parse_battery_tech(&b);
     }
     if let Ok(m) = shell(serial, "cat /proc/meminfo", T_FAST) {
         (d.mem_total_kb, d.mem_used_kb) = parse_meminfo(&m);
@@ -463,51 +522,14 @@ pub fn parse_volume_get(out: &str) -> Option<i64> {
     num.parse().ok()
 }
 
-// ── Controls (command forms 1:1 from ADBOSS) ────────────────────────────────
+// ── Controls ─────────────────────────────────────────────────────────────────
 
-/// A control mutation. The enum keeps the IPC surface at ONE command and the
-/// shell strings in ONE audited place.
+/// The command inventory lives in [`control`] (with read-back).
+#[cfg(test)]
+use control::control_commands;
+
 pub fn set_control(serial: &str, what: &str, value: i64) -> Result<(), String> {
-    if !valid_serial(serial) {
-        return Err("invalid serial".into());
-    }
-    let cmds: Vec<String> = control_commands(what, value)?;
-    for c in cmds {
-        shell(serial, &c, T_FAST)?;
-    }
-    Ok(())
-}
-
-/// Pure: control name + value → the shell command(s) to run (tested — this IS
-/// the ADBOSS command inventory, pinned so it can't drift).
-pub fn control_commands(what: &str, value: i64) -> Result<Vec<String>, String> {
-    let on = value != 0;
-    Ok(match what {
-        "brightness" => {
-            let v = value.clamp(0, 255);
-            vec![
-                "settings put system screen_brightness_mode 0".into(),
-                format!("settings put system screen_brightness {v}"),
-            ]
-        }
-        "volume_media" => vec![format!("media volume --stream 3 --set {} --show", value.clamp(0, 15))],
-        "volume_ring" => vec![format!("media volume --stream 2 --set {} --show", value.clamp(0, 15))],
-        "volume_alarm" => vec![format!("media volume --stream 4 --set {} --show", value.clamp(0, 15))],
-        "wifi" => vec![format!("svc wifi {}", if on { "enable" } else { "disable" })],
-        "bluetooth" => vec![format!("svc bluetooth {}", if on { "enable" } else { "disable" })],
-        "airplane" => vec![
-            format!("settings put global airplane_mode_on {}", i64::from(on)),
-            format!(
-                "am broadcast -a android.intent.action.AIRPLANE_MODE --ez state {}",
-                if on { "true" } else { "false" }
-            ),
-        ],
-        "dnd" => vec![format!("settings put global zen_mode {}", if on { 2 } else { 0 })],
-        "screen_wake" => vec!["input keyevent KEYCODE_WAKEUP".into()],
-        "screen_sleep" => vec!["input keyevent KEYCODE_SLEEP".into()],
-        "screen_lock" => vec!["input keyevent KEYCODE_POWER".into()],
-        other => return Err(format!("unknown control: {other}")),
-    })
+    control::set_and_read(serial, what, value).map(|_| ())
 }
 
 // ── Remote input ────────────────────────────────────────────────────────────
@@ -827,10 +849,39 @@ mod tests {
                    status: 2\n  health: 2\n  level: 85\n  voltage: 4123\n  temperature: 273\n";
         let (level, status, health, temp, volt) = parse_battery(out);
         assert_eq!(level, Some(85));
-        assert_eq!(status, "Lädt");
-        assert_eq!(health, "Gut");
+        assert_eq!(status, "charging", "a code the frontend translates");
+        assert_eq!(health, "good");
         assert_eq!(temp, Some(27.3)); // wire format is tenths of °C
         assert_eq!(volt, Some(4123));
+    }
+
+    #[test]
+    fn battery_technology() {
+        assert_eq!(parse_battery_tech("  technology: Li-ion\n"), "Li-ion");
+    }
+
+    #[test]
+    fn cpu_load_from_both_top_formats() {
+        let toybox = "Tasks: 812 total\n  Mem: 7.4G total\n800%cpu  40%user   0%nice  40%sys 720%idle   0%iow\n";
+        assert_eq!(parse_top_cpu(toybox), Some(10.0));
+        assert_eq!(parse_top_cpu("User 5%, System 3%, IOW 0%, IRQ 0%\n"), Some(8.0));
+        assert_eq!(parse_top_cpu("nothing"), None);
+    }
+
+    #[test]
+    fn sh_quote_keeps_everything_literal() {
+        assert_eq!(sh_quote("a b"), "'a b'");
+        assert_eq!(sh_quote("it's"), "'it'\\''s'");
+        assert_eq!(sh_quote("$(reboot);`id`"), "'$(reboot);`id`'");
+        // Round trip through a real POSIX shell: the value comes back verbatim.
+        for v in ["plain", "it's", "a'b'c", "$(id)", "x; rm -rf /", "\\n", "'", "''"] {
+            let out = std::process::Command::new("sh")
+                .arg("-c")
+                .arg(format!("printf %s {}", sh_quote(v)))
+                .output()
+                .unwrap();
+            assert_eq!(String::from_utf8_lossy(&out.stdout), v, "{v:?}");
+        }
     }
 
     #[test]

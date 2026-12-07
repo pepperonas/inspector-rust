@@ -45,7 +45,8 @@ const TrimPanel = lazy(() => import("./components/TrimPanel").then((m) => ({ def
 const StatsPanel = lazy(() => import("./components/StatsPanel").then((m) => ({ default: m.StatsPanel })));
 const LocPanel = lazy(() => import("./components/LocPanel").then((m) => ({ default: m.LocPanel })));
 const PagespeedPanel = lazy(() => import("./components/PagespeedPanel").then((m) => ({ default: m.PagespeedPanel })));
-import type { AdbView } from "./components/AdbPanel";
+import type { AdbRequest } from "./components/AdbPanel";
+import { ADB_SUB_ROWS, adbTarget, adbTargetLabel } from "./lib/adb-target";
 const AdbPanel = lazy(() => import("./components/AdbPanel").then((m) => ({ default: m.AdbPanel })));
 const DiskPanel = lazy(() => import("./components/DiskPanel").then((m) => ({ default: m.DiskPanel })));
 const BluetoothCapturePanel = lazy(() => import("./components/BluetoothCapturePanel").then((m) => ({ default: m.BluetoothCapturePanel })));
@@ -529,7 +530,7 @@ function App() {
   // preselects the view (`adb remote` / `adb apps` / `adb wifi`).
   const [adbMode, setAdbMode] = useState(false);
   const [adbFocus, setAdbFocus] = useState(false);
-  const [adbView, setAdbView] = useState<AdbView>("info");
+  const [adbRequest, setAdbRequest] = useState<AdbRequest>({ view: "device", n: 0 });
   // disk/daisy mode (v0.120.0) — DaisyDisk-style usage sunburst. The arg is a
   // path override; bare `disk` scans the home dir.
   const [speedtestMode, setSpeedtestMode] = useState(false);
@@ -2504,16 +2505,7 @@ function App() {
         hint = t("cmd.mailcheck.hint");
         break;
       case "adb": {
-        const v = arg.trim().toLowerCase();
-        label = v.startsWith("pair") || v.startsWith("koppel") || v.startsWith("qr")
-          ? t("cmd.adb.pair")
-          : v.startsWith("remote")
-          ? t("cmd.adb.remote")
-          : v.startsWith("app")
-            ? t("cmd.adb.apps")
-            : v.startsWith("wifi") || v.startsWith("wlan")
-              ? t("cmd.adb.wifi")
-              : t("cmd.adb.label");
+        label = adbTargetLabel(adbTarget(arg));
         hint = t("cmd.adb.hint");
         break;
       }
@@ -3271,12 +3263,7 @@ function App() {
   // an arg the main row already names the target view.
   const adbSubEntries: ListEntry[] = useMemo(() => {
     if (!isAdbCmd || (parsedCommand?.arg ?? "").trim() !== "") return [];
-    return [
-      { keyword: "adb pair", description: t("cmd.adb.sub_pair") },
-      { keyword: "adb remote", description: t("cmd.adb.sub_remote") },
-      { keyword: "adb apps", description: t("cmd.adb.sub_apps") },
-      { keyword: "adb wifi", description: t("cmd.adb.sub_wifi") },
-    ].map((e) => ({
+    return ADB_SUB_ROWS.map((r) => ({ keyword: `adb ${r.word}`, description: t(r.key) })).map((e) => ({
       kind: "command-suggestion" as const,
       data: { keyword: e.keyword, syntax: e.keyword, description: e.description, completion: e.keyword },
     }));
@@ -5332,19 +5319,9 @@ function App() {
         setMailcheckFocus(true);
         return true;
       } else if (commandKind === "adb") {
-        // Android control panel; the arg picks the view (remote/apps/wifi).
-        const view = arg.trim().toLowerCase();
-        setAdbView(
-          view.startsWith("pair") || view.startsWith("koppel") || view.startsWith("qr")
-            ? "pair"
-            : view.startsWith("remote")
-            ? "remote"
-            : view.startsWith("app")
-              ? "apps"
-              : view.startsWith("wifi") || view.startsWith("wlan")
-                ? "wifi"
-                : "info",
-        );
+        // Android panel; the arg picks a view or asks for an action.
+        const target = adbTarget(arg);
+        setAdbRequest((r) => ({ view: target.view, action: target.action, n: r.n + 1 }));
         setAdbMode(true);
         setAdbFocus(true);
         return true;
@@ -6540,7 +6517,7 @@ function App() {
                 ) : adbMode ? (
                   <div className="md3-pop-in h-full">
                     <AdbPanel
-                      initialView={adbView}
+                      request={adbRequest}
                       focused={adbFocus}
                       onExit={() => {
                         setAdbMode(false);

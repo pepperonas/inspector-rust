@@ -29,8 +29,8 @@ pub const ERR_BUSY: &str = "adb.files.busy";
 
 const T_LIST: Duration = Duration::from_secs(20);
 const T_OP: Duration = Duration::from_secs(60);
-/// Where a root download is staged so adb can read it.
-const ROOT_STAGE: &str = "/data/local/tmp";
+/// Root downloads are staged in a fresh `mktemp -d` folder under here.
+const ROOT_STAGE_PREFIX: &str = "/data/local/tmp/ir-xfer.";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Entry {
@@ -472,18 +472,19 @@ pub fn start_pull(
                 let _ = app.emit(EVENT, &p);
                 // Root: copy to a readable place first.
                 let (from, staged) = if root {
-                    let stage = format!("{ROOT_STAGE}/ir-xfer-{job}-{i}");
-                    let cmd = format!(
-                        "rm -rf {s} && cp -r {f} {s} && chmod -R a+rX {s}",
-                        s = sh_quote(&stage),
-                        f = sh_quote(&src)
-                    );
-                    if let Err(e) = shell(&serial, &cmd, true, Duration::from_secs(600)) {
-                        p.phase = "failed".into();
-                        p.error = Some(classify_error(&e));
-                        break;
-                    }
-                    (stage.clone(), Some(stage))
+                    let stage = match shell(&serial, &root_stage_command(&src), true, Duration::from_secs(600))
+                        .map_err(|e| classify_error(&e))
+                        .and_then(|out| parse_stage(&out).ok_or_else(|| ERR_DENIED.to_string()))
+                    {
+                        Ok(d) => d,
+                        Err(e) => {
+                            p.phase = "failed".into();
+                            p.error = Some(e);
+                            break;
+                        }
+                    };
+                    let item = format!("{stage}/x");
+                    (item, Some(stage))
                 } else {
                     (src.clone(), None)
                 };
@@ -505,7 +506,7 @@ pub fn start_pull(
                     }
                     Err(e) => Outcome::Failed(e),
                 };
-                if let Some(s) = staged {
+                if let Some(s) = staged.filter(|s| parse_stage(&format!("IR_STAGE={s}")).is_some()) {
                     let _ = shell(&serial, &format!("rm -rf {}", sh_quote(&s)), true, T_OP);
                 }
                 match outcome {
@@ -531,7 +532,7 @@ pub fn start_pull(
                 match kind {
                     "open" => {
                         if let Some(f) = p.paths.first() {
-                            let _ = Command::new("open").arg(f).spawn();
+                            open_pulled(Path::new(f));
                         }
                     }
                     _ => {
@@ -546,6 +547,65 @@ pub fn start_pull(
         })
         .map_err(|e| e.to_string())?;
     Ok(job)
+}
+
+/// The root download as one device shell script: a private `mktemp -d`
+/// folder (0700), the copy inside it, owned by the `shell` user (whom adb
+/// runs as) and closed to everyone else; on any failure the folder goes.
+/// Prints `IR_STAGE=<dir>` on success.
+pub fn root_stage_command(src: &str) -> String {
+    format!(
+        "d=$(mktemp -d {prefix}XXXXXX) || exit 1; \
+         if cp -r {src} \"$d/x\" && chown -R shell:shell \"$d\" && chmod -R u+rwX,go-rwx \"$d\"; \
+         then echo \"IR_STAGE=$d\"; else rm -rf \"$d\"; exit 1; fi",
+        prefix = ROOT_STAGE_PREFIX,
+        src = sh_quote(src)
+    )
+}
+
+/// The staging folder from the script's output — only one of ours
+/// (`/data/local/tmp/ir-xfer.<random>`), so cleanup can never aim elsewhere.
+pub fn parse_stage(out: &str) -> Option<String> {
+    let d = out.lines().find_map(|l| l.trim().strip_prefix("IR_STAGE="))?;
+    let rest = d.strip_prefix(ROOT_STAGE_PREFIX)?;
+    (!rest.is_empty() && rest.chars().all(|c| c.is_ascii_alphanumeric())).then(|| d.to_string())
+}
+
+/// Files that start something when opened (apps, scripts, installers,
+/// links). A file from the phone is never launched blindly: these are only
+/// shown in Finder.
+pub fn launches_code(name: &str) -> bool {
+    const RISKY: [&str; 26] = [
+        "app", "command", "tool", "terminal", "sh", "zsh", "bash", "csh", "py", "pl", "rb", "pkg", "mpkg", "dmg",
+        "jar", "scpt", "scptd", "applescript", "workflow", "action", "fileloc", "inetloc", "webloc", "url",
+        "prefpane", "mobileconfig",
+    ];
+    let lower = name.to_lowercase();
+    // A folder ending in `.app` is a bundle; no extension means a possible binary.
+    match lower.rsplit_once('.') {
+        Some((_, ext)) => RISKY.contains(&ext),
+        None => true,
+    }
+}
+
+/// Mark a pulled file as downloaded (Gatekeeper treats it like a browser
+/// download), then open it — or, for anything that launches code, only show
+/// it in Finder.
+fn open_pulled(p: &Path) {
+    let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    #[cfg(target_os = "macos")]
+    {
+        let stamp = format!("0081;{:x};InspectorRust;", chrono::Utc::now().timestamp());
+        let _ = Command::new("/usr/bin/xattr")
+            .args(["-w", "com.apple.quarantine", &stamp])
+            .arg(p)
+            .status();
+    }
+    if p.is_dir() || launches_code(name) {
+        crate::commands::reveal_in_file_manager(p);
+    } else {
+        let _ = Command::new("open").arg(p).spawn();
+    }
 }
 
 fn remove_local(p: &Path) {
@@ -727,6 +787,35 @@ crw-------  1 root        root                 239,   4 2023-11-11 09:26 0:0:0:0
         assert_eq!(classify_error("ls: /etc/hosts/: Not a directory"), ERR_NOT_DIR);
         assert_eq!(parse_du_k("353639\t/sdcard/Download\n"), Some(353639 * 1024));
         assert_eq!(parse_du_k("du: x: Permission denied\n12\t/x\n"), Some(12 * 1024));
+    }
+
+    #[test]
+    fn root_staging_is_private_and_cleanup_stays_ours() {
+        let c = root_stage_command("/data/x'y");
+        assert!(c.contains("mktemp -d /data/local/tmp/ir-xfer.XXXXXX"));
+        assert!(c.contains("chmod -R u+rwX,go-rwx"));
+        assert!(!c.contains("a+r"));
+        assert!(c.contains("rm -rf \"$d\"; exit 1"));
+        assert!(c.contains(&sh_quote("/data/x'y")));
+        // Valid shell, also after the `su -c '…'` wrapping.
+        for script in [c.clone(), as_root(&c, true).trim_start_matches("su -c ").to_string()] {
+            let st = std::process::Command::new("sh").args(["-n", "-c", &script]).status().unwrap();
+            assert!(st.success(), "{script}");
+        }
+        assert_eq!(parse_stage("IR_STAGE=/data/local/tmp/ir-xfer.Ab12Cd\n").as_deref(), Some("/data/local/tmp/ir-xfer.Ab12Cd"));
+        for bad in ["IR_STAGE=/data", "IR_STAGE=/data/local/tmp/ir-xfer.", "IR_STAGE=/data/local/tmp/ir-xfer.a/../..", "nothing"] {
+            assert_eq!(parse_stage(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn launchers_are_shown_not_opened() {
+        for n in ["Run.command", "x.app", "Setup.PKG", "a.webloc", "tool.jar", "script.sh", "binary"] {
+            assert!(launches_code(n), "{n}");
+        }
+        for n in ["photo.jpg", "doc.pdf", "notes.txt", "song.mp3"] {
+            assert!(!launches_code(n), "{n}");
+        }
     }
 
     #[test]

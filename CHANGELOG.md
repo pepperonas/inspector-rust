@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.287.1] — 2026-12-07
+
+### Security
+- Opening a file from the phone no longer launches apps, scripts, installers or link files: those are only shown in Finder, and every opened file is marked as downloaded (quarantine), so Gatekeeper checks it like a browser download.
+- Root downloads are staged in a private, randomly named folder owned by the adb user instead of a world-readable copy, and the folder is removed on every path, including a failed copy.
+
 ## [0.287.0] — 2026-12-07
 
 ### Added

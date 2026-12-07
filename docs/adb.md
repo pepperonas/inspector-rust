@@ -120,7 +120,7 @@ des Handys (sonst `/sdcard`).
 - Tastatur: ↑↓ wählen, Enter öffnet (Ordner betreten, Datei mit der Mac-App
   öffnen), ⌫ eine Ebene höher, Leertaste markiert, ⌘A alle, F2 umbenennen.
 - **Herunterladen** (`adb pull -a`) nach `~/Downloads`, bei belegtem Namen
-  `name 2.ext`; **Öffnen** lädt in einen Cache-Ordner und öffnet die Datei.
+  `name 2.ext`; **Öffnen** lädt in einen Cache-Ordner, markiert die Datei als Download (Quarantäne, Gatekeeper prüft sie) und öffnet sie; Apps, Skripte, Installer und Link-Dateien werden nur im Finder gezeigt, nie gestartet.
 - **Hochladen** per Knopf oder Ziehen aus dem Finder in den angezeigten
   Ordner; belegte Namen werden zu `name 2.ext`, am Handy wird nichts
   überschrieben.
@@ -134,7 +134,7 @@ des Handys (sonst `/sdcard`).
   Abbrechen entfernt die halbe Kopie.
 - Ohne root liest adb nur den gemeinsamen Speicher; `/data` meldet „Kein
   Zugriff“. Mit root (`su` vorhanden) erscheint ein Schalter: Aktionen laufen
-  über `su -c`, Downloads werden vorher nach `/data/local/tmp` kopiert.
+  über `su -c`, Downloads werden vorher in einen privaten Ordner (`mktemp -d` unter `/data/local/tmp`, nur für den adb-Nutzer lesbar) kopiert, der danach immer wieder gelöscht wird.
 - Alle Pfade gehen nur über `sh_quote` in die Handy-Shell, an `adb pull/push`
   als einzelne Argumente.
 

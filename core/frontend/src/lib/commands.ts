@@ -587,10 +587,10 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
   {
     kind: "timer",
     keyword: "timer",
-    syntax: "timer <N>[s|min|h]",
+    syntax: "timer <N>[s|min|h] [label]",
     description:
-      "Timer + visual/audio notification. e.g. `timer 12` (12 min) · `timer 30s` · `timer 2h`",
-    description_de: "Timer + visuelle/akustische Benachrichtigung. z. B. `timer 12` (12 Min.) · `timer 30s` · `timer 2h`",
+      "Timer + alarm. e.g. `timer 12` (12 min) · `timer 25min Tee` · `timer 1h30m`",
+    description_de: "Timer + Alarm. z. B. `timer 12` (12 Min.) · `timer 25min Tee` · `timer 1h30m`",
     requiresArg: true,
   },
   // ── Benchmark (two spellings, one command — the countdown/timer pattern) ──
@@ -798,10 +798,18 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
   {
     kind: "alarm",
     keyword: "alarm",
-    syntax: "alarm <HH:MM>",
+    syntax: "alarm [day|date] <HH:MM> [label]",
     description:
-      "Alarm at a clock time (next occurrence). e.g. `alarm 3:00` (3 AM) · `alarm 15:15`",
-    description_de: "Alarm zu einer Uhrzeit (nächstes Vorkommen). z. B. `alarm 3:00` · `alarm 15:15`",
+      "Alarm at a clock time or date. e.g. `alarm 7:30` · `alarm morgen 7:30 Zahnarzt` · `alarm 24.12. 18:00`",
+    description_de: "Wecker zu Uhrzeit oder Datum. z. B. `alarm 7:30` · `alarm morgen 7:30 Zahnarzt` · `alarm 24.12. 18:00`",
+    requiresArg: true,
+  },
+  {
+    kind: "alarm",
+    keyword: "wecker",
+    syntax: "wecker [Tag|Datum] <HH:MM> [Name]",
+    description: "Alarm — alias of `alarm`.",
+    description_de: "Wecker — Alias von `alarm`.",
     requiresArg: true,
   },
   // ── Password generator ────────────────────────────────────────────

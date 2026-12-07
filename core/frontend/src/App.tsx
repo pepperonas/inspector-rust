@@ -98,6 +98,7 @@ const ClaudeLimitsPanel = lazy(() =>
   import("./components/ClaudeLimitsPanel").then((m) => ({ default: m.ClaudeLimitsPanel })),
 );
 const TokensPanel = lazy(() => import("./components/TokensPanel").then((m) => ({ default: m.TokensPanel })));
+const TimerPanel = lazy(() => import("./components/TimerPanel").then((m) => ({ default: m.TimerPanel })));
 const ResizePanel = lazy(() => import("./components/ResizePanel").then((m) => ({ default: m.ResizePanel })));
 const RetroPanel = lazy(() => import("./components/RetroPanel").then((m) => ({ default: m.RetroPanel })));
 const DezibelPanel = lazy(() => import("./components/DezibelPanel").then((m) => ({ default: m.DezibelPanel })));
@@ -168,8 +169,6 @@ import {
   parseCommand,
   parseKillArg,
   parsePwgenArg,
-  parseTimerArg,
-  parseAlarmArg,
   parseShotDelay,
   parseRandomArg,
   randomInt,
@@ -282,6 +281,7 @@ import {
   secGetDefaults,
   secOpenInTerminal,
   startTimer,
+  startTimerAt,
   listTimers,
   getThemePreference,
   getBoomConfig,
@@ -328,6 +328,8 @@ import type { FinderFileView, ListEntry, Snippet } from "./lib/types";
 import { invoke } from "@tauri-apps/api/core";
 import { locale, t, tn, useLang, useT, type MessageKey } from "./lib/i18n";
 import { InlineMd } from "./components/InlineMd";
+import { parseAlarm, parseTimer } from "./lib/alarm-parse";
+import { alarmLabel, clockIn, spanUntil, timerLabel, timerQueryKind, whenText } from "./lib/timer-view";
 
 type Tab = "history" | "snippets" | "notes" | "timesheet" | "features" | "settings";
 
@@ -1755,6 +1757,7 @@ function App() {
   // complete command (`requiresArg: true`), so the panel would never appear
   // for the bare keyword — which is precisely when the modes need explaining.
   const isResizeCmd = isResizeQuery(query);
+  const timerQ = timerQueryKind(query);
   const [resizeSel, setResizeSel] = useState<{
     files: FinderItem[];
     readable: boolean;
@@ -2295,24 +2298,26 @@ function App() {
         hint = t("cmd.terminal.hint");
         break;
       case "timer": {
-        const tm = parseTimerArg(arg);
+        const tm = parseTimer(arg);
         if (!tm) {
           label = t("cmd.timer.invalid", { arg });
           hint = t("cmd.timer.unit");
         } else {
-          label = t("cmd.timer.label", { label: tm.label });
-          hint = t("cmd.timer.hint");
+          label = t("cmd.timer.label", { label: timerLabel(tm.duration, tm.label) });
+          hint = t("cmd.timer.hint", { time: clockIn(tm.seconds) });
         }
         break;
       }
       case "alarm": {
-        const a = parseAlarmArg(arg);
-        if (!a) {
+        const a = parseAlarm(arg);
+        if (!a.ok) {
           label = t("cmd.alarm.invalid", { arg });
-          hint = t("cmd.alarm.clock");
+          hint = t(`tm.err.${a.reason}` as "tm.err.time");
         } else {
-          label = t("cmd.alarm.label", { label: a.label });
-          hint = t("cmd.alarm.hint");
+          label = t("cmd.alarm.label", {
+            label: a.label ? `${whenText(a.firesAt)} · ${a.label}` : whenText(a.firesAt),
+          });
+          hint = t("cmd.alarm.hint", { span: spanUntil(a.firesAt) });
         }
         break;
       }
@@ -5121,23 +5126,29 @@ function App() {
         setActiveTab("settings");
         return true;
       } else if (commandKind === "timer") {
-        const tm = parseTimerArg(arg);
+        const tm = parseTimer(arg);
         if (!tm) {
           setPasteError("other");
           return true;
         }
-        await startTimer(tm.seconds, tm.label);
+        const name = timerLabel(tm.duration, tm.label);
+        await startTimer(tm.seconds, name);
         // showStatusToast hides the popup + plays the flourish (don't also
         // call hidePopup — that would swallow the toast on macOS).
-        await showStatusToast("timer", true, t("toast.timer_set"), tm.label);
+        await showStatusToast("timer", true, t("toast.timer_set"), name);
       } else if (commandKind === "alarm") {
-        const a = parseAlarmArg(arg);
-        if (!a) {
+        const a = parseAlarm(arg);
+        if (!a.ok) {
           setPasteError("other");
           return true;
         }
-        await startTimer(a.seconds, `Alarm ${a.label}`);
-        await showStatusToast("alarm", true, t("toast.alarm_set"), a.label);
+        await startTimerAt(a.firesAt, alarmLabel(a.firesAt, a.label));
+        await showStatusToast(
+          "alarm",
+          true,
+          t("toast.alarm_set"),
+          a.label ? `${whenText(a.firesAt)} · ${a.label}` : whenText(a.firesAt),
+        );
       } else if (commandKind === "github") {
         // Shown already; Enter hands it the keys and runs refresh / export /
         // connect (a view needs no action).
@@ -6689,6 +6700,10 @@ function App() {
                 ) : dezibelMode ? (
                   <div className="md3-pop-in h-full">
                     <DezibelPanel />
+                  </div>
+                ) : timerQ ? (
+                  <div className="md3-pop-in h-full">
+                    <TimerPanel kind={timerQ.kind} arg={timerQ.arg} />
                   </div>
                 ) : isResizeCmd ? (
                   <div className="md3-pop-in h-full">

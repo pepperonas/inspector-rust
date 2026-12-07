@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.283.0] — 2026-12-06
+
+### Added
+- `alarm` takes a day: `alarm morgen 7:30`, `alarm fr 9`, `alarm 24.12. 18:00`, `alarm 2026-12-24 18:00`, `alarm in 2h`. A date without a year that has passed means next year; impossible dates (30.2.) and moments already past are refused and named.
+- Timers and alarms take a name after the time: `timer 25min Tee`, `alarm 7:30 Zahnarzt`.
+- `timer` reads `1h30m` and `10:00` (minutes:seconds).
+- While you type `timer` or `alarm`, the preview shows the moment it understood, how far away it is, and every running timer and alarm with a live countdown and a cancel button.
+- `wecker` is a second name for `alarm`.
+
 ## [0.282.0] — 2026-12-06
 
 ### Fixed

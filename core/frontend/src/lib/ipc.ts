@@ -617,6 +617,11 @@ export function startTimer(seconds: number, label: string): Promise<number> {
   return invoke("start_timer", { seconds, label });
 }
 
+/** Timer/alarm due at a wall-clock time (ms since epoch). */
+export function startTimerAt(firesAtMs: number, label: string): Promise<number> {
+  return invoke("start_timer_at", { firesAtMs, label });
+}
+
 /** Cancel an in-flight timer by id. Returns `true` if the id was
  *  active (was cancelled), `false` if it was unknown (already fired). */
 export function cancelTimer(id: number): Promise<boolean> {

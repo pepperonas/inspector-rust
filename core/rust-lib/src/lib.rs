@@ -1002,6 +1002,7 @@ pub fn run(context: tauri::Context<Wry>) {
             commands::launch_app,
             commands::get_app_icon,
             commands::start_timer,
+            commands::start_timer_at,
             commands::cancel_timer,
             commands::list_timers,
             commands::get_finder_selection,

@@ -51,7 +51,7 @@ describe("COMMANDS catalogue", () => {
     // +4 for `mailcheck` and its `emailcheck`/`mailverify`/`mxcheck` aliases.
     // +1 for `2png`.
     // +1 for `nospeaker`.
-    expect(COMMANDS.length).toBe(142);
+    expect(COMMANDS.length).toBe(143);
   });
 
   it("every keyword is unique", () => {

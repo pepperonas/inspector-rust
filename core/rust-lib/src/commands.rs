@@ -295,6 +295,19 @@ pub fn start_timer(
     Ok(id)
 }
 
+/// Timer/alarm due at a wall-clock time (`alarm 24.12. 18:00`).
+#[tauri::command]
+pub fn start_timer_at(
+    app: AppHandle,
+    state: State<'_, crate::timer::TimerRegistry>,
+    fires_at_ms: i64,
+    label: String,
+) -> Result<u64, String> {
+    let id = crate::timer::start_at(state.inner(), fires_at_ms, label)?;
+    let _ = app.emit("timers-changed", ());
+    Ok(id)
+}
+
 #[tauri::command]
 pub fn cancel_timer(
     app: AppHandle,

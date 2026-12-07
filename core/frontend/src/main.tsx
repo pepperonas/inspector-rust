@@ -85,6 +85,9 @@ const IrisOverlay = React.lazy(() =>
 const XOverlay = React.lazy(() =>
   import("./components/XOverlay").then((m) => ({ default: m.XOverlay })),
 );
+const AndroidWorkbench = React.lazy(() =>
+  import("./components/AndroidWorkbench").then((m) => ({ default: m.AndroidWorkbench })),
+);
 const AlarmOverlay = React.lazy(() =>
   import("./components/AlarmOverlay").then((m) => ({ default: m.AlarmOverlay })),
 );
@@ -103,6 +106,7 @@ function Mount() {
   if (label === "record-region") return <RecordRegionPicker />;
   if (label === "record-region-frame") return <RecordRegionFrame />;
   if (label === "record-editor") return <RecordEditor />;
+  if (label === "android-workbench") return <AndroidWorkbench />;
   if (label === "audio-swap") return <AudioSwapOverlay />;
   if (label === "trim-overlay") return <TrimOverlay />;
   if (label === "color-loupe") return <ColorLoupe />;

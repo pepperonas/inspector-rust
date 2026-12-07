@@ -193,6 +193,8 @@ export const ARG_TREES: Partial<Record<CommandKind, ArgNode>> = {
     { value: "aufnahme", hint: "arg.adb_record" },
     { value: "installieren", hint: "arg.adb_install" },
     { value: "neustart", hint: "arg.adb_reboot" },
+    { value: "logcat", hint: "arg.adb_logcat" },
+    { value: "werkbank", hint: "arg.adb_workbench" },
   ],
   snitch: [{ value: "map", hint: "arg.snitch_map" }],
   shazam: [

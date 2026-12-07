@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.286.0] — 2026-12-07
+
+### Added
+- The Android workbench: a separate window for longer work, opened with `adb logcat`, `adb werkbank` or the Workbench button in the `adb` popup. It survives the popup closing.
+- Logcat in the workbench: the phone's logs live, with buffers (main, system, crash, events, radio), a minimum level, an app filter that follows the app's process ids, tag, text or `/regex/`, "crashes only" with stack traces kept under their exception, search with next/previous, pause, clear and save to Downloads. Filters also apply to lines already received; the last 50,000 lines are kept.
+
 ## [0.285.0] — 2026-12-07
 
 ### Added

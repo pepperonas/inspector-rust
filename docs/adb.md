@@ -87,6 +87,28 @@ englisch, Wortanfänge reichen): `adb steuern`, `adb fernbedienung`,
 | Installieren | `adb install -r` · mehrere APKs/Ordner: `adb install-multiple -r` · `.apks`/`.apkm`/`.xapk`: entpacken, dann `install-multiple` |
 | Neustart | `adb reboot [recovery|bootloader]` |
 
+## Android-Werkbank (ab v0.286.0)
+
+Ein eigenes Fenster für alles, was Platz oder Zeit braucht: `adb logcat`,
+`adb werkbank` oder der Knopf **Werkbank** in der Aktionsleiste. Es bleibt
+offen, wenn das Popup schließt; Schließen beendet laufende Ströme.
+
+**Logcat** — `adb -s <Gerät> logcat -v threadtime -b <Puffer>`:
+
+- Puffer main, system, crash, events, radio (vor dem Start wählbar).
+- Filter: Mindest-Level, App (Paket; IR fragt alle 5 s `pidof` ab, ein
+  Neustart der App mit neuer Prozess-ID wird mitgenommen), Tag, Text oder
+  `/Regex/`, **Nur Abstürze** (Level F, `FATAL EXCEPTION`, `AndroidRuntime`-
+  Fehler). Zeilen ohne Logcat-Kopf (Stacktrace-Fortsetzungen) folgen der
+  Zeile davor, ein Stacktrace bleibt also unter seiner Exception.
+- Filter wirken auch rückwirkend auf alles schon Empfangene (ADBOSS filterte
+  nur neue Zeilen). Gehalten werden die letzten 50 000 Zeilen.
+- Suchen mit Enter / ⇧Enter, Pause (Zeilen werden gesammelt und beim Weiter
+  nachgereicht), **Leeren** (`logcat -c`, auch am Handy), **Speichern** der
+  angezeigten Zeilen nach `~/Downloads/logcat-<Zeit>.log`.
+- Am Ende der Liste läuft die Anzeige mit; wer hochscrollt, hält sie an,
+  „↓ Mitlaufen“ holt sie zurück.
+
 ## Spiegeln (scrcpy)
 
 Spiegeln nutzt [scrcpy](https://github.com/Genymobile/scrcpy) — einmal
@@ -122,8 +144,8 @@ erklärt.
   mit Hinweis ab, statt kaputte Zeichen zu senden.
 - Bluetooth-Toggle via `svc bluetooth` funktioniert nicht auf jeder
   Android-Version (herstellerabhängig eingeschränkt).
-- Logcat, Dateien, Shell, Einstellungs-Browser, Leistung und Bluetooth
-  folgen in einem eigenen Fenster („Android-Werkbank“).
+- Dateien, Shell, Einstellungs-Browser, Leistung und Bluetooth folgen in
+  der Werkbank.
 - Simulationen (Akku, Ruhemodus, Demo-Modus) bleiben am Handy aktiv, bis
   zurückgesetzt wird; solange zeigt „Steuern“ ein gelbes Banner mit
   „Alles zurücksetzen“.

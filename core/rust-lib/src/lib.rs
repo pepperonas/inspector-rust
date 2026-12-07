@@ -368,6 +368,7 @@ pub fn run(context: tauri::Context<Wry>) {
             app.manage(color_loupe::LoupeState::default());
             app.manage(adb::AdbRecordState::default());
             app.manage(adb::mirror::MirrorState::default());
+            app.manage(adb::logcat::LogcatState::default());
             app.manage(adb::pair::AdbPairState::default());
             adb::ipc::start_reconnect(app.handle().clone());
             app.manage(alarm::AlarmState::default());
@@ -1146,6 +1147,13 @@ pub fn run(context: tauri::Context<Wry>) {
             adb::tools_ipc::adb_mirror_info,
             adb::tools_ipc::adb_mirror_start,
             adb::tools_ipc::adb_mirror_stop,
+            adb::workbench::adb_open_workbench,
+            adb::workbench::adb_logcat_start,
+            adb::workbench::adb_logcat_stop,
+            adb::workbench::adb_logcat_status,
+            adb::workbench::adb_logcat_clear,
+            adb::workbench::adb_logcat_pids,
+            adb::workbench::adb_logcat_save,
             adb::ipc::adb_select,
             adb::ipc::adb_pair_qr_start,
             adb::ipc::adb_pair_code,
@@ -1578,6 +1586,9 @@ pub fn run(context: tauri::Context<Wry>) {
             control::stop();
             if let Some(m) = _app.try_state::<adb::mirror::MirrorState>() {
                 m.stop();
+            }
+            if let Some(l) = _app.try_state::<adb::logcat::LogcatState>() {
+                l.stop();
             }
             boom::shutdown();
             modkeys::shutdown();

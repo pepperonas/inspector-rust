@@ -1,6 +1,7 @@
 /** `adb` → Gerät: what the phone is, how it's doing, and the quick actions. */
 import { useEffect, useState } from "react";
-import { Camera, Copy, MonitorSmartphone, Power, Square, Video } from "lucide-react";
+import { Camera, Copy, MonitorSmartphone, PanelsTopLeft, Power, Square, Video } from "lucide-react";
+import { adbOpenWorkbench } from "../../lib/adb-logcat";
 import { adbRecordStart, adbRecordStop, adbScreenshot } from "../../lib/ipc";
 import { kbHuman, uptimeHuman } from "../../lib/adb";
 import {
@@ -61,6 +62,7 @@ export function AdbDeviceView({ dash, serial, recording, request, onFlash, onSta
     else if (request.action === "record") toggleRecord();
     else if (request.action === "mirror") setMirrorOpen(true);
     else if (request.action === "reboot") setRebootOpen(true);
+    else if (request.action === "logcat" || request.action === "workbench") void adbOpenWorkbench("logcat", true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request.n]);
 
@@ -74,6 +76,7 @@ export function AdbDeviceView({ dash, serial, recording, request, onFlash, onSta
           <Btn icon={<Video size={12} />} label={t("adb.record")} onClick={toggleRecord} />
         )}
         <Btn icon={<MonitorSmartphone size={12} />} label={t("adb.act.mirror")} onClick={() => setMirrorOpen((o) => !o)} />
+        <Btn icon={<PanelsTopLeft size={12} />} label={t("adb.act.workbench")} title={t("adb.act.workbench_hint")} onClick={() => void adbOpenWorkbench("logcat", true)} />
         <Btn icon={<Power size={12} />} label={t("adb.act.reboot")} onClick={() => setRebootOpen((o) => !o)} />
       </div>
 

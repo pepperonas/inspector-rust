@@ -34,9 +34,11 @@ pub mod apps;
 pub mod control;
 pub mod devices;
 pub mod ipc;
+pub mod logcat;
 pub mod mirror;
 pub mod pair;
 pub mod tools_ipc;
+pub mod workbench;
 #[cfg(test)]
 mod parse_tests;
 

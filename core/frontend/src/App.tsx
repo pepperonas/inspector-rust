@@ -92,6 +92,9 @@ const SpeedtestPanel = lazy(() =>
 );
 const IpPanel = lazy(() => import("./components/IpPanel").then((m) => ({ default: m.IpPanel })));
 const TasksPanel = lazy(() => import("./components/TasksPanel").then((m) => ({ default: m.TasksPanel })));
+const AutomationPanel = lazy(() =>
+  import("./components/AutomationPanel").then((m) => ({ default: m.AutomationPanel })),
+);
 const PulsePanel = lazy(() =>
   import("./components/PulsePanel").then((m) => ({ default: m.PulsePanel })),
 );
@@ -577,6 +580,11 @@ function App() {
   // task / ki (AI tasks) — show-while-typed; Enter hands focus to the panel.
   const [taskMode, setTaskMode] = useState(false);
   const [taskFocus, setTaskFocus] = useState(false);
+  const [autoMode, setAutoMode] = useState(false);
+  const [autoFocus, setAutoFocus] = useState(false);
+  const [autoRun, setAutoRun] = useState(0);
+  const [autoDraft, setAutoDraft] = useState<import("./lib/automation").Automation | null>(null);
+  const clearAutoDraft = useCallback(() => setAutoDraft(null), []);
   const [tokensFocus, setTokensFocus] = useState(false);
   // Calendar mode — typing `calendar`/`cal` renders the month view in the
   // right preview column directly (like `sound`); Enter hands the arrow keys
@@ -1723,6 +1731,18 @@ function App() {
     }
   }, [isTaskCmd, taskMode]);
 
+  const isAutoCmd = parsedCommand?.spec.kind === "auto";
+  useEffect(() => {
+    // Show-while-typed: the panel only reads the stored list; nothing runs
+    // until Enter or a click.
+    if (isAutoCmd && !autoMode) {
+      setAutoMode(true);
+    } else if (!isAutoCmd && autoMode) {
+      setAutoMode(false);
+      setAutoFocus(false);
+    }
+  }, [isAutoCmd, autoMode]);
+
   const isPulseCmd = parsedCommand?.spec.kind === "pulse";
   useEffect(() => {
     // Show-while-typed: the panel only reads the sampler's RAM ring.
@@ -2531,6 +2551,10 @@ function App() {
           ? t("cmd.task.hint_arg")
           : t("cmd.task.hint");
         break;
+      case "auto":
+        label = arg ? t("cmd.auto.label_arg", { arg }) : t("cmd.auto.label");
+        hint = arg ? t("cmd.auto.hint_arg") : t("cmd.auto.hint");
+        break;
       case "pulse":
         label = t("cmd.pulse.label");
         hint = t("cmd.pulse.hint");
@@ -3241,6 +3265,16 @@ function App() {
   // Same steps as the `repo` branch of dispatchCommand (canonical query +
   // panel on + focus) — dispatchCommand lives inside `activate`, so the
   // clip-preview button needs its own component-level entry point.
+  // The preview's "Automate…": open the editor with the text prepared.
+  const openAutomation = useCallback((text: string) => {
+    void import("./lib/automation").then((m) => {
+      setAutoDraft(m.quickDraft(text, "enter"));
+      setQuery("auto");
+      setAutoMode(true);
+      setAutoFocus(true);
+    });
+  }, []);
+
   const openRepoPanel = useCallback((webUrl: string) => {
     setQuery(`repo ${webUrl}`);
     setRepoAutoExport(false);
@@ -4409,6 +4443,8 @@ function App() {
     setSnippetEditingId(null);
     // The TOTP overlay is transient too — its Enter-copies-top-match hides the
     // popup, and the next open must start on the normal history view.
+    setAutoMode(false);
+    setAutoFocus(false);
     setTotpMode(false);
     setConvertMode(false);
     setConvertFocus(false);
@@ -4594,7 +4630,7 @@ function App() {
       // behind a partial suggestion). Keep any typed argument for the commands
       // whose arg selects a sub-view (`calendar <date>`, `snitch map`).
       const PANEL_KINDS: CommandKind[] = [
-        "brightness", "sound", "hue", "nospeaker", "trim", "stats", "lumen", "gestures", "boom", "uptime", "weather", "ip", "speedtest", "pulse", "tokens", "limits", "task", "calendar", "clean", "snitch", "shazam", "iris", "loc", "adb", "disk", "btsniff", "mailcheck", "clock", "cheatsheet", "rickroll", "repo", "repo-export", "nosleep", "alias", "pagespeed", "benchmark", "dezibel", "bluetooth", "logi", "convert", "8bit", "16bit", "transcribe", "spotify", "github", "record", "meeting",
+        "brightness", "sound", "hue", "nospeaker", "trim", "stats", "lumen", "gestures", "boom", "uptime", "weather", "ip", "speedtest", "pulse", "tokens", "limits", "task", "auto", "calendar", "clean", "snitch", "shazam", "iris", "loc", "adb", "disk", "btsniff", "mailcheck", "clock", "cheatsheet", "rickroll", "repo", "repo-export", "nosleep", "alias", "pagespeed", "benchmark", "dezibel", "bluetooth", "logi", "convert", "8bit", "16bit", "transcribe", "spotify", "github", "record", "meeting",
       ];
       if (PANEL_KINDS.includes(commandKind)) {
         const keepArg =
@@ -4617,6 +4653,7 @@ function App() {
           commandKind === "16bit" ||
           commandKind === "alias" ||
           commandKind === "task" ||
+          commandKind === "auto" ||
           commandKind === "transcribe" ||
           commandKind === "spotify" ||
           commandKind === "github" ||
@@ -5348,6 +5385,11 @@ function App() {
         setTaskMode(true);
         setTaskFocus(true);
         return true;
+      } else if (commandKind === "auto") {
+        setAutoMode(true);
+        setAutoFocus(true);
+        setAutoRun((n) => n + 1);
+        return true;
       } else if (commandKind === "pulse") {
         setPulseMode(true);
         setPulseFocus(true);
@@ -5871,6 +5913,7 @@ function App() {
       !limitsFocus &&
       !pulseFocus &&
       !taskFocus &&
+      !autoFocus &&
       !retroFocus &&
       !calendarFocus &&
       !convertFocus &&
@@ -6576,6 +6619,22 @@ function App() {
                       }}
                     />
                   </div>
+                ) : autoMode ? (
+                  <div className="md3-pop-in h-full">
+                    <AutomationPanel
+                      arg={isAutoCmd ? (parsedCommand?.arg ?? "") : ""}
+                      focused={autoFocus}
+                      runSignal={autoRun}
+                      draft={autoDraft}
+                      onDraftConsumed={clearAutoDraft}
+                      onExit={() => {
+                        setAutoMode(false);
+                        setAutoFocus(false);
+                        setQuery("");
+                        requestAnimationFrame(() => searchRef.current?.focus());
+                      }}
+                    />
+                  </div>
                 ) : taskMode ? (
                   <div className="md3-pop-in h-full">
                     <TasksPanel
@@ -6885,6 +6944,7 @@ function App() {
                     onSocialModeChange={setSocialMode}
                     socialRunSignal={socialRunSignal}
                     onAnalyzeRepo={openRepoPanel}
+                    onAutomate={openAutomation}
                     fakerCatalog={fakerCat}
                     fakerDefaults={fakerDef}
                     fakerReroll={fakerReroll}

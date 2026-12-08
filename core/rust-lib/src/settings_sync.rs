@@ -29,6 +29,8 @@ pub const KEY_JOINED: &str = "devicesync.settings_joined";
 
 /// Exact keys that belong to one machine.
 const LOCAL_KEYS: &[&str] = &[
+    // Screen points of this Mac's displays.
+    "automation.list",
     "autobackup.folder",
     "boom.config",
     "boom.last_output_uid",
@@ -372,6 +374,7 @@ mod tests {
             "brightness.levels",
             "boom.config",
             "boom.last_output_uid",
+            "automation.list",
             "record.camera_device",
             "meme.dir",
             "repo.clone_dir",

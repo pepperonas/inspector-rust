@@ -2112,6 +2112,37 @@ export const COMMAND_DOCS: CommandDoc[] = [
     related: ["tokens", "stats"],
   },
   {
+    command: "auto",
+    aliases: ["automation"],
+    category: CAT_PROD,
+    version_added: "0.289.0",
+    tagline: "Automations — paste a text at a point on the screen, then Enter or click, repeated until Esc.",
+    tagline_de: "Automationen — Text an einen Punkt auf dem Bildschirm einfügen, dann Enter oder Klick, wiederholt bis Esc.",
+    synopsis: "auto [name]",
+    description:
+      "Builds small automations from steps: click at a point, move the pointer, paste a text, press a key, wait, or run any action of the library (shortcut, menu item, snippet, script …). Points are picked with the loupe — the popup steps aside, you click where it should go, and the point (with its display) is stored. A run repeats the steps a given number of times or until stopped, with a pause between runs. Esc always ends a run and is swallowed so it never reaches the app being typed into; moving the mouse yourself ends it too (can be switched off), and a time limit is optional. Under a text clip, „Automatisieren…“ prepares the usual case: click into the field, paste the text, press Enter. `auto <name>` + Enter starts that automation directly. macOS only; needs the Accessibility permission.",
+    arguments: [
+      { required: false, name: "name", description: "Enter starts the automation with this name (exact, else the first that starts with it)." },
+    ],
+    flags: [],
+    examples: [
+      { input: "auto", result: "Your automations; ↑↓ choose, Enter runs, the pencil edits." },
+      { input: "auto senden", result: "Starts the automation „Senden“ — the popup goes away, the steps run, Esc stops." },
+      { input: "automation", result: "Same panel via the alias." },
+    ],
+    tips: [
+      "Typical chat loop: click into the input field, paste the text, Enter — every 30 s, 20 times.",
+      "Pick a step's point again after moving a window: points are absolute screen positions.",
+      "An „Action“ step can do anything a gesture or key rule can, e.g. ⌘S or a menu item.",
+    ],
+    caveats: [
+      "Points belong to this Mac's displays: automations are not synced to other Macs. A point on a display that is not connected stops the run instead of clicking somewhere else.",
+      "The pause between runs is at least 200 ms.",
+      "Shell and AppleScript actions run only after they were saved on this Mac.",
+    ],
+    related: ["task", "cheatsheet"],
+  },
+  {
     command: "task",
     aliases: ["ki"],
     category: CAT_PROD,

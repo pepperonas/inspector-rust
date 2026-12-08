@@ -274,7 +274,7 @@ pub fn set_edr_level(app: &tauri::AppHandle, id: u32, percent: u16) {
 // ── macOS: software (gamma) dimming ──────────────────────────────────────────
 
 #[cfg(target_os = "macos")]
-mod macos_gamma {
+pub(crate) mod macos_gamma {
     //! Raw FFI to CoreGraphics gamma-table APIs. Same `#[link(... kind =
     //! "framework")]` + `*const c_void` raw-FFI pattern as `input_lock.rs`.
 
@@ -330,7 +330,7 @@ mod macos_gamma {
     /// Stable display identity for the persisted-levels map: the CG display
     /// UUID (survives restarts/replugs; `CGDirectDisplayID` does not). Falls
     /// back to `cg<ID>` when the UUID API returns null (mirrored displays).
-    fn uuid_for(cg_id: CGDirectDisplayID) -> String {
+    pub(crate) fn uuid_for(cg_id: CGDirectDisplayID) -> String {
         unsafe {
             let uuid = CGDisplayCreateUUIDFromDisplayID(cg_id);
             if uuid.is_null() {

@@ -19,6 +19,9 @@ pub struct Session {
     /// `true` = modal "pick from screen" (emits `color-picked`); `false` =
     /// hotkey/tray eyedropper (writes hex to clipboard + history).
     pub event_mode: bool,
+    /// Picking a screen point for an automation, not a colour: the click
+    /// returns the pointer position (`point-picked`) instead of a hex.
+    pub point: bool,
 }
 
 /// Capture display `display_index` (1-based, `screencapture -D`) as base64 PNG.

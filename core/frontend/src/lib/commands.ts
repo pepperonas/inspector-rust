@@ -118,6 +118,7 @@ export type CommandKind =
   | "pulse"
   | "limits"
   | "task"
+  | "auto"
   | "track"
   | "trim"
   | "calendar"
@@ -1326,6 +1327,27 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
       "AI tasks: the AI writes a script from your description, you approve it, it runs on an interval, at a time or on events",
     description_de: "KI-Tasks: die KI schreibt aus deiner Beschreibung ein Skript, du gibst es frei, es läuft im Intervall, zur Uhrzeit oder bei Ereignissen",
     requiresArg: false,
+  },
+  {
+    kind: "auto",
+    keyword: "auto",
+    syntax: "auto [name]",
+    description:
+      "Automations: paste a text at a point on the screen, then press Enter or click — repeated, stopped with Esc",
+    description_de:
+      "Automationen: Text an einen Punkt auf dem Bildschirm einfügen, dann Enter oder Klick — wiederholt, Abbruch mit Esc",
+    requiresArg: false,
+    platform: ["mac"],
+  },
+  {
+    kind: "auto",
+    keyword: "automation",
+    syntax: "automation [name]",
+    description: "Alias for auto",
+    description_de: "Alias für auto",
+    requiresArg: false,
+    hidden: true,
+    platform: ["mac"],
   },
   {
     kind: "task",

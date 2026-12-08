@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.289.0] — 2026-12-08
+
+### Added
+- Automations (`auto`, alias `automation`, macOS): small step lists — click at a point, move the pointer, paste a text, press a key, wait, or run any action of the library — repeated a given number of times or until stopped, with a pause between runs (at least 200 ms). Points are picked with the loupe and stored with their display; a point on a display that is not connected stops the run instead of clicking elsewhere. Esc always ends a run and is swallowed, so it never reaches the app being typed into; moving the mouse yourself ends it too (can be switched off), a time limit is optional. A toast shows the progress and why the run ended. `auto <name>` + Enter starts one directly.
+- "Automate…" under a text clip or typed text opens the editor prepared with: click into the field, paste the text, press Enter.
+- The eyedropper loupe has a point mode that shows screen coordinates and returns the clicked position.
+
 ## [0.288.0] — 2026-12-08
 
 ### Added

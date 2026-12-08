@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { colorLoupeData, colorLoupePick, colorLoupeCancel } from "../lib/ipc";
+import { colorLoupePickPoint } from "../lib/automation";
 
 /**
  * Custom screen-eyedropper **loupe** (the window labelled `color-loupe`).
@@ -31,6 +32,10 @@ export function ColorLoupe() {
   const swatchRef = useRef<HTMLSpanElement>(null);
   const hexBoxRef = useRef<HTMLDivElement>(null);
   const lastHex = useRef("");
+  /** Picking a screen point for an automation: show coordinates, return the point. */
+  const pointMode = useRef(false);
+  const [isPoint, setIsPoint] = useState(false);
+  const coordRef = useRef<HTMLSpanElement>(null);
 
   // Fetch the snapshot + load it into an offscreen canvas.
   useEffect(() => {
@@ -42,6 +47,8 @@ export function ColorLoupe() {
           void colorLoupeCancel();
           return;
         }
+        pointMode.current = !!(d as { point?: boolean }).point;
+        setIsPoint(pointMode.current);
         const img = new Image();
         img.onload = () => {
           if (cancelled) return;
@@ -72,7 +79,8 @@ export function ColorLoupe() {
     const down = (e: MouseEvent) => {
       e.preventDefault();
       e.stopPropagation();
-      void colorLoupePick(curHex.current);
+      if (pointMode.current) void colorLoupePickPoint();
+      else void colorLoupePick(curHex.current);
     };
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -163,9 +171,16 @@ export function ColorLoupe() {
             : `${LOUPE / 2 + 14}px`;
         }
 
-        // Animated hex label: each changed char does an airport split-flap
-        // flip (loupe-flap) + a colour heat flare (loupe-hot).
-        if (hex !== lastHex.current) {
+        // Point mode: the label shows the screen coordinates instead.
+        if (pointMode.current) {
+          const label = `${Math.round(window.screenX + mouse.current.x)}, ${Math.round(window.screenY + mouse.current.y)}`;
+          if (label !== lastHex.current && coordRef.current) {
+            coordRef.current.textContent = label;
+            lastHex.current = label;
+          }
+        } else if (hex !== lastHex.current) {
+          // Animated hex label: each changed char does an airport split-flap
+          // flip (loupe-flap) + a colour heat flare (loupe-hot).
           for (let i = 0; i < HEX_CHARS; i++) {
             const cell = hexCells.current[i];
             const ch = hex[i] ?? "";
@@ -193,6 +208,10 @@ export function ColorLoupe() {
           <canvas ref={loupeCanvas} width={LOUPE} height={LOUPE} />
         </div>
         <div ref={hexBoxRef} className="loupe-hex">
+          {isPoint ? (
+            <span ref={coordRef} className="loupe-code" />
+          ) : (
+            <>
           <span ref={swatchRef} className="loupe-swatch" />
           <span className="loupe-code">
             {Array.from({ length: HEX_CHARS }).map((_, i) => (
@@ -207,6 +226,8 @@ export function ColorLoupe() {
               </span>
             ))}
           </span>
+            </>
+          )}
         </div>
       </div>
     </div>

@@ -4,7 +4,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { STATE_LABELS, brunoSelfAssumptions, buildBrunoExport } from "../lib/bruno";
 import {
   AudioLines, Calculator, Check, Copy, Download, ExternalLink, GitBranch, Loader2, Mail, MapPin, Music, Palette,
-  Pencil, Phone, Plus, QrCode, Scissors, StickyNote, Wand2, Zap,
+  Pencil, Phone, Plus, QrCode, Scissors, StickyNote, Wand2, Workflow, Zap,
 } from "lucide-react";
 import { SnippetEditor, type SnippetDraft } from "./SnippetEditor";
 import { TotpBrandIcon } from "./TotpBrandIcon";
@@ -80,6 +80,8 @@ interface Props {
   socialRunSignal?: number;
   /** A GitHub repo URL (row or inside a clip) should open the `repo` panel. */
   onAnalyzeRepo?: (webUrl: string) => void;
+  /** "Automate…": open the automation editor with this text prepared. */
+  onAutomate?: (text: string) => void;
   /** Faker catalogue + defaults (for the `faker` command preview) + a reroll
    *  signal bumped by ⌘/Ctrl+R. */
   fakerCatalog?: CatalogEntry[];
@@ -321,6 +323,7 @@ export function PreviewPanel({
   onSocialModeChange,
   socialRunSignal,
   onAnalyzeRepo,
+  onAutomate,
   fakerCatalog = [],
   fakerDefaults,
   fakerReroll = 0,
@@ -1181,6 +1184,7 @@ export function PreviewPanel({
         <div className="mt-2 text-[11px] text-[var(--color-muted)]">
           {t("preview.typed.hint")}
         </div>
+        {onAutomate && <AutomateButton text={entry.data.text} onAutomate={onAutomate} />}
         <LazyTransformBar text={entry.data.text} initiallyOpen />
       </div>
     );
@@ -1421,6 +1425,7 @@ export function PreviewPanel({
       <ClipTextBody key={clip.id} clip={clip} />
       <SmartActionsBar text={clip.content_text} />
       <ClipLinkActions text={clip.content_text} onAnalyzeRepo={onAnalyzeRepo} />
+      {onAutomate && <AutomateButton text={clip.content_text} onAutomate={onAutomate} />}
       <LazyTransformBar text={clip.content_text} sourceId={clip.id} />
     </div>
   );
@@ -1931,6 +1936,23 @@ function NoteButton({ entry }: { entry: ClipEntry }) {
 
 /** Row of one-tap actions detected from a text clip (open link, compose email,
  *  call, open Maps, make QR). Only renders when something is detected. */
+/** "Automate…" under a text: paste it at a point, then Enter, repeatable. */
+function AutomateButton({ text, onAutomate }: { text: string; onAutomate: (text: string) => void }) {
+  if (!text.trim() || !IS_MAC) return null;
+  return (
+    <div className="mt-2">
+      <button
+        type="button"
+        className="md3-press flex items-center gap-1 rounded-md border border-[var(--color-border)] px-2.5 py-1 text-[11px] hover:bg-[var(--color-surface)]"
+        title={t("preview.automate_title")}
+        onClick={() => onAutomate(text)}
+      >
+        <Workflow size={11} /> {t("preview.automate")}
+      </button>
+    </div>
+  );
+}
+
 function SmartActionsBar({ text }: { text: string }) {
   const actions = useMemo(() => detectSmartActions(text), [text]);
   if (actions.length === 0) return null;

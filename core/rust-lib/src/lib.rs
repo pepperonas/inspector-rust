@@ -11,6 +11,7 @@ mod audio_swap;
 mod ai_tasks;
 mod auto_backup;
 mod auto_expand;
+mod automation;
 mod backup;
 mod beat;
 mod bench;
@@ -1266,6 +1267,14 @@ pub fn run(context: tauri::Context<Wry>) {
             commands::color_loupe_data,
             commands::color_loupe_pick,
             commands::color_loupe_cancel,
+            commands::color_loupe_pick_point,
+            commands::automation_pick_point,
+            commands::automation_list,
+            commands::automation_save,
+            commands::automation_delete,
+            commands::automation_run,
+            commands::automation_stop,
+            commands::automation_status,
             commands::get_alarm_style,
             commands::set_alarm_style,
             commands::alarm_overlay_label,
@@ -1595,6 +1604,7 @@ pub fn run(context: tauri::Context<Wry>) {
         // Tear the boom audio engine down on quit so the system output is
         // never left muted (muted tap = our IOProc is the only path).
         if matches!(event, tauri::RunEvent::Exit) {
+            automation::runner::cancel();
             // A running `record` take is finalised so its files stay usable.
             #[cfg(target_os = "macos")]
             record::session::shutdown(_app);

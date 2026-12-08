@@ -5306,6 +5306,7 @@ pub const LOUPE_LABEL: &str = "color-loupe";
 pub struct LoupeData {
     b64: String,
     event_mode: bool,
+    point: bool,
 }
 
 /// Capture the cursor's display + open the loupe overlay. The capture +
@@ -5313,6 +5314,10 @@ pub struct LoupeData {
 /// building a window from a worker lets Tauri marshal it onto the event loop —
 /// the proven pattern from the record stop bar).
 pub fn open_color_loupe(app: &AppHandle, event_mode: bool) {
+    open_loupe(app, event_mode, false);
+}
+
+fn open_loupe(app: &AppHandle, event_mode: bool, point: bool) {
     let app2 = app.clone();
     std::thread::spawn(move || {
         let idx = cursor_display_index(&app2);
@@ -5320,7 +5325,9 @@ pub fn open_color_loupe(app: &AppHandle, event_mode: bool) {
             Ok(b) => b,
             Err(e) => {
                 tracing::warn!("color loupe capture failed: {e:#}");
-                if event_mode {
+                if point {
+                    finish_point_pick(&app2, None);
+                } else if event_mode {
                     clear_pick_suppress_hide(&app2);
                 } else {
                     clear_eyedropper_no_popup(&app2);
@@ -5329,7 +5336,7 @@ pub fn open_color_loupe(app: &AppHandle, event_mode: bool) {
             }
         };
         if let Some(st) = app2.try_state::<crate::color_loupe::LoupeState>() {
-            *st.0.lock() = Some(crate::color_loupe::Session { b64, event_mode });
+            *st.0.lock() = Some(crate::color_loupe::Session { b64, event_mode, point });
         }
         build_loupe_overlay(&app2);
         let app_esc = app2.clone();
@@ -5478,11 +5485,71 @@ fn finish_modal_pick(app: &AppHandle, hex: Option<String>) {
     }
 }
 
-fn take_loupe_mode(app: &AppHandle) -> bool {
+/// (event mode, point mode) of the loupe that just ended.
+fn take_loupe_modes(app: &AppHandle) -> (bool, bool) {
     app.try_state::<crate::color_loupe::LoupeState>()
         .and_then(|st| st.0.lock().take())
-        .map(|s| s.event_mode)
-        .unwrap_or(false)
+        .map(|s| (s.event_mode, s.point))
+        .unwrap_or((false, false))
+}
+
+fn take_loupe_mode(app: &AppHandle) -> bool {
+    take_loupe_modes(app).0
+}
+
+/// A screen point picked for an automation (global top-left points).
+#[derive(serde::Serialize, Clone)]
+pub struct PickedPoint {
+    x: f64,
+    y: f64,
+    display: Option<String>,
+}
+
+/// End of a point pick: tell the editor, bring the popup back.
+fn finish_point_pick(app: &AppHandle, p: Option<PickedPoint>) {
+    let _ = app.emit("point-picked", p);
+    clear_pick_suppress_hide(app);
+}
+
+/// Open the loupe to pick a point on the screen for an automation step.
+#[tauri::command]
+pub fn automation_pick_point(app: AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        if let Some(ui) = app.try_state::<UiState>() {
+            ui.suppress_hide.store(true, Ordering::Relaxed);
+        }
+        if let Some(w) = app.get_webview_window(crate::hotkey::POPUP_LABEL) {
+            let _ = w.hide();
+        }
+        open_loupe(&app, false, true);
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        Err("macOS only".into())
+    }
+}
+
+/// The user clicked in the loupe while picking a point: the pointer is
+/// exactly there, so its global position is the point.
+#[tauri::command]
+pub fn color_loupe_pick_point(app: AppHandle) {
+    let (_, point) = take_loupe_modes(&app);
+    finish_loupe(&app);
+    if !point {
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    let picked = crate::automation::macos::cursor().map(|p| PickedPoint {
+        x: p.x.round(),
+        y: p.y.round(),
+        display: crate::automation::macos::display_at(p),
+    });
+    #[cfg(not(target_os = "macos"))]
+    let picked = None;
+    finish_point_pick(&app, picked);
 }
 
 fn do_pick_loupe(app: &AppHandle, hex: String) {
@@ -5497,9 +5564,11 @@ fn do_pick_loupe(app: &AppHandle, hex: String) {
 }
 
 fn do_cancel_loupe(app: &AppHandle) {
-    let event_mode = take_loupe_mode(app);
+    let (event_mode, point) = take_loupe_modes(app);
     finish_loupe(app);
-    if event_mode {
+    if point {
+        finish_point_pick(app, None);
+    } else if event_mode {
         finish_modal_pick(app, None);
     } else {
         clear_eyedropper_no_popup(app);
@@ -5512,6 +5581,7 @@ pub fn color_loupe_data(state: State<'_, crate::color_loupe::LoupeState>) -> Opt
     state.0.lock().as_ref().map(|s| LoupeData {
         b64: s.b64.clone(),
         event_mode: s.event_mode,
+        point: s.point,
     })
 }
 
@@ -10644,4 +10714,101 @@ pub async fn services_refresh(open_settings: bool) -> Result<(), String> {
 #[tauri::command]
 pub fn services_take_handoff() -> Option<crate::services::Handoff> {
     crate::services::take_handoff()
+}
+
+// ── Automations (`automation/`) ─────────────────────────────────────────
+
+/// Connected displays — macOS knows them, elsewhere a run never starts.
+fn automation_displays() -> Vec<crate::automation::Display> {
+    #[cfg(target_os = "macos")]
+    {
+        crate::automation::macos::displays()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Vec::new()
+    }
+}
+
+#[derive(serde::Serialize)]
+pub struct AutomationView {
+    list: Vec<crate::automation::Automation>,
+    status: crate::automation::runner::Status,
+    /// Ids of automations with a script not approved on this Mac.
+    unapproved: Vec<String>,
+}
+
+fn automation_view(db: &DbHandle, list: Vec<crate::automation::Automation>) -> AutomationView {
+    let unapproved = list
+        .iter()
+        .filter(|a| crate::actions::unapproved(db, &crate::automation::script_hashes(std::slice::from_ref(*a))))
+        .map(|a| a.id.clone())
+        .collect();
+    AutomationView { list, status: crate::automation::runner::status(), unapproved }
+}
+
+#[tauri::command]
+pub async fn automation_list(db: State<'_, DbHandle>) -> Result<AutomationView, String> {
+    let db = db.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let list = crate::automation::load(&db);
+        automation_view(&db, list)
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn automation_save(
+    db: State<'_, DbHandle>,
+    automation: crate::automation::Automation,
+) -> Result<AutomationView, String> {
+    let db = db.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let list = crate::automation::save(&db, automation, &automation_displays())?;
+        Ok(automation_view(&db, list))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn automation_delete(db: State<'_, DbHandle>, id: String) -> Result<AutomationView, String> {
+    let db = db.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let list = crate::automation::delete(&db, &id)?;
+        Ok(automation_view(&db, list))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Start a stored automation: the popup goes away first, so the target app
+/// has the focus when the first step runs.
+#[tauri::command]
+pub async fn automation_run(app: AppHandle, db: State<'_, DbHandle>, id: String) -> Result<(), String> {
+    let db = db.inner().clone();
+    let list = tauri::async_runtime::spawn_blocking(move || crate::automation::load(&db))
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut a = list.into_iter().find(|a| a.id == id).ok_or_else(|| crate::i18n::t("auto.err.not_found"))?;
+    crate::automation::validate(&mut a, &automation_displays())?;
+    let dbh = app.state::<DbHandle>().inner().clone();
+    if crate::actions::unapproved(&dbh, &crate::automation::script_hashes(std::slice::from_ref(&a))) {
+        return Err(crate::i18n::t("act.err.not_approved"));
+    }
+    crate::automation::runner::start(&app, a)?;
+    let app2 = app.clone();
+    let _ = app.run_on_main_thread(move || crate::hotkey::hide_popup(&app2));
+    Ok(())
+}
+
+#[tauri::command]
+pub fn automation_stop() {
+    crate::automation::runner::cancel();
+}
+
+#[tauri::command]
+pub fn automation_status() -> crate::automation::runner::Status {
+    crate::automation::runner::status()
 }

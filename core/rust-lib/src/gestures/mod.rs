@@ -1064,6 +1064,30 @@ pub(crate) fn perform_action(app: &tauri::AppHandle, action: &bindings::BindingA
     perform(app, &binding, DEFAULT_VOLUME_STEP);
 }
 
+/// Run one action and wait for it where that is possible (automations: the
+/// next step must come after this one). Library actions, shortcuts and opens
+/// run in place; the rest go through `perform_action`.
+pub(crate) fn run_action_blocking(app: &tauri::AppHandle, action: &bindings::BindingAction) -> Result<(), String> {
+    use bindings::BindingAction as A;
+    match action {
+        A::Window { .. }
+        | A::System { .. }
+        | A::Click { .. }
+        | A::App { .. }
+        | A::Menu { .. }
+        | A::Shell { .. }
+        | A::Applescript { .. }
+        | A::Text { .. }
+        | A::Snippet { .. } => run_library_action(app, action),
+        A::Shortcut { keys } => send_chord(keys),
+        A::Open { target } => open_target(app, target),
+        _ => {
+            perform_action(app, action);
+            Ok(())
+        }
+    }
+}
+
 fn perform(app: &tauri::AppHandle, binding: &bindings::GestureBinding, step: i32) {
     let action = binding.action.kind();
     tracing::debug!("gesture action: {action:?} (step {step})");
@@ -1277,7 +1301,7 @@ fn on_main<T: Send + 'static>(app: &tauri::AppHandle, f: impl FnOnce() -> T + Se
 
 /// Carry out one action of the library (`actions`). Blocking; called from a
 /// worker thread.
-fn run_library_action(app: &tauri::AppHandle, action: &bindings::BindingAction) -> Result<(), String> {
+pub(crate) fn run_library_action(app: &tauri::AppHandle, action: &bindings::BindingAction) -> Result<(), String> {
     use bindings::BindingAction as A;
     let db = app.state::<DbHandle>().inner().clone();
     // Only what was saved or approved on THIS Mac runs.
@@ -1350,7 +1374,7 @@ fn announce_failure(app: &tauri::AppHandle, title: &str, detail: &str) {
 }
 
 /// Open a URL or an absolute path with the system handler.
-fn open_target(app: &tauri::AppHandle, target: &str) -> Result<(), String> {
+pub(crate) fn open_target(app: &tauri::AppHandle, target: &str) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
     match bindings::classify_open(target)? {
         bindings::OpenTarget::Url(u) => app.opener().open_url(u, None::<&str>).map_err(|e| e.to_string()),
@@ -1366,7 +1390,7 @@ fn open_target(app: &tauri::AppHandle, target: &str) -> Result<(), String> {
 
 /// Send a recorded key chord (`Meta+Shift+KeyT`) to the frontmost app.
 #[cfg(target_os = "macos")]
-fn send_chord(spec: &str) -> Result<(), String> {
+pub(crate) fn send_chord(spec: &str) -> Result<(), String> {
     use tab_keys::*;
     let (m, code) = bindings::parse_chord(spec)?;
     let keycode = bindings::mac_keycode(&code).ok_or("unbekannte Taste")?;
@@ -1396,7 +1420,7 @@ fn send_chord(spec: &str) -> Result<(), String> {
 
 /// Windows/Linux: through enigo (runtime-unverified).
 #[cfg(not(target_os = "macos"))]
-fn send_chord(spec: &str) -> Result<(), String> {
+pub(crate) fn send_chord(spec: &str) -> Result<(), String> {
     use enigo::{Direction, Enigo, Key, Keyboard, Settings};
     let (m, code) = bindings::parse_chord(spec)?;
     let key = enigo_key(&code).ok_or("Taste wird hier nicht unterstützt")?;

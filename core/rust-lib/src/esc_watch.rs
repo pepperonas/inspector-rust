@@ -110,6 +110,9 @@ const KEYCODE_RETURN: i64 = 36;
 const KEYCODE_KEYPAD_ENTER: i64 = 76;
 
 static ARMED: AtomicBool = AtomicBool::new(false);
+/// An automation run is active: Escape ends it and is swallowed, so it
+/// never reaches the app the automation is typing into.
+static AUTOMATION: AtomicBool = AtomicBool::new(false);
 /// Whether the armed tap should ALSO treat Enter as "activate the selected row"
 /// (only in `close_on_blur` OFF mode — see the module doc).
 static WATCH_ENTER: AtomicBool = AtomicBool::new(false);
@@ -158,6 +161,13 @@ extern "C" fn tap_callback(
             if !port.is_null() {
                 unsafe { CGEventTapEnable(port, true) };
             }
+        }
+        EVT_KEY_DOWN
+            if AUTOMATION.load(Ordering::Relaxed)
+                && unsafe { CGEventGetIntegerValueField(event, KEYBOARD_EVENT_KEYCODE) } == KEYCODE_ESCAPE =>
+        {
+            crate::automation::runner::cancel();
+            return std::ptr::null_mut();
         }
         EVT_KEY_DOWN if ARMED.load(Ordering::Relaxed) => {
             let code = unsafe { CGEventGetIntegerValueField(event, KEYBOARD_EVENT_KEYCODE) };
@@ -273,6 +283,17 @@ pub fn arm(app: &AppHandle, watch_enter: bool) {
 }
 
 /// Disarm (focus regained / popup hidden). The tap stays installed but inert.
+/// Catch Escape while an automation runs (installs the tap on first use).
+pub fn arm_automation(app: &AppHandle) {
+    let _ = APP.set(app.clone());
+    ensure_thread();
+    AUTOMATION.store(true, Ordering::SeqCst);
+}
+
+pub fn disarm_automation() {
+    AUTOMATION.store(false, Ordering::SeqCst);
+}
+
 pub fn disarm() {
     ARMED.store(false, Ordering::SeqCst);
     WATCH_ENTER.store(false, Ordering::SeqCst);

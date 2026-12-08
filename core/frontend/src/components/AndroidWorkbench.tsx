@@ -1,21 +1,27 @@
 /**
  * The "Android-Werkbank" window (v0.286.0): tasks that need room or run for
- * a while. Sidebar with tabs (Logcat, files; shell, settings, performance
- * and Bluetooth follow), a device line on top. Opened from the `adb` popup
+ * a while. Sidebar with tabs (logcat, files, shell, settings, network & ports;
+ * performance and Bluetooth follow), a device line on top. Opened from the `adb` popup
  * or with `adb logcat` / `adb werkbank`.
  */
 import { useCallback, useEffect, useState } from "react";
-import { FolderOpen, ScrollText, Smartphone } from "lucide-react";
+import { FolderOpen, Network, ScrollText, SlidersHorizontal, Smartphone, SquareTerminal } from "lucide-react";
 import { listen } from "@tauri-apps/api/event";
 import { adbOverview, phoneLabel, pickSerial, type AdbOverview } from "../lib/adb-pair";
 import { EVENT_TAB } from "../lib/adb-logcat";
 import { t, useT, type MessageKey } from "../lib/i18n";
 import { FilesTab } from "./android/FilesTab";
 import { LogcatTab } from "./android/LogcatTab";
+import { PortsTab } from "./android/PortsTab";
+import { SettingsTab } from "./android/SettingsTab";
+import { ShellTab } from "./android/ShellTab";
 
 const TABS: Array<{ id: string; label: MessageKey; icon: typeof ScrollText }> = [
   { id: "logcat", label: "adb.wb.tab.logcat", icon: ScrollText },
   { id: "files", label: "adb.wb.tab.files", icon: FolderOpen },
+  { id: "shell", label: "adb.wb.tab.shell", icon: SquareTerminal },
+  { id: "settings", label: "adb.wb.tab.settings", icon: SlidersHorizontal },
+  { id: "ports", label: "adb.wb.tab.ports", icon: Network },
 ];
 
 function tabFromHash(): string {
@@ -101,6 +107,9 @@ export function AndroidWorkbench() {
         <div className="min-h-0 flex-1">
           {tab === "logcat" && <LogcatTab serial={device ? device.serial : null} />}
           {tab === "files" && <FilesTab serial={device ? device.serial : null} />}
+          {tab === "shell" && <ShellTab serial={device ? device.serial : null} />}
+          {tab === "settings" && <SettingsTab serial={device ? device.serial : null} />}
+          {tab === "ports" && <PortsTab serial={device ? device.serial : null} />}
         </div>
       </main>
     </div>

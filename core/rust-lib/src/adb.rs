@@ -38,6 +38,9 @@ pub mod ipc;
 pub mod logcat;
 pub mod mirror;
 pub mod pair;
+pub mod ports;
+pub mod settings;
+pub mod shell;
 pub mod tools_ipc;
 pub mod workbench;
 #[cfg(test)]

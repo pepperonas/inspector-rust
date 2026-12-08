@@ -10,7 +10,7 @@ import { t, type MessageKey } from "./i18n";
 
 export type AdbView = "device" | "control" | "remote" | "apps" | "connect";
 /** One-shot actions an argument can ask for (run on Enter, never per keystroke). */
-export type AdbAction = "screenshot" | "record" | "mirror" | "reboot" | "install" | "logcat" | "files" | "workbench";
+export type AdbAction = "screenshot" | "record" | "mirror" | "reboot" | "install" | "logcat" | "files" | "shell" | "settings" | "ports" | "workbench";
 
 export const ADB_VIEWS: AdbView[] = ["device", "control", "remote", "apps", "connect"];
 
@@ -36,6 +36,9 @@ const WORDS: Array<{ words: string[]; view: AdbView; action?: AdbAction }> = [
   { words: ["installieren", "install", "apk"], view: "apps", action: "install" },
   { words: ["logcat", "log", "protokoll"], view: "device", action: "logcat" },
   { words: ["dateien", "files", "datei", "dateimanager"], view: "device", action: "files" },
+  { words: ["shell", "terminal", "konsole"], view: "device", action: "shell" },
+  { words: ["einstellungen", "systemeinstellungen"], view: "device", action: "settings" },
+  { words: ["ports", "netz", "network", "forward", "devtools"], view: "device", action: "ports" },
   { words: ["werkbank", "workbench", "fenster"], view: "device", action: "workbench" },
 ];
 
@@ -72,6 +75,9 @@ const ACTION_ROW: Record<AdbAction, MessageKey> = {
   install: "cmd.adb.do_install",
   logcat: "cmd.adb.do_logcat",
   files: "cmd.adb.do_files",
+  shell: "cmd.adb.do_shell",
+  settings: "cmd.adb.do_settings",
+  ports: "cmd.adb.do_ports",
   workbench: "cmd.adb.do_workbench",
 };
 
@@ -90,5 +96,6 @@ export const ADB_SUB_ROWS: Array<{ word: string; key: MessageKey }> = [
   { word: "installieren", key: "cmd.adb.sub_install" },
   { word: "logcat", key: "cmd.adb.sub_logcat" },
   { word: "dateien", key: "cmd.adb.sub_files" },
+  { word: "shell", key: "cmd.adb.sub_shell" },
 ];
 

@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.288.0] — 2026-12-08
+
+### Added
+- Shell in the Android workbench (`adb shell`): one session on the phone that keeps its state (`cd`), Enter runs a line, ↑↓ walks a history remembered per phone, quick commands, root when the phone has `su`. A running command cannot be interrupted, because adb runs without a terminal here; Restart ends the session.
+- Settings browser (`adb einstellungen`): Android's system, secure and global settings, searchable by key and value. Click a value to change it; the phone's stored value is read back, so a refused change is visible. New settings and delete (two clicks). Every change of the session is listed and can be undone.
+- Network & ports (`adb ports`): the phone's addresses; port forwarding Mac → phone (to a port or an abstract socket) and phone → Mac, added and removed in place; Chrome and WebView DevTools sockets with one-click forwarding to a free Mac port and the steps for chrome://inspect.
+
 ## [0.287.1] — 2026-12-07
 
 ### Security

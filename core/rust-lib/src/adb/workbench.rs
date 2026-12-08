@@ -12,12 +12,15 @@ use std::sync::Arc;
 
 use super::files::{self, Listing, RemoteItem, TransferState};
 use super::logcat::{self, LogLine, LogcatState, LogcatStatus};
+use super::ports::{self, NetInfo};
+use super::settings::{self, Setting};
+use super::shell::{ShellState, ShellStatus};
 
 pub const LABEL: &str = "android-workbench";
 /// Sent to an open window to switch its tab.
 pub const EVENT_TAB: &str = "adb-workbench-tab";
 /// Tabs the window knows (the frontend keeps the same list).
-pub const TABS: [&str; 2] = ["logcat", "files"];
+pub const TABS: [&str; 5] = ["logcat", "files", "shell", "settings", "ports"];
 
 #[cfg(target_os = "macos")]
 fn keep_on_app_hide(win: &tauri::WebviewWindow) {
@@ -69,6 +72,9 @@ pub fn show(app: &AppHandle, tab: &str) {
                         }
                         if let Some(t) = app.try_state::<Arc<TransferState>>() {
                             t.cancel();
+                        }
+                        if let Some(sh) = app.try_state::<ShellState>() {
+                            sh.stop();
                         }
                     }
                 });
@@ -228,6 +234,69 @@ pub async fn adb_files_upload(
 #[tauri::command]
 pub fn adb_files_cancel(state: State<'_, Arc<TransferState>>) {
     state.cancel();
+}
+
+// ── Shell ────────────────────────────────────────────────────────────────
+
+#[tauri::command]
+pub fn adb_shell_start(app: AppHandle, state: State<'_, ShellState>, serial: String, root: bool) -> Result<u64, String> {
+    state.start(&app, &serial, root)
+}
+
+#[tauri::command]
+pub fn adb_shell_send(state: State<'_, ShellState>, line: String) -> Result<(), String> {
+    state.send(&line)
+}
+
+#[tauri::command]
+pub fn adb_shell_stop(state: State<'_, ShellState>) {
+    state.stop();
+}
+
+#[tauri::command]
+pub fn adb_shell_status(state: State<'_, ShellState>) -> ShellStatus {
+    state.status()
+}
+
+// ── Settings ─────────────────────────────────────────────────────────────
+
+#[tauri::command]
+pub async fn adb_settings_list(serial: String, ns: String) -> Result<Vec<Setting>, String> {
+    blocking(move || settings::list(&serial, &ns)).await
+}
+
+/// Set (or with `value = None` delete) and read back.
+#[tauri::command]
+pub async fn adb_settings_put(serial: String, ns: String, key: String, value: Option<String>) -> Result<Option<String>, String> {
+    blocking(move || match value {
+        Some(v) => settings::put(&serial, &ns, &key, &v),
+        None => settings::delete(&serial, &ns, &key),
+    })
+    .await
+}
+
+// ── Network & ports ──────────────────────────────────────────────────────
+
+#[tauri::command]
+pub async fn adb_ports_info(serial: String) -> Result<NetInfo, String> {
+    blocking(move || ports::info(&serial)).await
+}
+
+#[tauri::command]
+pub async fn adb_ports_add(serial: String, reverse: bool, local: String, remote: String) -> Result<String, String> {
+    blocking(move || {
+        if reverse {
+            ports::add_reverse(&serial, &local, &remote).map(|_| local)
+        } else {
+            ports::add_forward(&serial, &local, &remote)
+        }
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn adb_ports_remove(serial: String, reverse: bool, local: String) -> Result<(), String> {
+    blocking(move || ports::remove(&serial, reverse, &local)).await
 }
 
 #[cfg(test)]

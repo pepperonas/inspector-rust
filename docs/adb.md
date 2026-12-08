@@ -138,6 +138,39 @@ des Handys (sonst `/sdcard`).
 - Alle Pfade gehen nur über `sh_quote` in die Handy-Shell, an `adb pull/push`
   als einzelne Argumente.
 
+### Shell (ab v0.288.0)
+
+`adb shell` oder der Reiter **Shell**: `adb -s <Gerät> shell` (mit root
+`shell su`) mit verbundenem Eingang. Es gibt kein Terminal — also keinen
+Prompt am Handy und keine Zeilenbearbeitung dort; IR schickt ganze Zeilen.
+Die Sitzung behält ihren Zustand (`cd`, Variablen). Ein laufender Befehl
+lässt sich nicht mit Strg+C abbrechen; **Neu starten** beendet die Sitzung.
+Verlauf (100 Einträge) je Handy, Farbcodes werden entfernt, die Ausgabe ist
+auf 400 000 Zeichen begrenzt (ältere Zeilen fallen weg).
+
+### Einstellungen (ab v0.288.0)
+
+`adb einstellungen` oder der Reiter **Einstellungen**: `settings list|get|
+put|delete` in `system`, `secure`, `global`. Suche über Schlüssel und Wert.
+Ein Klick auf den Wert ändert ihn, danach liest IR den Wert neu — lehnt
+Android still ab, zeigt der Hinweis den tatsächlich gespeicherten Wert.
+Schlüssel nur aus Buchstaben, Ziffern und `_ . - :`, Werte einzeilig und
+immer zitiert. Jede Änderung dieser Sitzung steht unten mit **Rückgängig**
+(alten Wert zurückschreiben bzw. neu angelegten Schlüssel löschen).
+
+### Netz & Ports (ab v0.288.0)
+
+`adb ports` oder der Reiter **Netz & Ports**:
+
+- Adressen aus `ip -o addr` (ohne Loopback), kopierbar.
+- **Weiterleitung** Mac → Handy: `adb forward tcp:<Mac> tcp:<Handy>` oder
+  `localabstract:<Name>`; **Rückwärts** Handy → Mac: `adb reverse`.
+  Entfernen per ×.
+- **DevTools**: die Sockets aus `/proc/net/unix` (`chrome_devtools_remote`,
+  `webview_devtools_remote_<pid>`). „Weiterleiten“ nimmt einen freien Mac-Port
+  (`tcp:0`) und nennt ihn; in Chrome am Mac unter chrome://inspect →
+  Configure eintragen, oder „Seiten anzeigen“ öffnet `/json/list`.
+
 ## Spiegeln (scrcpy)
 
 Spiegeln nutzt [scrcpy](https://github.com/Genymobile/scrcpy) — einmal
@@ -173,8 +206,7 @@ erklärt.
   mit Hinweis ab, statt kaputte Zeichen zu senden.
 - Bluetooth-Toggle via `svc bluetooth` funktioniert nicht auf jeder
   Android-Version (herstellerabhängig eingeschränkt).
-- Shell, Einstellungs-Browser, Leistung und Bluetooth folgen in der
-  Werkbank.
+- Leistung und Bluetooth folgen in der Werkbank.
 - Simulationen (Akku, Ruhemodus, Demo-Modus) bleiben am Handy aktiv, bis
   zurückgesetzt wird; solange zeigt „Steuern“ ein gelbes Banner mit
   „Alles zurücksetzen“.

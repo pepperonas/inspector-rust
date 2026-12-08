@@ -370,6 +370,7 @@ pub fn run(context: tauri::Context<Wry>) {
             app.manage(adb::mirror::MirrorState::default());
             app.manage(adb::logcat::LogcatState::default());
             app.manage(std::sync::Arc::new(adb::files::TransferState::default()));
+            app.manage(adb::shell::ShellState::default());
             app.manage(adb::pair::AdbPairState::default());
             adb::ipc::start_reconnect(app.handle().clone());
             app.manage(alarm::AlarmState::default());
@@ -1163,6 +1164,15 @@ pub fn run(context: tauri::Context<Wry>) {
             adb::workbench::adb_files_download,
             adb::workbench::adb_files_upload,
             adb::workbench::adb_files_cancel,
+            adb::workbench::adb_shell_start,
+            adb::workbench::adb_shell_send,
+            adb::workbench::adb_shell_stop,
+            adb::workbench::adb_shell_status,
+            adb::workbench::adb_settings_list,
+            adb::workbench::adb_settings_put,
+            adb::workbench::adb_ports_info,
+            adb::workbench::adb_ports_add,
+            adb::workbench::adb_ports_remove,
             adb::ipc::adb_select,
             adb::ipc::adb_pair_qr_start,
             adb::ipc::adb_pair_code,
@@ -1598,6 +1608,9 @@ pub fn run(context: tauri::Context<Wry>) {
             }
             if let Some(l) = _app.try_state::<adb::logcat::LogcatState>() {
                 l.stop();
+            }
+            if let Some(sh) = _app.try_state::<adb::shell::ShellState>() {
+                sh.stop();
             }
             boom::shutdown();
             modkeys::shutdown();

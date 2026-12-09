@@ -12,8 +12,8 @@ use parking_lot::Mutex;
 use serde::Serialize;
 
 use super::{
-    display_of, mouse_moved, next_decision, Automation, Button, Decision, Display, Observed, Point, Reason, RunState,
-    Step,
+    display_of, mouse_moved, next_decision, resolve_anchor, Automation, Button, Decision, Display, Observed, Point,
+    Reason, Rect, RunState, ScreenPoint, Step,
 };
 
 /// Waits are cut into slices this long so Escape is noticed quickly.
@@ -22,6 +22,11 @@ pub const SLICE_MS: u64 = 50;
 pub const START_DELAY_MS: u64 = 600;
 /// Pause after moving the pointer before clicking (apps track hover).
 const SETTLE_MS: u64 = 40;
+/// How long `ActivateApp` waits for the app to come to the front (a cold
+/// launch included).
+pub const ACTIVATE_TIMEOUT_MS: u64 = 8000;
+/// Pause after the app is in front, so its window can take key input.
+const ACTIVATE_SETTLE_MS: u64 = 250;
 
 /// Everything a run does to the system.
 pub trait Executor {
@@ -36,6 +41,35 @@ pub trait Executor {
     fn paste(&mut self, text: &str) -> Result<(), String>;
     fn key(&mut self, keys: &str) -> Result<(), String>;
     fn action(&mut self, action: &crate::gestures::bindings::BindingAction) -> Result<(), String>;
+    /// Frame of the app's front window (focused, else main), `None` when it
+    /// has none or is not running.
+    fn window_frame(&self, app: &str) -> Option<Rect>;
+    /// Ask the app to come to the front (launching it if needed). Returns
+    /// at once; the runner waits until it is frontmost.
+    fn activate(&mut self, app: &str) -> Result<(), String>;
+}
+
+/// Where a point step acts right now: from its window when it is pinned to
+/// one, else the stored screen point on its display.
+fn resolve_point(at: &ScreenPoint, ex: &dyn Executor) -> Result<Point, Reason> {
+    match &at.window {
+        Some(w) => {
+            let frame = ex.window_frame(&w.app).ok_or(Reason::WindowGone)?;
+            let p = resolve_anchor(w, frame).ok_or(Reason::WindowGone)?;
+            // Still on a connected display (a window can hang off-screen).
+            let on_screen = ScreenPoint { x: p.x, y: p.y, display: None, window: None };
+            if display_of(&on_screen, &ex.displays()).is_none() {
+                return Err(Reason::DisplayGone);
+            }
+            Ok(p)
+        }
+        None => {
+            if display_of(at, &ex.displays()).is_none() {
+                return Err(Reason::DisplayGone);
+            }
+            Ok(at.point())
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -63,6 +97,17 @@ struct Guard<'a> {
     a: &'a Automation,
     cancel: &'a AtomicBool,
     expected: Option<Point>,
+    /// Whether the app guard is checked right now. When the steps bring the
+    /// guarded app to the front themselves, the guard protects only the
+    /// steps after that — between runs the user may use other apps.
+    guard_armed: bool,
+}
+
+/// Do the steps bring the guarded app to the front themselves?
+fn self_activating(a: &Automation) -> bool {
+    a.guard.as_ref().is_some_and(|g| {
+        a.steps.iter().any(|s| matches!(s, Step::ActivateApp { app, .. } if *app == g.bundle_id))
+    })
 }
 
 impl Guard<'_> {
@@ -72,8 +117,8 @@ impl Guard<'_> {
             _ => false,
         };
         let app_ok = match &self.a.guard {
-            Some(g) => ex.frontmost().as_deref() == Some(g.bundle_id.as_str()),
-            None => true,
+            Some(g) if self.guard_armed => ex.frontmost().as_deref() == Some(g.bundle_id.as_str()),
+            _ => true,
         };
         Observed { now_ms: ex.now_ms(), cancelled: self.cancel.load(Ordering::SeqCst), user_moved_mouse, app_ok }
     }
@@ -90,6 +135,30 @@ impl Guard<'_> {
             Some(Reason::AppLeft)
         } else {
             None
+        }
+    }
+
+    /// Like [`Self::wait`] but without the app guard — used while bringing
+    /// the guarded app to the front, when "another app is in front" is the
+    /// very thing being fixed.
+    fn wait_free(&self, ex: &mut dyn Executor, ms: u64, deadline: Option<u64>) -> Option<Reason> {
+        let end = ex.now_ms() + ms;
+        loop {
+            let o = self.observe(ex);
+            if o.cancelled {
+                return Some(Reason::Esc);
+            }
+            if o.user_moved_mouse && self.a.stop.on_mouse_move {
+                return Some(Reason::MouseMoved);
+            }
+            let now = ex.now_ms();
+            if deadline.is_some_and(|d| now >= d) {
+                return Some(Reason::MaxDuration);
+            }
+            if now >= end {
+                return None;
+            }
+            ex.sleep((end - now).min(SLICE_MS));
         }
     }
 
@@ -116,7 +185,8 @@ impl Guard<'_> {
 pub fn run(a: &Automation, ex: &mut dyn Executor, cancel: &AtomicBool, mut progress: impl FnMut(Progress)) -> Outcome {
     let mut st = RunState { started_ms: ex.now_ms(), ..Default::default() };
     let deadline = a.stop.max_duration_s.map(|s| st.started_ms + u64::from(s) * 1000);
-    let mut g = Guard { a, cancel, expected: ex.cursor() };
+    let rest_armed = !self_activating(a);
+    let mut g = Guard { a, cancel, expected: ex.cursor(), guard_armed: rest_armed };
     let report = |st: &RunState, step: usize| Progress {
         id: a.id.clone(),
         name: a.name.clone(),
@@ -143,6 +213,7 @@ pub fn run(a: &Automation, ex: &mut dyn Executor, cancel: &AtomicBool, mut progr
                         break 'outer r;
                     }
                 }
+                g.guard_armed = rest_armed;
                 st.runs += 1;
                 st.last_end_ms = Some(ex.now_ms());
                 progress(report(&st, 0));
@@ -157,10 +228,7 @@ fn run_step(step: &Step, ex: &mut dyn Executor, g: &mut Guard, deadline: Option<
     let failed = |e: String| Reason::StepFailed(e);
     match step {
         Step::ClickAt { at, button, clicks } => {
-            if display_of(at, &ex.displays()).is_none() {
-                return Err(Reason::DisplayGone);
-            }
-            let p = at.point();
+            let p = resolve_point(at, ex)?;
             ex.move_to(p).map_err(failed)?;
             g.expected = Some(p);
             if let Some(r) = g.wait(ex, SETTLE_MS, deadline) {
@@ -169,10 +237,7 @@ fn run_step(step: &Step, ex: &mut dyn Executor, g: &mut Guard, deadline: Option<
             ex.click(p, *button, *clicks).map_err(failed)?;
         }
         Step::MoveTo { at } => {
-            if display_of(at, &ex.displays()).is_none() {
-                return Err(Reason::DisplayGone);
-            }
-            let p = at.point();
+            let p = resolve_point(at, ex)?;
             ex.move_to(p).map_err(failed)?;
             g.expected = Some(p);
         }
@@ -187,6 +252,27 @@ fn run_step(step: &Step, ex: &mut dyn Executor, g: &mut Guard, deadline: Option<
             ex.action(action).map_err(failed)?;
             // An action may legitimately move the pointer; continue from there.
             g.expected = ex.cursor();
+        }
+        Step::ActivateApp { app, name } => {
+            if ex.frontmost().as_deref() != Some(app.as_str()) {
+                ex.activate(app).map_err(failed)?;
+                let end = ex.now_ms() + ACTIVATE_TIMEOUT_MS;
+                while ex.frontmost().as_deref() != Some(app.as_str()) {
+                    if ex.now_ms() >= end {
+                        let who = name.clone().unwrap_or_else(|| app.clone());
+                        return Err(failed(crate::i18n::tf("auto.err.activate", &[("app", &who)])));
+                    }
+                    if let Some(r) = g.wait_free(ex, SLICE_MS, deadline) {
+                        return Err(r);
+                    }
+                }
+            }
+            if let Some(r) = g.wait_free(ex, ACTIVATE_SETTLE_MS, deadline) {
+                return Err(r);
+            }
+            if g.a.guard.as_ref().is_some_and(|gd| gd.bundle_id == *app) {
+                g.guard_armed = true;
+            }
         }
     }
     Ok(())
@@ -321,6 +407,10 @@ mod tests {
         at: Vec<(u64, Event)>,
         cancel: Option<&'static AtomicBool>,
         fail_paste: bool,
+        /// Window of the app (bundle id → frame).
+        windows: Vec<(&'static str, Rect)>,
+        /// Asking this app to come forward makes it frontmost after this delay.
+        launches: Vec<(&'static str, u64)>,
     }
 
     #[derive(Clone)]
@@ -340,6 +430,8 @@ mod tests {
                 at: Vec::new(),
                 cancel: None,
                 fail_paste: false,
+                windows: Vec::new(),
+                launches: Vec::new(),
             }
         }
         fn fire(&mut self) {
@@ -396,6 +488,17 @@ mod tests {
             self.log.push("action".into());
             Ok(())
         }
+        fn window_frame(&self, app: &str) -> Option<Rect> {
+            self.windows.iter().find(|(a, _)| *a == app).map(|(_, r)| *r)
+        }
+        fn activate(&mut self, app: &str) -> Result<(), String> {
+            self.log.push(format!("activate {app}"));
+            let Some((name, after)) = self.launches.iter().find(|(a, _)| *a == app).copied() else {
+                return Err("not installed".into());
+            };
+            self.at.push((self.now + after, Event::SwitchApp(name)));
+            Ok(())
+        }
     }
 
     fn auto(times: Option<u32>) -> Automation {
@@ -405,7 +508,7 @@ mod tests {
             steps: vec![
                 Step::Paste { text: "hallo".into() },
                 Step::ClickAt {
-                    at: ScreenPoint { x: 100.0, y: 200.0, display: Some("main".into()) },
+                    at: ScreenPoint { x: 100.0, y: 200.0, display: Some("main".into()), window: None },
                     button: Button::Left,
                     clicks: 1,
                 },
@@ -523,7 +626,7 @@ mod tests {
         let mut ex = Fake::new();
         let mut a = auto(Some(1));
         a.steps[1] = Step::ClickAt {
-            at: ScreenPoint { x: 100.0, y: 200.0, display: Some("gone".into()) },
+            at: ScreenPoint { x: 100.0, y: 200.0, display: Some("gone".into()), window: None },
             button: Button::Left,
             clicks: 1,
         };
@@ -540,5 +643,110 @@ mod tests {
         assert!(seen.contains(&(0, 1)));
         assert!(seen.contains(&(1, 0)));
         assert_eq!(seen.last(), Some(&(2, 0)));
+    }
+
+    fn anchored(app: &str, corner: super::super::Corner, dx: f64, dy: f64) -> ScreenPoint {
+        ScreenPoint {
+            x: 0.0,
+            y: 0.0,
+            display: None,
+            window: Some(super::super::WindowAnchor { app: app.into(), app_name: None, corner, dx, dy }),
+        }
+    }
+
+    #[test]
+    fn an_anchored_point_follows_its_window() {
+        use super::super::Corner;
+        let mut ex = Fake::new();
+        // Chat window: message field 40 pt above the bottom-left corner.
+        ex.windows.push(("net.whatsapp.WhatsApp", Rect { x: 100.0, y: 100.0, w: 600.0, h: 500.0 }));
+        let mut a = auto(Some(1));
+        a.steps[1] = Step::ClickAt { at: anchored("net.whatsapp.WhatsApp", Corner::BottomLeft, 50.0, -40.0), button: Button::Left, clicks: 1 };
+        run(&a, &mut ex, leak(), |_| {});
+        assert!(ex.log.contains(&"click 150 560 x1".to_string()), "{:?}", ex.log);
+        // The window moved and grew: the field moves with its corner.
+        let mut ex = Fake::new();
+        ex.windows.push(("net.whatsapp.WhatsApp", Rect { x: 200.0, y: 50.0, w: 700.0, h: 700.0 }));
+        run(&a, &mut ex, leak(), |_| {});
+        assert!(ex.log.contains(&"click 250 710 x1".to_string()), "{:?}", ex.log);
+    }
+
+    #[test]
+    fn a_missing_window_is_never_clicked() {
+        use super::super::Corner;
+        let mut ex = Fake::new();
+        let mut a = auto(Some(1));
+        a.steps[1] = Step::ClickAt { at: anchored("net.whatsapp.WhatsApp", Corner::TopLeft, 10.0, 10.0), button: Button::Left, clicks: 1 };
+        let out = run(&a, &mut ex, leak(), |_| {});
+        assert_eq!(out.reason, Reason::WindowGone);
+        assert!(!ex.log.iter().any(|l| l.starts_with("click")));
+        // Too small now: the point would fall outside — no click either.
+        let mut ex = Fake::new();
+        ex.windows.push(("net.whatsapp.WhatsApp", Rect { x: 0.0, y: 0.0, w: 5.0, h: 5.0 }));
+        let out = run(&a, &mut ex, leak(), |_| {});
+        assert_eq!(out.reason, Reason::WindowGone);
+    }
+
+    #[test]
+    fn activate_app_waits_until_the_app_is_in_front() {
+        let mut ex = Fake::new();
+        ex.launches.push(("net.whatsapp.WhatsApp", 700));
+        let mut a = auto(Some(1));
+        a.steps.insert(0, Step::ActivateApp { app: "net.whatsapp.WhatsApp".into(), name: None });
+        let out = run(&a, &mut ex, leak(), |_| {});
+        assert_eq!(out.reason, Reason::Done);
+        assert_eq!(ex.log.first().map(String::as_str), Some("activate net.whatsapp.WhatsApp"));
+        assert!(ex.now >= 700, "pasted before the app was in front");
+        assert_eq!(ex.front.as_deref(), Some("net.whatsapp.WhatsApp"));
+    }
+
+    #[test]
+    fn activate_app_gives_up_after_the_timeout() {
+        let mut ex = Fake::new();
+        ex.launches.push(("net.whatsapp.WhatsApp", ACTIVATE_TIMEOUT_MS + 5000));
+        let mut a = auto(Some(1));
+        a.steps.insert(0, Step::ActivateApp { app: "net.whatsapp.WhatsApp".into(), name: Some("WhatsApp".into()) });
+        let out = run(&a, &mut ex, leak(), |_| {});
+        assert!(matches!(out.reason, Reason::StepFailed(_)), "{:?}", out.reason);
+        assert!(!ex.log.iter().any(|l| l.starts_with("paste")));
+    }
+
+    #[test]
+    fn escape_while_waiting_for_the_app_ends_the_run() {
+        let flag = leak();
+        let mut ex = Fake::new();
+        ex.cancel = Some(flag);
+        ex.launches.push(("net.whatsapp.WhatsApp", 5000));
+        ex.at.push((300, Event::Esc));
+        let mut a = auto(Some(1));
+        a.steps.insert(0, Step::ActivateApp { app: "net.whatsapp.WhatsApp".into(), name: None });
+        let out = run(&a, &mut ex, flag, |_| {});
+        assert_eq!(out.reason, Reason::Esc);
+        assert!(ex.now < 1000);
+    }
+
+    #[test]
+    fn a_guard_on_the_app_the_steps_activate_protects_only_the_steps() {
+        let mut ex = Fake::new();
+        ex.launches.push(("net.whatsapp.WhatsApp", 100));
+        let mut a = auto(Some(2));
+        a.steps.insert(0, Step::ActivateApp { app: "net.whatsapp.WhatsApp".into(), name: None });
+        a.guard = Some(super::super::AppGuard { bundle_id: "net.whatsapp.WhatsApp".into(), name: None });
+        // Between the runs the user goes back to TextEdit — that is fine,
+        // the next run brings WhatsApp forward again.
+        ex.at.push((900, Event::SwitchApp("com.apple.TextEdit")));
+        let out = run(&a, &mut ex, leak(), |_| {});
+        assert_eq!(out.reason, Reason::Done, "{:?}", ex.log);
+        assert_eq!(ex.log.iter().filter(|l| l.starts_with("activate")).count(), 2);
+    }
+
+    #[test]
+    fn a_guard_without_activation_still_stops_when_the_app_is_left() {
+        let mut ex = Fake::new();
+        let mut a = auto(Some(3));
+        a.guard = Some(super::super::AppGuard { bundle_id: "com.apple.TextEdit".into(), name: None });
+        ex.at.push((1500, Event::SwitchApp("com.apple.Safari")));
+        let out = run(&a, &mut ex, leak(), |_| {});
+        assert_eq!(out.reason, Reason::AppLeft);
     }
 }

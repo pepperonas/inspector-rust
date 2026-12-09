@@ -17,6 +17,7 @@ Accessibility permission (the same one the text expander uses).
 
 | Step | What it does |
 |---|---|
+| Bring app to front | Launches or activates an app (`open -b`) and waits up to 8 s until it is in front |
 | Click at | Moves the pointer to the point and clicks (left/right/middle, single/double/triple) |
 | Move pointer to | Moves the pointer there |
 | Paste text | Pastes through the clipboard; your clipboard is put back afterwards and nothing lands in the history |
@@ -30,6 +31,24 @@ Accessibility permission (the same one the text expander uses).
 pointer. Click where the step should act; the popup comes back with the point.
 Esc cancels. The point is stored in global screen points together with the
 display it is on.
+
+When the point lies in another app's window, it is **pinned to that window**:
+the step remembers the app (bundle id), the window corner nearest to the
+point and the offset from it. At run time the app's front window (focused,
+else main) is looked up and the point is computed from that corner — a message
+field at the bottom of a chat window stays at the bottom when the window grows.
+A window that is closed, or too small for the point, ends the run
+(`window_gone`). Untick **Pin to the … window** for a fixed screen point.
+
+As soon as the points live in one app, the editor offers **Bring … to the
+front first**, which puts an activation step at the start.
+
+### App guard
+
+**Only while this app is in front** stops the run when another app comes to the
+front. If the steps bring that same app to the front themselves, the guard only
+protects the steps after the activation — between runs you can use other apps,
+and the next run brings the app back.
 
 ### Repeating and stopping
 
@@ -58,7 +77,9 @@ A toast shows the progress (`2/5 · Esc bricht ab`) and the reason the run ended
 - `automation/runner.rs` — the loop behind an `Executor` trait; tested with a
   fake executor (order, Esc mid-pause, mouse guard, app guard, time limit,
   missing display).
-- `automation/macos.rs` — pointer, clicks, paste, keys.
+- `automation/macos.rs` — pointer, clicks, paste, keys, app activation
+  (`open -b`), front-window frame (AX) and `anchor_at` (window under a point,
+  used by the point pick after the loupe is gone).
 - `esc_watch.rs` — `arm_automation` / `disarm_automation` (Escape → cancel,
   swallowed).
 - Loupe point mode: `automation_pick_point` → `color_loupe_pick_point` →

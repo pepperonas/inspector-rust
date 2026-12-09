@@ -13,7 +13,14 @@ import {
   progressText,
   quickDraft,
   reasonText,
+  activates,
+  anchoredApp,
+  pointFromPick,
+  pointText,
+  validBundleId,
+  withActivation,
   type Automation,
+  type WindowAnchor,
 } from "./automation";
 
 let RUST = "";
@@ -147,5 +154,63 @@ describe("helpers", () => {
   it("turns reasons into sentences", () => {
     expect(reasonText({ code: "esc" })).not.toBe("auto.reason.esc");
     expect(reasonText({ code: "step_failed", detail: "boom" })).toContain("boom");
+  });
+});
+
+const WA: WindowAnchor = { app: "net.whatsapp.WhatsApp", app_name: "WhatsApp", corner: "bottom_left", dx: 50, dy: -40 };
+
+describe("window-pinned points", () => {
+  it("pins a pick to its window by default, or keeps the screen point", () => {
+    const pick = { x: 150, y: 560, display: "main", window: WA };
+    expect(pointFromPick(pick, true).window).toEqual(WA);
+    expect(pointFromPick(pick, false).window).toBeNull();
+    expect(pointFromPick({ x: 1, y: 2 }, true).window).toBeNull();
+  });
+
+  it("names the window instead of raw coordinates", () => {
+    expect(pointText({ x: 150, y: 560, window: WA })).toContain("WhatsApp");
+    expect(pointText({ x: 150, y: 560 })).toBe("150, 560");
+  });
+
+  it("finds the one app the points live in", () => {
+    const a = complete();
+    expect(anchoredApp(a.steps)).toBeNull();
+    a.steps[0] = { type: "click_at", at: { x: 1, y: 2, window: WA }, button: "left", clicks: 1 };
+    expect(anchoredApp(a.steps)).toEqual({ app: WA.app, name: "WhatsApp" });
+    a.steps.push({ type: "move_to", at: { x: 1, y: 2, window: { ...WA, app: "com.google.Chrome" } } });
+    expect(anchoredApp(a.steps)).toBeNull();
+  });
+
+  it("puts the activation first, once", () => {
+    const a = complete();
+    const once = withActivation(a.steps, WA.app, "WhatsApp");
+    expect(once[0]).toEqual({ type: "activate_app", app: WA.app, name: "WhatsApp" });
+    expect(activates(once, WA.app)).toBe(true);
+    expect(withActivation(once, WA.app, "WhatsApp")).toBe(once);
+  });
+});
+
+describe("activate_app and the app guard", () => {
+  it("mirrors the Rust bundle id rule", () => {
+    expect(RUST).toContain("fn valid_bundle_id");
+    expect(validBundleId("net.whatsapp.WhatsApp")).toBe(true);
+    for (const bad of ["", "-a", "a b", "a;rm", "a/b", "$(x)"]) expect(validBundleId(bad)).toBe(false);
+  });
+
+  it("needs an app before saving", () => {
+    const a = complete();
+    a.steps.unshift({ type: "activate_app", app: "", name: null });
+    expect(draftProblem(a)).not.toBeNull();
+    a.steps[0] = { type: "activate_app", app: WA.app, name: "WhatsApp" };
+    expect(draftProblem(a)).toBeNull();
+    a.guard = { bundle_id: "", name: null };
+    expect(draftProblem(a)).not.toBeNull();
+    a.guard = { bundle_id: WA.app, name: "WhatsApp" };
+    expect(draftProblem(a)).toBeNull();
+  });
+
+  it("knows the window_gone reason", () => {
+    expect(RUST).toContain('"window_gone"');
+    expect(reasonText({ code: "window_gone" })).not.toContain("auto.reason");
   });
 });

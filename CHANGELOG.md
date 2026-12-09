@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.290.0] — 2026-12-09
+
+### Added
+- Automations: a point picked inside another app's window is pinned to that window. The run finds the app's front window again and measures from the corner nearest to where the point was picked, so moving or resizing the window (a chat window, a browser) no longer breaks the step. Untick "Pin to the … window" for a fixed screen point. A closed or too small window ends the run instead of clicking beside it.
+- Automations: new step "Bring app to front" — launches or activates an app and waits (up to 8 s) until it is in front. The editor offers it as soon as the points live in one app.
+- Automations: the app guard ("only while this app is in front") can now be set in the editor. When the steps bring the same app to the front themselves, the guard protects only the steps after that, so other apps can be used between runs.
+
 ## [0.289.0] — 2026-12-08
 
 ### Added

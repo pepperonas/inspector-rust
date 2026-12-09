@@ -11,10 +11,31 @@ import { t, tn, type MessageKey } from "./i18n";
  * fails when this list or a label misses a step the runner knows.
  */
 
+export type Corner = "top_left" | "top_right" | "bottom_left" | "bottom_right";
+
+/** A point pinned to a window of an app (mirrors `automation::WindowAnchor`). */
+export interface WindowAnchor {
+  app: string;
+  app_name?: string | null;
+  corner: Corner;
+  dx: number;
+  dy: number;
+}
+
 export interface ScreenPoint {
   x: number;
   y: number;
   display?: string | null;
+  /** Set = the run finds this app's window and measures from its corner. */
+  window?: WindowAnchor | null;
+}
+
+/** What the point picker reports: the point plus the window under it. */
+export interface PickedPoint {
+  x: number;
+  y: number;
+  display?: string | null;
+  window?: WindowAnchor | null;
 }
 
 export type Button = "left" | "right" | "middle";
@@ -25,12 +46,13 @@ export type Step =
   | { type: "paste"; text: string }
   | { type: "key"; keys: string }
   | { type: "wait"; ms: number }
-  | { type: "action"; action: BindingAction | null };
+  | { type: "action"; action: BindingAction | null }
+  | { type: "activate_app"; app: string; name?: string | null };
 
 export type StepKind = Step["type"];
 
 /** Every step kind, in the order the editor offers them. */
-export const STEP_KINDS: readonly StepKind[] = ["click_at", "move_to", "paste", "key", "wait", "action"];
+export const STEP_KINDS: readonly StepKind[] = ["activate_app", "click_at", "move_to", "paste", "key", "wait", "action"];
 
 export interface Automation {
   id: string;
@@ -42,7 +64,9 @@ export interface Automation {
 }
 
 export type Reason =
-  | { code: "esc" | "stopped" | "done" | "max_duration" | "mouse_moved" | "app_left" | "display_gone" }
+  | {
+      code: "esc" | "stopped" | "done" | "max_duration" | "mouse_moved" | "app_left" | "display_gone" | "window_gone";
+    }
   | { code: "step_failed"; detail: string }
   | { code: "condition"; detail: string };
 
@@ -86,7 +110,53 @@ export function emptyStep(kind: StepKind): Step {
       return { type: "wait", ms: 500 };
     case "action":
       return { type: "action", action: null };
+    case "activate_app":
+      return { type: "activate_app", app: "", name: null };
   }
+}
+
+/**
+ * The step's point from a pick. A window under the point pins it there unless
+ * `pin` is off; the picked window's app is reported back so the editor can
+ * offer to bring it forward.
+ */
+export function pointFromPick(p: PickedPoint, pin: boolean): ScreenPoint {
+  return {
+    x: p.x,
+    y: p.y,
+    display: p.display ?? null,
+    window: pin && p.window ? p.window : null,
+  };
+}
+
+/** The app the steps act in, when exactly one is named by window anchors. */
+export function anchoredApp(steps: Step[]): { app: string; name: string | null } | null {
+  const apps = new Map<string, string | null>();
+  for (const s of steps) {
+    if ((s.type === "click_at" || s.type === "move_to") && s.at?.window) {
+      apps.set(s.at.window.app, s.at.window.app_name ?? null);
+    }
+  }
+  if (apps.size !== 1) return null;
+  const [[app, name]] = [...apps];
+  return { app, name };
+}
+
+/** Does any step bring `app` to the front? */
+export function activates(steps: Step[], app: string): boolean {
+  return steps.some((s) => s.type === "activate_app" && s.app === app);
+}
+
+/** The steps with "bring <app> to the front" put first (once). */
+export function withActivation(steps: Step[], app: string, name: string | null): Step[] {
+  if (activates(steps, app)) return steps;
+  return [{ type: "activate_app", app, name }, ...steps];
+}
+
+const BUNDLE_ID = /^[A-Za-z0-9._-]+$/;
+/** Mirrors `automation::valid_bundle_id`. */
+export function validBundleId(id: string): boolean {
+  return id.length > 0 && id.length <= 255 && !id.startsWith("-") && BUNDLE_ID.test(id);
 }
 
 export function emptyAutomation(): Automation {
@@ -118,6 +188,7 @@ export function draftProblem(a: Automation): string | null {
   if (a.steps.length > MAX_STEPS) return t("auto.err.too_many_steps", { n: MAX_STEPS });
   if (a.repeat.interval_ms < MIN_INTERVAL_MS) return t("auto.err.interval", { ms: MIN_INTERVAL_MS });
   if (a.repeat.times !== null && a.repeat.times < 1) return t("auto.err.times");
+  if (a.guard && !validBundleId(a.guard.bundle_id)) return t("auto.err.no_app");
   for (const [i, s] of a.steps.entries()) {
     const at = (err: string) => t("auto.err.step", { n: i + 1, err });
     if ((s.type === "click_at" || s.type === "move_to") && !s.at) return at(t("auto.err.no_point"));
@@ -125,13 +196,21 @@ export function draftProblem(a: Automation): string | null {
     if (s.type === "key" && !s.keys.trim()) return at(t("auto.err.no_key"));
     if (s.type === "wait" && !(s.ms > 0)) return at(t("auto.err.wait_too_long"));
     if (s.type === "action" && (!s.action || !actionComplete(s.action))) return at(t("auto.err.no_action"));
+    if (s.type === "activate_app" && !validBundleId(s.app.trim())) return at(t("auto.err.no_app"));
   }
   return null;
 }
 
-/** The point as "x, y". */
+/** The point as "x, y", or "in WhatsApp, bottom left" when pinned to a window. */
 export function pointText(p: ScreenPoint | null): string {
-  return p ? `${Math.round(p.x)}, ${Math.round(p.y)}` : t("auto.no_point");
+  if (!p) return t("auto.no_point");
+  if (p.window) {
+    return t("auto.point.in_window", {
+      app: p.window.app_name || p.window.app,
+      corner: t(`auto.corner.${p.window.corner}` as MessageKey),
+    });
+  }
+  return `${Math.round(p.x)}, ${Math.round(p.y)}`;
 }
 
 /** One line per step for the list. */
@@ -152,6 +231,8 @@ export function stepSummary(s: Step): string {
       return `${label} ${durationText(s.ms)}`;
     case "action":
       return label;
+    case "activate_app":
+      return `${label} ${s.name || s.app || "…"}`;
   }
 }
 

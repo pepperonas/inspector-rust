@@ -4,8 +4,12 @@
 use std::ffi::c_void;
 use std::time::{Duration, Instant};
 
+use objc2::msg_send;
+use objc2::runtime::{AnyClass, AnyObject};
+use objc2_foundation::NSString;
+
 use super::runner::Executor;
-use super::{Button, Display, Point};
+use super::{Button, Display, Point, Rect, WindowAnchor};
 use crate::gestures::bindings::BindingAction;
 
 #[repr(C)]
@@ -42,6 +46,129 @@ extern "C" {
 #[link(name = "CoreFoundation", kind = "framework")]
 extern "C" {
     fn CFRelease(cf: *const c_void);
+}
+#[link(name = "ApplicationServices", kind = "framework")]
+extern "C" {
+    fn AXUIElementCreateApplication(pid: i32) -> *const c_void;
+    fn AXUIElementCopyAttributeValue(el: *const c_void, attr: *const c_void, value: *mut *const c_void) -> i32;
+    fn AXUIElementSetMessagingTimeout(el: *const c_void, secs: f32) -> i32;
+    fn AXUIElementGetPid(el: *const c_void, pid: *mut i32) -> i32;
+}
+
+/// Process id of a running app with this bundle id.
+fn pid_of(bundle_id: &str) -> Option<i32> {
+    // SAFETY: NSRunningApplication is thread-safe; nil results are checked.
+    unsafe {
+        let cls = AnyClass::get(c"NSRunningApplication")?;
+        let id = NSString::from_str(bundle_id);
+        let apps: *mut AnyObject = msg_send![cls, runningApplicationsWithBundleIdentifier: &*id];
+        if apps.is_null() {
+            return None;
+        }
+        let n: usize = msg_send![apps, count];
+        if n == 0 {
+            return None;
+        }
+        let app: *mut AnyObject = msg_send![apps, objectAtIndex: 0usize];
+        if app.is_null() {
+            return None;
+        }
+        let pid: i32 = msg_send![app, processIdentifier];
+        (pid > 0).then_some(pid)
+    }
+}
+
+fn ns_string(obj: *mut AnyObject) -> Option<String> {
+    if obj.is_null() {
+        return None;
+    }
+    // SAFETY: `obj` is an NSString; UTF8String is valid while it lives.
+    unsafe {
+        let utf8: *const std::os::raw::c_char = msg_send![obj, UTF8String];
+        (!utf8.is_null()).then(|| std::ffi::CStr::from_ptr(utf8).to_string_lossy().into_owned())
+    }
+}
+
+/// Bundle id and display name of the app with this pid.
+fn app_of_pid(pid: i32) -> Option<(String, Option<String>)> {
+    // SAFETY: as in `pid_of`.
+    unsafe {
+        let cls = AnyClass::get(c"NSRunningApplication")?;
+        let app: *mut AnyObject = msg_send![cls, runningApplicationWithProcessIdentifier: pid];
+        if app.is_null() {
+            return None;
+        }
+        let bid: *mut AnyObject = msg_send![app, bundleIdentifier];
+        let name: *mut AnyObject = msg_send![app, localizedName];
+        Some((ns_string(bid)?, ns_string(name)))
+    }
+}
+
+/// Front window of an app (focused, else main) and its frame.
+pub fn app_window_frame(bundle_id: &str) -> Option<Rect> {
+    let pid = pid_of(bundle_id)?;
+    // SAFETY: the app element is created and released here; every copied
+    // window is released after its frame was read.
+    unsafe {
+        let app = AXUIElementCreateApplication(pid);
+        if app.is_null() {
+            return None;
+        }
+        AXUIElementSetMessagingTimeout(app, 0.5);
+        let mut found = None;
+        for name in ["AXFocusedWindow", "AXMainWindow"] {
+            let attr = NSString::from_str(name);
+            let mut win: *const c_void = std::ptr::null();
+            let rc = AXUIElementCopyAttributeValue(app, &*attr as *const NSString as *const c_void, &mut win);
+            if rc == 0 && !win.is_null() {
+                found = crate::window_snap::macos::window_frame(win as _);
+                CFRelease(win);
+                if found.is_some() {
+                    break;
+                }
+            }
+        }
+        CFRelease(app);
+        found.map(|r| Rect { x: r.x, y: r.y, w: r.w, h: r.h })
+    }
+}
+
+/// The window under a screen point (not one of ours): its app and where the
+/// point sits in it, measured from the nearest corner. Call after our own
+/// overlays are gone.
+pub fn anchor_at(p: Point) -> Option<WindowAnchor> {
+    // SAFETY: `window_at` returns a retained window that is released here.
+    unsafe {
+        let (win, frame) = crate::window_palette::macos::window_at((p.x, p.y))?;
+        let mut pid = 0i32;
+        let ok = AXUIElementGetPid(win, &mut pid) == 0;
+        crate::window_palette::macos::release_window(win);
+        if !ok || pid == std::process::id() as i32 {
+            return None;
+        }
+        let (app, app_name) = app_of_pid(pid)?;
+        let rect = Rect { x: frame.x, y: frame.y, w: frame.w, h: frame.h };
+        let (corner, dx, dy) = super::anchor_in(p, rect);
+        Some(WindowAnchor { app, app_name, corner, dx: dx.round(), dy: dy.round() })
+    }
+}
+
+/// Bring an app to the front through LaunchServices (`open -b`): it launches
+/// the app when it isn't running, unhides it and asks it to reopen a window.
+/// A background app can't reliably activate another one itself any more.
+pub fn activate_app(bundle_id: &str) -> Result<(), String> {
+    if !super::valid_bundle_id(bundle_id) {
+        return Err(crate::i18n::t("auto.err.no_app"));
+    }
+    let out = std::process::Command::new("/usr/bin/open")
+        .args(["-b", bundle_id])
+        .output()
+        .map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
 }
 
 const MOUSE_MOVED: u32 = 5;
@@ -209,5 +336,11 @@ impl Executor for MacExecutor {
     }
     fn action(&mut self, action: &BindingAction) -> Result<(), String> {
         crate::gestures::run_action_blocking(&self.app, action)
+    }
+    fn window_frame(&self, app: &str) -> Option<Rect> {
+        app_window_frame(app)
+    }
+    fn activate(&mut self, app: &str) -> Result<(), String> {
+        activate_app(app)
     }
 }

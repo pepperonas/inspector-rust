@@ -3,6 +3,7 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
+  AppWindow,
   Crosshair,
   Pencil,
   Play,
@@ -17,6 +18,8 @@ import { isTyping, keyOrigin } from "../lib/panel-keys";
 import { listActionHotkeys, aiTasksState } from "../lib/ipc";
 import {
   STEP_KINDS,
+  activates,
+  anchoredApp,
   automationDelete,
   automationList,
   automationPickPoint,
@@ -29,6 +32,7 @@ import {
   emptyStep,
   findByName,
   moveStep,
+  pointFromPick,
   pointText,
   progressText,
   reasonText,
@@ -36,11 +40,15 @@ import {
   type AutomationView,
   type Button,
   type Outcome,
+  type PickedPoint,
   type Progress,
   type ScreenPoint,
   type Step,
   type StepKind,
+  type WindowAnchor,
+  withActivation,
 } from "../lib/automation";
+import { AppSearch } from "./AppScope";
 import { ActionPicker, type ActionChoices } from "./ActionPicker";
 import { ConfirmButton } from "./ConfirmButton";
 import { HotkeyCapture } from "./HotkeyCapture";
@@ -127,13 +135,14 @@ export function AutomationPanel({
     },
     [],
   );
-  useTauriEvent<ScreenPoint | null>(
+  useTauriEvent<PickedPoint | null>(
     "point-picked",
     (e) => {
       const i = picking.current;
       picking.current = null;
       if (i === null || !e.payload) return;
-      const at = e.payload;
+      // Pinned to the window under the point by default.
+      const at = pointFromPick(e.payload, true);
       setEditing((cur) => {
         if (!cur) return cur;
         const steps = cur.steps.map((s, k) =>
@@ -335,6 +344,8 @@ function Editor({
   const problem = draftProblem(value);
   const setStep = (i: number, s: Step) => onChange({ ...value, steps: value.steps.map((x, k) => (k === i ? s : x)) });
   const endless = value.repeat.times === null;
+  const target = anchoredApp(value.steps);
+  const offerActivate = target !== null && !activates(value.steps, target.app);
   return (
     <div className="flex h-full flex-col overflow-hidden">
       <div className="flex items-center gap-2 border-b border-[var(--color-border)] px-3 py-2">
@@ -386,6 +397,18 @@ function Editor({
               </li>
             ))}
           </ol>
+          {offerActivate && target && (
+            <div className="mt-2 flex items-center gap-2 rounded-md border border-[var(--color-accent)]/40 bg-[var(--color-accent)]/10 px-2 py-1.5">
+              <AppWindow size={13} className="shrink-0 text-[var(--color-accent)]" />
+              <span className="min-w-0 flex-1 text-[11px] text-[var(--color-muted)]">{t("auto.activate.offer_hint")}</span>
+              <button
+                className={btn}
+                onClick={() => onChange({ ...value, steps: withActivation(value.steps, target.app, target.name) })}
+              >
+                <Plus size={10} /> {t("auto.activate.offer", { app: target.name || target.app })}
+              </button>
+            </div>
+          )}
           <div className="mt-2 flex flex-wrap gap-1">
             {STEP_KINDS.map((k: StepKind) => (
               <button key={k} className={btn} onClick={() => onChange({ ...value, steps: [...value.steps, emptyStep(k)] })}>
@@ -462,6 +485,8 @@ function Editor({
           </label>
         </section>
 
+        <GuardSection value={value} onChange={onChange} suggest={target} />
+
         {problem && <div className="text-[11px] text-amber-500">{problem}</div>}
         {error && <div className="text-[11px] text-red-400">{error}</div>}
       </div>
@@ -490,6 +515,7 @@ function StepFields({
             <Crosshair size={11} /> {t("auto.pick_point")}
           </button>
           <span className={`font-mono text-[11px] ${step.at ? "" : "text-amber-500"}`}>{pointText(step.at)}</span>
+          <PinToggle at={step.at} onChange={(at) => onChange({ ...step, at })} />
           {step.type === "click_at" && (
             <>
               <select
@@ -552,6 +578,21 @@ function StepFields({
           {t("auto.seconds")}
         </label>
       );
+    case "activate_app":
+      return (
+        <div>
+          <span className={step.app ? "" : "text-amber-500"}>
+            {step.app ? (
+              <>
+                {step.name || step.app} <span className="font-mono text-[10px] text-[var(--color-muted)]">({step.app})</span>
+              </>
+            ) : (
+              t("auto.app.none")
+            )}
+          </span>
+          <AppSearch autoFocus={!step.app} onPick={(app, name) => onChange({ ...step, app, name })} />
+        </div>
+      );
     case "action":
       return (
         <ActionPicker
@@ -565,3 +606,92 @@ function StepFields({
   }
 }
 
+
+/** Anchors taken off a point, so switching the pin back on restores them. */
+const unpinned = new WeakMap<ScreenPoint, WindowAnchor>();
+
+/** "Pin to the WhatsApp window" — only when the pick found a window. */
+function PinToggle({ at, onChange }: { at: ScreenPoint | null; onChange: (at: ScreenPoint) => void }) {
+  const t = useT();
+  if (!at) return null;
+  const anchor = at.window ?? unpinned.get(at) ?? null;
+  if (!anchor) return null;
+  const pinned = !!at.window;
+  return (
+    <div className="w-full text-[11px]">
+      <label className="flex items-center gap-1.5">
+        <input
+          type="checkbox"
+          checked={pinned}
+          onChange={(e) => {
+            if (e.target.checked) {
+              onChange({ ...at, window: anchor });
+            } else {
+              const next = { ...at, window: null };
+              unpinned.set(next, anchor);
+              onChange(next);
+            }
+          }}
+        />
+        {t("auto.point.pin", { app: anchor.app_name || anchor.app })}
+      </label>
+      <div className={`pl-5 ${pinned ? "text-[var(--color-muted)]" : "text-amber-500"}`}>
+        {pinned ? t("auto.point.pin_hint") : t("auto.point.unpinned")}
+      </div>
+    </div>
+  );
+}
+
+/** "Only while this app is in front" — off, or one app (suggested from the points). */
+function GuardSection({
+  value,
+  onChange,
+  suggest,
+}: {
+  value: Automation;
+  onChange: (a: Automation) => void;
+  suggest: { app: string; name: string | null } | null;
+}) {
+  const t = useT();
+  const guard = value.guard;
+  const on = guard !== null;
+  const set = (bundle_id: string, name: string | null) => onChange({ ...value, guard: { bundle_id, name } });
+  return (
+    <section className="space-y-1.5">
+      <label className="flex items-center gap-2 text-[11px] font-medium uppercase tracking-wide text-[var(--color-muted)]">
+        <input
+          type="checkbox"
+          checked={on}
+          onChange={(e) =>
+            onChange({
+              ...value,
+              guard: e.target.checked ? (suggest ? { bundle_id: suggest.app, name: suggest.name } : { bundle_id: "", name: null }) : null,
+            })
+          }
+        />
+        {t("auto.guard.title")}
+      </label>
+      {on && guard && (
+        <div className="pl-5">
+          <span className={guard.bundle_id ? "" : "text-amber-500"}>
+            {guard.bundle_id ? (
+              <>
+                {guard.name || guard.bundle_id}{" "}
+                <span className="font-mono text-[10px] text-[var(--color-muted)]">({guard.bundle_id})</span>
+              </>
+            ) : (
+              t("auto.app.none")
+            )}
+          </span>
+          {suggest && suggest.app !== guard.bundle_id && (
+            <button className={`${btn} mt-1`} onClick={() => set(suggest.app, suggest.name)}>
+              {suggest.name || suggest.app}
+            </button>
+          )}
+          <AppSearch onPick={(app, name) => set(app, name)} />
+          <p className="mt-1 text-[11px] text-[var(--color-muted)]">{t("auto.guard.hint")}</p>
+        </div>
+      )}
+    </section>
+  );
+}

@@ -5503,6 +5503,8 @@ pub struct PickedPoint {
     x: f64,
     y: f64,
     display: Option<String>,
+    /// The window under the point (another app's), when there is one.
+    window: Option<crate::automation::WindowAnchor>,
 }
 
 /// End of a point pick: tell the editor, bring the popup back.
@@ -5542,14 +5544,28 @@ pub fn color_loupe_pick_point(app: AppHandle) {
         return;
     }
     #[cfg(target_os = "macos")]
-    let picked = crate::automation::macos::cursor().map(|p| PickedPoint {
-        x: p.x.round(),
-        y: p.y.round(),
-        display: crate::automation::macos::display_at(p),
-    });
+    {
+        let Some(p) = crate::automation::macos::cursor() else {
+            finish_point_pick(&app, None);
+            return;
+        };
+        let p = crate::automation::Point { x: p.x.round(), y: p.y.round() };
+        // The loupe still covers the screen; look for the window under the
+        // point once it is gone (off the main thread — AX may take a moment).
+        let app2 = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            let picked = PickedPoint {
+                x: p.x,
+                y: p.y,
+                display: crate::automation::macos::display_at(p),
+                window: crate::automation::macos::anchor_at(p),
+            };
+            finish_point_pick(&app2, Some(picked));
+        });
+    }
     #[cfg(not(target_os = "macos"))]
-    let picked = None;
-    finish_point_pick(&app, picked);
+    finish_point_pick(&app, None);
 }
 
 fn do_pick_loupe(app: &AppHandle, hex: String) {

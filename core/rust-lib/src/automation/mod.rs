@@ -53,6 +53,89 @@ pub struct ScreenPoint {
     /// Stable display id (CG display UUID on macOS); `None` = any display.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display: Option<String>,
+    /// Pinned to a window: the run finds that app's window and computes the
+    /// point from it, so moving or resizing the window does not break the
+    /// step. `x`/`y` stay as where it was picked (shown in the editor).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<WindowAnchor>,
+}
+
+/// A window rectangle in global top-left points.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Rect {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+impl Rect {
+    pub fn contains(&self, p: Point) -> bool {
+        p.x >= self.x && p.x < self.x + self.w && p.y >= self.y && p.y < self.y + self.h
+    }
+}
+
+/// The window corner a point is measured from — the nearest one when it was
+/// picked, so a message field at the bottom of a chat window stays at the
+/// bottom when the window grows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Corner {
+    #[default]
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
+/// Where a point sits in a window of an app.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WindowAnchor {
+    /// Bundle id of the app whose window it is.
+    pub app: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_name: Option<String>,
+    #[serde(default)]
+    pub corner: Corner,
+    /// Offset from that corner (signed: right/bottom corners give negatives).
+    pub dx: f64,
+    pub dy: f64,
+}
+
+/// Anchor `p` to the nearest corner of `frame`, per axis.
+pub fn anchor_in(p: Point, frame: Rect) -> (Corner, f64, f64) {
+    let left = p.x - frame.x <= frame.x + frame.w - p.x;
+    let top = p.y - frame.y <= frame.y + frame.h - p.y;
+    let cx = if left { frame.x } else { frame.x + frame.w };
+    let cy = if top { frame.y } else { frame.y + frame.h };
+    let corner = match (top, left) {
+        (true, true) => Corner::TopLeft,
+        (true, false) => Corner::TopRight,
+        (false, true) => Corner::BottomLeft,
+        (false, false) => Corner::BottomRight,
+    };
+    (corner, p.x - cx, p.y - cy)
+}
+
+/// The point an anchor names in `frame` — `None` when it would fall outside
+/// the window (the window got too small); a run never clicks beside it.
+pub fn resolve_anchor(a: &WindowAnchor, frame: Rect) -> Option<Point> {
+    let (cx, cy) = match a.corner {
+        Corner::TopLeft => (frame.x, frame.y),
+        Corner::TopRight => (frame.x + frame.w, frame.y),
+        Corner::BottomLeft => (frame.x, frame.y + frame.h),
+        Corner::BottomRight => (frame.x + frame.w, frame.y + frame.h),
+    };
+    let p = Point { x: cx + a.dx, y: cy + a.dy };
+    frame.contains(p).then_some(p)
+}
+
+/// A bundle id we hand to `open -b`: letters, digits, dots, dashes, underscores.
+pub fn valid_bundle_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 255
+        && !id.starts_with('-')
+        && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
 }
 
 impl ScreenPoint {
@@ -108,6 +191,13 @@ pub enum Step {
     Wait { ms: u32 },
     /// Any action of the library (`gestures::bindings::BindingAction`).
     Action { action: BindingAction },
+    /// Bring an app to the front (launching it if needed) and wait until it
+    /// is there.
+    ActivateApp {
+        app: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+    },
 }
 
 fn one() -> u8 {
@@ -124,6 +214,7 @@ impl Step {
             Step::Key { .. } => "key",
             Step::Wait { .. } => "wait",
             Step::Action { .. } => "action",
+            Step::ActivateApp { .. } => "activate_app",
         }
     }
 
@@ -137,7 +228,7 @@ impl Step {
 
 /// Every step tag, in editor order. Pinned against `lib/automation.ts`.
 #[cfg(test)]
-pub const STEP_KINDS: &[&str] = &["click_at", "move_to", "paste", "key", "wait", "action"];
+pub const STEP_KINDS: &[&str] = &["activate_app", "click_at", "move_to", "paste", "key", "wait", "action"];
 
 /// How often a run repeats.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -229,6 +320,7 @@ pub enum Reason {
     MouseMoved,
     AppLeft,
     DisplayGone,
+    WindowGone,
     StepFailed(String),
     Condition(String),
 }
@@ -243,6 +335,7 @@ pub const REASON_CODES: &[&str] = &[
     "mouse_moved",
     "app_left",
     "display_gone",
+    "window_gone",
     "step_failed",
     "condition",
 ];
@@ -305,10 +398,32 @@ pub fn validate(a: &mut Automation, displays: &[Display]) -> Result<(), String> 
                 action.check().map_err(at)?;
             }
             Step::MoveTo { .. } => {}
+            Step::ActivateApp { app, name } => {
+                *app = app.trim().to_string();
+                if !valid_bundle_id(app) {
+                    return Err(at(crate::i18n::t("auto.err.no_app")));
+                }
+                if name.as_deref().is_some_and(|n| n.trim().is_empty()) {
+                    *name = None;
+                }
+            }
         }
         if let Some(p) = step.point() {
-            if !(p.x.is_finite() && p.y.is_finite()) || display_of(p, displays).is_none() {
+            if !(p.x.is_finite() && p.y.is_finite()) {
                 return Err(at(crate::i18n::t("auto.err.no_display")));
+            }
+            match &p.window {
+                // The window may sit anywhere at run time; only its app counts.
+                Some(w) => {
+                    if !valid_bundle_id(&w.app) || !(w.dx.is_finite() && w.dy.is_finite()) {
+                        return Err(at(crate::i18n::t("auto.err.no_app")));
+                    }
+                }
+                None => {
+                    if display_of(p, displays).is_none() {
+                        return Err(at(crate::i18n::t("auto.err.no_display")));
+                    }
+                }
             }
         }
     }
@@ -474,7 +589,7 @@ mod tests {
     }
 
     fn pt(x: f64, y: f64, d: Option<&str>) -> ScreenPoint {
-        ScreenPoint { x, y, display: d.map(String::from) }
+        ScreenPoint { x, y, display: d.map(String::from), window: None }
     }
 
     fn basic() -> Automation {
@@ -661,6 +776,7 @@ mod tests {
     #[test]
     fn step_kinds_list_every_variant() {
         let samples = [
+            Step::ActivateApp { app: "com.apple.TextEdit".into(), name: None },
             Step::ClickAt { at: pt(0.0, 0.0, None), button: Button::Left, clicks: 1 },
             Step::MoveTo { at: pt(0.0, 0.0, None) },
             Step::Paste { text: "x".into() },
@@ -735,5 +851,71 @@ mod tests {
                 assert!(cat.contains(&format!("\"auto.reason.{r}\"")), "{name}.json has no text for reason {r}");
             }
         }
+    }
+
+    #[test]
+    fn a_point_is_anchored_to_its_nearest_corner_and_resolves_back() {
+        let f = Rect { x: 100.0, y: 100.0, w: 600.0, h: 500.0 };
+        for (p, corner) in [
+            (Point { x: 150.0, y: 120.0 }, Corner::TopLeft),
+            (Point { x: 650.0, y: 120.0 }, Corner::TopRight),
+            (Point { x: 150.0, y: 560.0 }, Corner::BottomLeft),
+            (Point { x: 650.0, y: 560.0 }, Corner::BottomRight),
+        ] {
+            let (c, dx, dy) = anchor_in(p, f);
+            assert_eq!(c, corner);
+            let a = WindowAnchor { app: "x".into(), app_name: None, corner: c, dx, dy };
+            assert_eq!(resolve_anchor(&a, f), Some(p));
+        }
+        let a = WindowAnchor { app: "x".into(), app_name: None, corner: Corner::BottomRight, dx: -50.0, dy: -40.0 };
+        assert_eq!(resolve_anchor(&a, Rect { x: 0.0, y: 0.0, w: 1000.0, h: 900.0 }), Some(Point { x: 950.0, y: 860.0 }));
+        assert_eq!(resolve_anchor(&a, Rect { x: 0.0, y: 0.0, w: 30.0, h: 900.0 }), None);
+    }
+
+    #[test]
+    fn bundle_ids_are_checked_before_they_reach_open() {
+        assert!(valid_bundle_id("net.whatsapp.WhatsApp"));
+        assert!(valid_bundle_id("com.google.Chrome"));
+        for bad in ["", "-a", "a b", "a;rm", "a/b", "$(x)"] {
+            assert!(!valid_bundle_id(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn an_anchored_point_skips_the_display_check_but_not_the_app_check() {
+        let mut a = basic();
+        a.steps[1] = Step::ClickAt {
+            at: ScreenPoint {
+                x: 99999.0,
+                y: 99999.0,
+                display: Some("gone".into()),
+                window: Some(WindowAnchor { app: "net.whatsapp.WhatsApp".into(), app_name: None, corner: Corner::TopLeft, dx: 1.0, dy: 1.0 }),
+            },
+            button: Button::Left,
+            clicks: 1,
+        };
+        assert_eq!(validate(&mut a, &screen()), Ok(()));
+        if let Step::ClickAt { at, .. } = &mut a.steps[1] {
+            at.window.as_mut().unwrap().app = "a b".into();
+        }
+        assert!(validate(&mut a, &screen()).is_err());
+    }
+
+    #[test]
+    fn activate_app_needs_a_real_bundle_id() {
+        let mut a = basic();
+        a.steps.insert(0, Step::ActivateApp { app: " net.whatsapp.WhatsApp ".into(), name: Some(" ".into()) });
+        assert_eq!(validate(&mut a, &screen()), Ok(()));
+        assert_eq!(a.steps[0], Step::ActivateApp { app: "net.whatsapp.WhatsApp".into(), name: None });
+        a.steps[0] = Step::ActivateApp { app: "x; rm".into(), name: None };
+        assert!(validate(&mut a, &screen()).is_err());
+    }
+
+    #[test]
+    fn older_points_without_window_still_load() {
+        let s = r#"[{"id":"a1","name":"n","steps":[{"type":"click_at","at":{"x":1,"y":2}}]}]"#;
+        let list = parse_list(s);
+        assert_eq!(list.len(), 1);
+        assert!(matches!(&list[0].steps[0], Step::ClickAt { at, .. } if at.window.is_none()));
     }
 }

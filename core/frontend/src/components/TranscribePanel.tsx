@@ -9,18 +9,29 @@
  * subscription. Pure status maths: `lib/transcribe.ts`.
  */
 import { useEffect, useState } from "react";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import {
   AlertTriangle,
   Check,
   Clock,
+  Copy,
+  Download,
   FileAudio,
   Loader2,
   X,
 } from "lucide-react";
-import { revealPath, transcribeCancel, type TranscribeFile, type TranscribeJob } from "../lib/ipc";
+import {
+  revealPath,
+  setSuppressHide,
+  transcribeCancel,
+  transcribeCopyText,
+  type TranscribeFile,
+  type TranscribeJob,
+} from "../lib/ipc";
 import {
   fileStatus,
   isJobActive,
+  mediaPaths,
   overallProgress,
   phaseLabel,
 } from "../lib/transcribe";
@@ -32,6 +43,8 @@ interface Props {
   onExit: () => void;
   /** Enter on a finished job: start a new run with the current arguments. */
   onRestart: () => void;
+  /** Audio/video files dropped onto the panel (already filtered). */
+  onDropFiles?: (paths: string[]) => void;
 }
 
 function StateIcon({ state }: { state: TranscribeFile["state"] }) {
@@ -67,9 +80,79 @@ function barTone(state: TranscribeFile["state"]): string {
   return "bg-rose-500";
 }
 
-export function TranscribePanel({ job, focused, onExit, onRestart }: Props) {
+/** The file name of a path, for the output chips. */
+function baseName(p: string): string {
+  return p.split(/[\\/]/).pop() || p;
+}
+
+/** "Copy text" for a finished file — the text lives in the backend. */
+function CopyButton({ index, auto }: { index: number; auto: boolean }) {
+  const [state, setState] = useState<"idle" | "copied" | "failed">(auto ? "copied" : "idle");
+  const label = state === "copied" ? t("tr.copied") : state === "failed" ? t("tr.copy_failed") : t("tr.copy_text");
+  return (
+    <button
+      type="button"
+      data-testid="transcribe-copy"
+      title={auto && state === "copied" ? t("tr.copied_auto") : t("tr.copy_text")}
+      onClick={(e) => {
+        e.stopPropagation();
+        void transcribeCopyText(index)
+          .then((ok) => setState(ok ? "copied" : "failed"))
+          .catch(() => setState("failed"));
+      }}
+      className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-[var(--color-muted)] transition-colors hover:bg-[var(--color-bg)] hover:text-[var(--color-fg)]"
+    >
+      {state === "copied" ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
+      {label}
+    </button>
+  );
+}
+
+export function TranscribePanel({ job, focused, onExit, onRestart, onDropFiles }: Props) {
   useT();
   const active = isJobActive(job);
+  const [dragOver, setDragOver] = useState(false);
+
+  // Drop audio/video files on the panel to transcribe them. The popup would
+  // hide when Finder takes the focus for the drag — keep it open meanwhile.
+  useEffect(() => {
+    if (!onDropFiles) return;
+    let unlisten: (() => void) | undefined;
+    let cancelled = false;
+    let pinned = false;
+    const pin = (on: boolean) => {
+      if (pinned === on) return;
+      pinned = on;
+      void setSuppressHide(on).catch(() => {});
+    };
+    getCurrentWebviewWindow()
+      .onDragDropEvent((event) => {
+        const p = event.payload;
+        if (p.type === "enter" || p.type === "over") {
+          pin(true);
+          setDragOver(true);
+        } else if (p.type === "leave") {
+          setDragOver(false);
+          pin(false);
+        } else if (p.type === "drop") {
+          setDragOver(false);
+          pin(false);
+          const files = mediaPaths(p.paths);
+          // Nothing usable still goes to the backend, which says why.
+          onDropFiles(files.length > 0 ? files : p.paths);
+        }
+      })
+      .then((un) => {
+        if (cancelled) un();
+        else unlisten = un;
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+      unlisten?.();
+      if (pinned) void setSuppressHide(false).catch(() => {});
+    };
+  }, [onDropFiles]);
   const [now, setNow] = useState(() => Date.now());
   const [armed, setArmed] = useState(false);
 
@@ -113,9 +196,20 @@ export function TranscribePanel({ job, focused, onExit, onRestart }: Props) {
     void transcribeCancel();
   };
 
+  const dropOverlay = dragOver && (
+    <div
+      data-testid="transcribe-drop"
+      className="panel-enter pointer-events-none absolute inset-2 z-10 flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-rose-400 bg-[var(--color-bg)]/90 text-sm text-[var(--color-fg)]"
+    >
+      <Download size={22} className="text-rose-400" />
+      {t("tr.drop_here")}
+    </div>
+  );
+
   if (!job) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-2 p-3 text-sm text-[var(--color-muted)]">
+      <div className="relative flex h-full flex-col items-center justify-center gap-2 p-3 text-sm text-[var(--color-muted)]">
+        {dropOverlay}
         <Loader2 size={24} className="animate-spin" />
         <div>{t("tr.starting_transcription")}</div>
       </div>
@@ -125,7 +219,8 @@ export function TranscribePanel({ job, focused, onExit, onRestart }: Props) {
   const total = overallProgress(job);
 
   return (
-    <div className="flex h-full flex-col gap-2 overflow-hidden p-3 text-sm" data-testid="transcribe-panel">
+    <div className="relative flex h-full flex-col gap-2 overflow-hidden p-3 text-sm" data-testid="transcribe-panel">
+      {dropOverlay}
       <div className="flex items-center gap-2 text-[var(--color-fg)]">
         <FileAudio size={16} className="text-rose-400" />
         <span className="font-semibold">{t("tr.audio_video_text")}</span>
@@ -168,7 +263,7 @@ export function TranscribePanel({ job, focused, onExit, onRestart }: Props) {
       )}
 
       <div className="min-h-0 flex-1 space-y-1 overflow-y-auto pr-1">
-        {job.files.map((f) => {
+        {job.files.map((f, index) => {
           const clickable = f.state === "done" && !!f.output;
           return (
             <div
@@ -185,6 +280,7 @@ export function TranscribePanel({ job, focused, onExit, onRestart }: Props) {
               <div className="flex items-center gap-2">
                 <StateIcon state={f.state} />
                 <span className="min-w-0 flex-1 truncate text-[var(--color-fg)]">{f.name}</span>
+                {f.state === "done" && <CopyButton key={`${job.id}-${index}`} index={index} auto={!!f.copied} />}
               </div>
               <Bar value={f.state === "queued" ? 0 : f.progress} tone={barTone(f.state)} />
               <div
@@ -194,6 +290,29 @@ export function TranscribePanel({ job, focused, onExit, onRestart }: Props) {
               >
                 {fileStatus(f, now)}
               </div>
+              {f.state === "done" && (f.outputs?.length ?? 0) > 1 && (
+                <div className="flex flex-wrap gap-1" data-testid="transcribe-outputs">
+                  {f.outputs!.map((o) => (
+                    <button
+                      key={o}
+                      type="button"
+                      title={t("tr.reveal", { path: o })}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void revealPath(o);
+                      }}
+                      className="max-w-full truncate rounded-md border border-[var(--color-border)] px-1.5 py-0.5 text-xs text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)]"
+                    >
+                      {baseName(o)}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {f.out_note && (
+                <div className="truncate text-xs text-amber-400" title={f.out_note}>
+                  {f.out_note}
+                </div>
+              )}
               {(f.fixing || f.fix_note) && (
                 <div className="flex items-center gap-1 truncate text-xs text-[var(--color-muted)]" data-testid="transcribe-fix">
                   {f.fixing ? (
@@ -214,6 +333,7 @@ export function TranscribePanel({ job, focused, onExit, onRestart }: Props) {
         {active
           ? t("tr.esc_closes_transcription_keeps_running")
           : t("tr.click_a_finished_file_to")}
+        {!active && onDropFiles && <div className="mt-0.5">{t("tr.drop_hint")}</div>}
       </div>
     </div>
   );

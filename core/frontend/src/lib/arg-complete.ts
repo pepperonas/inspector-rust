@@ -251,6 +251,18 @@ export const ARG_TREES: Partial<Record<CommandKind, ArgNode>> = {
     { value: "--room", hint: "arg.trx_room", next: [{ value: "--language", hint: "arg.language", next: LANGUAGES }] },
     { value: "--stop", hint: "arg.trx_stop" },
     { value: "--language", hint: "arg.language", next: LANGUAGES },
+    {
+      value: "--format",
+      hint: "arg.trx_format",
+      next: [
+        { value: "srt", hint: "arg.trx_srt" },
+        { value: "vtt", hint: "arg.trx_vtt" },
+        { value: "md", hint: "arg.trx_md" },
+        { value: "txt", hint: "arg.trx_txt" },
+        { value: "txt,srt", hint: "arg.trx_txt_srt" },
+      ],
+    },
+    { value: "--copy", hint: "arg.trx_copy" },
   ],
   settings: SETTINGS,
   // Typical values — numbers are free, these are the common ones.

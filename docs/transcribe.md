@@ -9,6 +9,9 @@ transcribe --language de
 transcribe "~/Videos/Mein Interview.mp4" --language de
 transcribe -l en ~/Downloads/meeting.m4a
 transcribe ~/Downloads/meeting.mp4 --language=auto
+transcribe ~/Videos/talk.mp4 --format srt
+transcribe --format txt,vtt,md --copy
+transcribe https://www.youtube.com/watch?v=… --format srt
 ```
 
 The engine is the same as `meeting`: whisper.cpp with **large-v3-turbo** on the
@@ -151,6 +154,67 @@ Measured with Claude Code: "Rast" → "Rust", "gemörscht" → "gemergt",
 paragraph. Live check:
 `cargo test -p inspector-rust-core --lib transcript_fix_live -- --ignored --nocapture`.
 
+## Formats: `--format txt|srt|vtt|md` (v0.294.0)
+
+`--format` chooses what a run writes; repeat it or list several
+(`--format srt --format vtt`, `--format srt,vtt`). Without it the run writes a
+TXT, as before.
+
+| Format | File | Content |
+|---|---|---|
+| `txt` | `clip.txt` | The text, one line per segment (AI-corrected) |
+| `srt` | `clip.srt` | SubRip subtitles: numbered cues, times `HH:MM:SS,mmm` |
+| `vtt` | `clip.vtt` | WebVTT subtitles: `WEBVTT` header, times `HH:MM:SS.mmm` |
+| `md` | `clip.md` | Markdown: title, a line with language and length, one paragraph per segment (AI-corrected) |
+
+All formats of one run share **one free name**: when `clip.srt` exists but
+`clip.txt` doesn't, the run writes `clip 2.txt` and `clip 2.srt` rather than a
+mismatched pair. Nothing is ever overwritten. When TXT isn't requested the
+helper's TXT is only an intermediate and is removed (with the AI's
+`.raw.txt` backup).
+
+**Which text, which timeline.** Every subtitle cue is one of Whisper's
+segments (a few seconds up to 15 s, cut at pauses) with that segment's start
+and end in the file. **TXT and MD carry the AI correction**; **SRT and VTT keep
+the raw text on its timeline**: the correction works on chunks of ~6000
+characters and may move a word across a segment border, and a cue whose text
+no longer matches its time is worse than an uncorrected one. A blank line
+inside a cue is closed up, `-->` in the text is defused, a cue without length
+is stretched to 0.5 s, and cues never overlap.
+
+## Links (v0.294.0)
+
+A YouTube, Instagram, TikTok, X, Facebook, Dailymotion or ZDF link instead of a
+path is fetched with **yt-dlp** (audio only, `-x --audio-format m4a`, the same
+code as the social download) into a private folder in the cache, transcribed,
+and the results land in **~/Downloads** under the video's title
+(`jawed - Me at the zoo.txt`). The download folder is removed afterwards.
+Without yt-dlp the run stops with "Links need yt-dlp — brew install yt-dlp".
+The row says "Downloading the audio…" meanwhile; Cancel takes effect once the
+download is done.
+
+## Dropping files
+
+Drop audio or video files onto the transcription panel to transcribe them; the
+popup stays open during the drag. Files that aren't audio/video are left out.
+The flags in the search bar (`--format`, `--copy`, `--language`) apply to the
+dropped files; a path typed there does not. While a run is going, a drop is
+ignored.
+
+## Speed, time left, copying
+
+While a file runs, its line shows the progress, the **real-time factor**
+(seconds of audio per second of wall clock — 3.0× means an hour of audio takes
+20 minutes) and the **time left** (the audio still to do at that speed). A
+finished file shows its factor over the whole run. Files whose length is
+unknown (read through ffmpeg) fall back to the estimate from the progress
+share.
+
+A finished file has a **Copy text** button (the final, AI-corrected text →
+clipboard and history). `--copy` does that right away for every finished file;
+the button then reads "Copied". When a run writes more than one format, every
+file is listed under the row — click one to show it in Finder.
+
 ## Results
 
 The command checks the input and starts a background job. The overlay stays
@@ -175,8 +239,8 @@ runs create `clip 2.txt`, `clip 3.txt`, etc. (gaps are reused). Output creation
 is exclusive, including when runs finish at the same time; a failed write
 removes its partial output. Repetition loops on silent or instrumental
 passages are dropped (≥ 3 identical lines in a row), and the same filter as in
-`meeting` removes Whisper's known silence phrases. No timestamps, no speaker
-labels, no translation.
+`meeting` removes Whisper's known silence phrases. Timestamps only in SRT/VTT
+(per segment, not per word); no speaker labels, no translation.
 
 Measured on an M1 Pro (large-v3-turbo q5): a 15-s segment decodes in ~1 s; the
 German test sentence (5 s) as WAV and as M4A came back word for word.
@@ -199,15 +263,25 @@ German test sentence (5 s) as WAV and as M4A came back word for word.
 
 `core/rust-lib/src/transcribe.rs` (arguments, Finder selection, the per-file
 job), `live_transcribe.rs` (dictation and song sessions), `transcribe_client.rs`
-(the helper process). In the helper: `transcribe-core/src/file.rs` (decoding
-via `ExtAudioFile`, ffmpeg fallback, segmentation, TXT naming) and
-`pipeline.rs` (the live session). Commands and events are JSON lines between
-app and helper (`transcribe-protocol`); paths never go through a shell.
+(the helper process), `transcribe_out.rs` (the formats: one free name, moving,
+removing the intermediate TXT). In the helper: `transcribe-core/src/file.rs`
+(decoding via `ExtAudioFile`, ffmpeg fallback, segmentation, TXT naming; the
+kept lines keep their segment times) and `pipeline.rs` (the live session).
+Commands and events are JSON lines between app and helper
+(`transcribe-protocol`); paths never go through a shell. `FileDone` carries
+the segments since v0.294.0 (`segments`, optional — an older helper's answer
+without them still reads, and then no subtitle is written). The renderers
+(`render_srt`, `render_vtt`, `render_md`) and the never-overwriting writer are
+in `transcribe-protocol/src/subtitles.rs`, so the helper's live test uses the
+same code as the app.
 
 Tests: `cargo test -p transcribe-core --lib file::` (segmentation, progress,
 naming, Core Audio reading the fixture) and, with the model installed,
 `cargo test --release -p transcribe-helper --test helper_protocol file_mode --
---ignored --nocapture` (WAV and an `afconvert`-made M4A end to end).
+--ignored --nocapture` (WAV and an `afconvert`-made M4A end to end, each also
+written as SRT and VTT with plausible times). `cargo test -p
+inspector-rust-core --lib link_audio_download_live -- --ignored --nocapture`
+downloads a 19-s video's audio (skipped without yt-dlp).
 
 The Python worker (`openai-whisper`, `scripts/setup-transcribe.py`) used until
 0.232 is gone; its virtual environment under

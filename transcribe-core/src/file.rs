@@ -9,9 +9,9 @@ use crate::decode::DecodeOpts;
 use crate::pipeline::Transcriber;
 use crate::protocol::{Lang, Source};
 use crate::queue::JobKind;
-use crate::protocol::Word;
+use crate::protocol::{Segment, Word};
 use crate::segment::{Seg, Segmenter, MAX_SEG, RATE, VAD_FRAME};
-use crate::text::{drop_loops, normalize};
+use crate::text::normalize;
 use crate::vad::Vad;
 use crate::words::{filter_words, words_from_tokens, WordTranscriber};
 use std::io::Write;
@@ -68,6 +68,9 @@ pub struct FileText {
     pub text: String,
     /// The language most of the speech was in (`de`/`en`), if any.
     pub lang: Option<String>,
+    /// The kept lines with their time in ms of the file — one per line of
+    /// `text`, same order (subtitles are written from these).
+    pub segments: Vec<Segment>,
 }
 
 /// Read, VAD and segment a whole stream; `on_seg(seg, samples)` runs for every
@@ -141,7 +144,7 @@ pub fn transcribe_stream(
     cancel: &AtomicBool,
     progress: impl FnMut(u64, u64),
 ) -> Result<FileText, String> {
-    let mut lines: Vec<String> = Vec::new();
+    let mut lines: Vec<Segment> = Vec::new();
     let mut langs: Vec<(String, usize)> = Vec::new();
     let mut tail = String::new();
     let mut last_lang: Option<String> = None;
@@ -150,7 +153,7 @@ pub fn transcribe_stream(
     // only a file where NOTHING decoded is an error — one bad segment in a two-hour
     // recording used to cost the whole transcript.
     let mut failed: Option<String> = None;
-    drive(src, vad, cancel, progress, |_, samples| {
+    drive(src, vad, cancel, progress, |s, samples| {
         let opts = DecodeOpts { kind: JobKind::Final, lang, last_lang: last_lang.clone(), prompt: tail.clone(), threads, careful: false };
         let d = match tr.decode(Source::Mic, samples, &opts) {
             Ok(d) => d,
@@ -165,23 +168,43 @@ pub fn transcribe_stream(
         tally(&mut langs, &d.lang, d.text.chars().count());
         last_lang = Some(d.lang.clone());
         tail = next_prompt(&tail, &d.text);
-        lines.push(d.text);
+        lines.push(Segment { start_ms: samples_to_ms(s.start), end_ms: samples_to_ms(s.end), text: d.text });
         Ok(())
     })?;
     if let (true, Some(e)) = (lines.is_empty(), failed) {
         return Err(e);
     }
     let lang = langs.into_iter().max_by_key(|(_, n)| *n).map(|(l, _)| l);
-    let lines = drop_loops(lines, MAX_REPEAT);
-    // Drop exact repeats Whisper sometimes produces across a segment cut.
-    let mut kept: Vec<String> = Vec::new();
-    for l in lines {
-        if kept.last().is_some_and(|p| normalize(p) == normalize(&l)) {
+    let segments = keep_lines(lines);
+    let text = segments.iter().map(|s| s.text.as_str()).collect::<Vec<_>>().join("\n");
+    Ok(FileText { text, lang, segments })
+}
+
+/// The same two clean-ups the TXT always had, on lines that carry their
+/// time: a run of more than `MAX_REPEAT` identical lines (a Whisper loop) is
+/// dropped whole, then an exact repeat across a segment cut is dropped.
+/// Pure; the times of the kept lines are untouched.
+fn keep_lines(lines: Vec<Segment>) -> Vec<Segment> {
+    let mut looped = Vec::with_capacity(lines.len());
+    let mut i = 0;
+    while i < lines.len() {
+        let mut j = i;
+        while j + 1 < lines.len() && lines[j + 1].text == lines[i].text {
+            j += 1;
+        }
+        if j - i < MAX_REPEAT {
+            looped.extend_from_slice(&lines[i..=j]);
+        }
+        i = j + 1;
+    }
+    let mut kept: Vec<Segment> = Vec::new();
+    for l in looped {
+        if kept.last().is_some_and(|p| normalize(&p.text) == normalize(&l.text)) {
             continue;
         }
         kept.push(l);
     }
-    Ok(FileText { text: kept.join("\n"), lang })
+    kept
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -585,6 +608,23 @@ mod tests {
         assert_eq!(d, t, "ends at 100 %");
         assert_eq!(t, 8500);
         assert!(seen.windows(2).all(|w| w[0].0 <= w[1].0), "never backwards");
+        // One segment per line, at its place in the file: speech at 0.5 s and 4.5 s.
+        assert_eq!(r.segments.len(), 2);
+        let texts: Vec<&str> = r.segments.iter().map(|s| s.text.as_str()).collect();
+        assert_eq!(texts.join("\n"), r.text, "segments and text say the same");
+        assert!((150..=500).contains(&r.segments[0].start_ms), "{:?}", r.segments);
+        assert!((4150..=4500).contains(&r.segments[1].start_ms), "second segment offset missing: {:?}", r.segments);
+        assert!(r.segments.iter().all(|s| s.start_ms < s.end_ms));
+        assert!(r.segments[0].end_ms <= r.segments[1].start_ms);
+    }
+
+    #[test]
+    fn loop_and_repeat_clean_up_keeps_the_times_of_what_stays() {
+        let seg = |a: u64, t: &str| Segment { start_ms: a, end_ms: a + 900, text: t.into() };
+        let kept = keep_lines(vec![seg(0, "a"), seg(1000, "b"), seg(2000, "b"), seg(3000, "b"), seg(4000, "c"), seg(5000, "C."), seg(6000, "d")]);
+        let got: Vec<(u64, &str)> = kept.iter().map(|s| (s.start_ms, s.text.as_str())).collect();
+        // The three b's are a loop (dropped whole); "C." repeats "c" across a cut.
+        assert_eq!(got, [(0, "a"), (4000, "c"), (6000, "d")]);
     }
 
     /// Fails the segments whose (1-based) number is listed.
@@ -667,7 +707,7 @@ mod tests {
     fn silence_gives_empty_text() {
         let mut src = Samples::new(vec![0.0; RATE * 3]);
         let r = transcribe_stream(&mut src, &mut EnergyVad::new(0.05), &mut Echo(0), Lang::De, 2, &AtomicBool::new(false), |_, _| {}).unwrap();
-        assert_eq!(r, FileText { text: String::new(), lang: None });
+        assert_eq!(r, FileText { text: String::new(), lang: None, segments: vec![] });
     }
 
     #[test]

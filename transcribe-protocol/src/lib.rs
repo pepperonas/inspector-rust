@@ -12,6 +12,7 @@ use std::path::PathBuf;
 
 pub mod models;
 pub mod session;
+pub mod subtitles;
 
 /// Where the audio comes from. Kept separate end to end — never mixed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -112,6 +113,16 @@ pub struct Word {
     pub p: f32,
 }
 
+/// One transcribed stretch of a file with its place in time (ms of the
+/// file). `FileDone` carries them so the app can write subtitles (SRT/VTT)
+/// next to the TXT.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Segment {
+    pub start_ms: u64,
+    pub end_ms: u64,
+    pub text: String,
+}
+
 /// App → helper.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "cmd", rename_all = "snake_case")]
@@ -175,6 +186,10 @@ pub enum Event {
         /// The language most of the speech was in.
         #[serde(default)]
         lang: Option<String>,
+        /// Every kept line with its time (v0.294.0). Additive: an older
+        /// helper sends none and the app simply writes no subtitles.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        segments: Vec<Segment>,
     },
     FileError { error: String },
     /// The answer to `TranscribeWords`: every word in order, times in ms of

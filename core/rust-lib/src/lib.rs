@@ -77,6 +77,7 @@ mod md_to_pdf;
 mod to_pdf;
 mod actions;
 mod transcribe;
+mod transcribe_out;
 mod tts;
 mod live_transcribe;
 mod meeting;
@@ -1036,6 +1037,8 @@ pub fn run(context: tauri::Context<Wry>) {
             commands::finder_open_terminal,
             commands::md_to_pdf_run,
             commands::transcribe_run,
+            commands::transcribe_run_paths,
+            commands::transcribe_copy_text,
             commands::transcribe_status,
             commands::transcribe_cancel,
             commands::show_status_toast,

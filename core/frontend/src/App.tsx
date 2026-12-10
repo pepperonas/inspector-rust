@@ -3,7 +3,7 @@ import { clipRow } from "./lib/stable";
 import { resumeQuery } from "./lib/meeting";
 import { useAudioRoute } from "./hooks/useAudioRoute";
 import { audioRouteView } from "./lib/audio-route";
-import { isJobActive, isLiveActive, isLiveRecording, liveAction, liveRowLabel, modeOfSource, startArg, nextLiveJob } from "./lib/transcribe";
+import { flagsOnly, isJobActive, isLiveActive, isLiveRecording, liveAction, liveRowLabel, modeOfSource, startArg, nextLiveJob } from "./lib/transcribe";
 
 /** localStorage key of the argument-usage memory (Tab ranking). */
 const ARG_USAGE_KEY = "ir.arg-usage.v1";
@@ -257,6 +257,7 @@ import {
   finderOpenTerminal,
   mdToPdfRun,
   transcribeRun,
+  transcribeRunPaths,
   transcribeStatus,
   transcribeLiveStart,
   transcribeLiveStop,
@@ -4305,6 +4306,22 @@ function App() {
       if (String(e) !== TRANSCRIBE_BUSY) console.warn("transcribe:", e);
     }
   }, []);
+  // Files dropped onto the panel run with the command's flags (`--format`,
+  // `--copy`, `--language`), read through a ref so typing doesn't re-arm the
+  // panel's drop listener.
+  const transcribeArgRef = useRef("");
+  const transcribeArgNow = isTranscribeCmd ? (parsedCommand?.arg ?? "") : "";
+  useEffect(() => {
+    transcribeArgRef.current = transcribeArgNow;
+  }, [transcribeArgNow]);
+  const dropTranscribe = useCallback(async (paths: string[]) => {
+    try {
+      const j = await transcribeRunPaths(paths, flagsOnly(transcribeArgRef.current));
+      setTranscribeJob((cur) => (cur && cur.id === j.id ? cur : j));
+    } catch (e) {
+      if (String(e) !== TRANSCRIBE_BUSY) console.warn("transcribe:", e);
+    }
+  }, []);
   useTauriEvent<TranscribeJob>("transcribe-progress", (e) => {
     if (e.payload) setTranscribeJob(e.payload);
   });
@@ -6976,6 +6993,7 @@ function App() {
                       job={transcribeJob}
                       focused={transcribeFocus}
                       onRestart={() => void startTranscribe(isTranscribeCmd ? (parsedCommand?.arg ?? "") : "")}
+                      onDropFiles={dropTranscribe}
                       onExit={() => {
                         setTranscribeMode(false);
                         setTranscribeFocus(false);

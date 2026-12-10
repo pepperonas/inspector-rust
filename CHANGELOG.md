@@ -6,6 +6,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.294.0] — 2026-12-11
+
+### Added
+- `transcribe --format txt|srt|vtt|md` (repeat it, or list several: `--format srt,vtt`). SRT and WebVTT subtitles carry the time of every transcribed line; the Markdown transcript has a title, a line with language and length, and one paragraph per line. All formats of one run share one free name next to the source and nothing is ever overwritten. TXT and Markdown carry the AI correction; the subtitles keep the raw text on its timeline, so no cue's text drifts away from its time.
+- `transcribe <link>`: a YouTube, Instagram, TikTok, X, Facebook, Dailymotion or ZDF link is fetched with yt-dlp (audio only) and transcribed; the results go to Downloads under the video's title. Without yt-dlp the panel says how to install it.
+- Drop audio or video files onto the transcription panel to transcribe them; the popup stays open during the drag, and the flags typed in the search bar apply.
+- The panel shows each file's speed as a real-time factor and the time left, computed from the audio already done.
+- A finished file has a "Copy text" button; `--copy` copies the text right away. When a run writes several formats, each file is listed and opens in Finder on click.
+
+### Changed
+- The transcription helper's answer for a finished file now carries the timed lines (an addition to the protocol; an older answer without them still reads).
+
+### Fixed
+- Restored `automation_save` in the committed source: its signature and doc comment had been split apart in an earlier commit, so a clean checkout did not compile; the working tree was correct.
+
 ## [0.293.0] — 2026-12-10
 
 ### Added

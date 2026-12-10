@@ -163,11 +163,26 @@ fn file_mode_transcribes_wav_and_m4a() {
         };
         stdin.write_all(encode(&cmd).as_bytes()).unwrap();
         let mut progressed = false;
+        let mut total = 0;
         let txt = loop {
             match next(&mut out) {
-                Event::FileProgress { .. } => progressed = true,
-                Event::FileDone { txt, lang } => {
+                Event::FileProgress { total_ms, .. } => {
+                    progressed = true;
+                    total = total.max(total_ms);
+                }
+                Event::FileDone { txt, lang, segments } => {
                     assert_eq!(lang.as_deref(), Some("de"));
+                    // Subtitles from the same answer: plausible times inside the file.
+                    assert!(!segments.is_empty(), "no segments");
+                    assert!(segments.iter().all(|s| s.start_ms < s.end_ms && s.end_ms <= total + 500), "{segments:?} vs {total} ms");
+                    assert!(segments.windows(2).all(|w| w[0].end_ms <= w[1].start_ms), "{segments:?}");
+                    let srt = transcribe_protocol::subtitles::write_srt(&txt, &segments).unwrap();
+                    let body = std::fs::read_to_string(&srt).unwrap();
+                    eprintln!("{}:\n{body}", srt.display());
+                    assert!(body.starts_with("1\n00:00:0"), "{body}");
+                    assert!(body.contains(" --> 00:00:"), "{body}");
+                    let vtt = transcribe_protocol::subtitles::write_vtt(&txt, &segments).unwrap();
+                    assert!(std::fs::read_to_string(&vtt).unwrap().starts_with("WEBVTT\n\n"));
                     break txt;
                 }
                 Event::FileError { error } => panic!("{error}"),

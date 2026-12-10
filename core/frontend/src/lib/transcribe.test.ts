@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { LiveJob, TranscribeFile, TranscribeJob } from "./ipc";
 import {
   fileStatus,
@@ -18,6 +18,11 @@ import {
   liveResultText,
   modeOfSource,
   startArg,
+  realtimeFactor,
+  formatSpeed,
+  mediaPaths,
+  flagsOnly,
+  MEDIA_EXTENSIONS,
 } from "./transcribe";
 import de from "../locales/de.json";
 import en from "../locales/en.json";
@@ -247,5 +252,65 @@ describe("nextLiveJob", () => {
   it("the first report is always taken", () => {
     const next = job({});
     expect(nextLiveJob(null, next, false)).toBe(next);
+  });
+});
+
+describe("speed, remaining time and drops (v0.294.0)", () => {
+  let RUST = "";
+  beforeAll(async () => {
+    const { readFileSync } = (await import("node:" + "fs")) as unknown as {
+      readFileSync(path: string, encoding: "utf8"): string;
+    };
+    const cwd = (globalThis as unknown as { process: { cwd(): string } }).process.cwd();
+    RUST = readFileSync(`${cwd}/../rust-lib/src/transcribe.rs`, "utf8");
+  });
+
+  const running = (done_ms: number, total_ms: number, over: Partial<TranscribeFile> = {}) =>
+    file({ state: "running", progress: total_ms ? done_ms / total_ms : 0.5, started_ms: 0, done_ms, total_ms, ...over });
+
+  it("the real-time factor is audio done over wall clock", () => {
+    expect(realtimeFactor(running(60_000, 600_000), 20_000)).toBeCloseTo(3);
+    expect(realtimeFactor(running(60_000, 600_000), 2_000)).toBeNull(); // too early to mean anything
+    expect(realtimeFactor(running(0, 600_000), 20_000)).toBeNull();
+    expect(realtimeFactor(running(60_000, 600_000, { downloading: true }), 20_000)).toBeNull();
+    expect(realtimeFactor(file({ state: "running", progress: 0.4, started_ms: 0 }), 20_000)).toBeNull(); // old backend
+    expect(
+      realtimeFactor(file({ state: "done", started_ms: 1000, finished_ms: 21_000, total_ms: 120_000 }), 0),
+    ).toBeCloseTo(6);
+  });
+
+  it("remaining time is the audio still to do at that speed", () => {
+    // 60 s of 600 s in 20 s → 3× → 540 s of audio left = 180 s.
+    expect(remainingMs(running(60_000, 600_000), 20_000)).toBeCloseTo(180_000);
+    // Unknown length (ffmpeg): falls back to the progress share.
+    expect(remainingMs(running(60_000, 0, { progress: 0.25 }), 30_000)).toBeCloseTo(90_000);
+    expect(remainingMs(running(60_000, 600_000, { downloading: true }), 20_000)).toBeNull();
+  });
+
+  it("the status line shows speed and time left, or the download", () => {
+    expect(fileStatus(running(60_000, 600_000, { progress: 0.1 }), 20_000)).toBe("10 % · 3,0× Echtzeit · noch ~3:00 min");
+    expect(fileStatus(running(0, 0, { downloading: true }), 5_000)).toBe("Audio wird geladen…");
+    expect(
+      fileStatus(file({ state: "done", language: "de", started_ms: 0, finished_ms: 40_000, total_ms: 120_000 }), 0),
+    ).toBe("Fertig · de · 40 s · 3,0× Echtzeit");
+    setCatalog("en", en);
+    expect(formatSpeed(2.25)).toMatch(/^2\.[23]$/);
+  });
+
+  it("dropped files keep only media the backend reads", () => {
+    expect(mediaPaths(["/a/b.MP3", "/a/c.pdf", "/a/d", "/a.b/e.mov", "/x/f.wav.txt"])).toEqual(["/a/b.MP3", "/a.b/e.mov"]);
+  });
+
+  it("the media list matches the backend's", () => {
+    const m = /const EXTENSIONS: &\[&str\] = &\[([^\]]*)\]/.exec(RUST);
+    expect(m).not.toBeNull();
+    const rust = [...m![1].matchAll(/"([a-z0-9]+)"/g)].map((x) => x[1]);
+    expect([...MEDIA_EXTENSIONS]).toEqual(rust);
+  });
+
+  it("a drop keeps the command's flags but not its path", () => {
+    expect(flagsOnly("~/a.mp3 --format srt --copy -l de")).toBe("--format srt --copy -l de");
+    expect(flagsOnly("https://youtu.be/x --format=vtt")).toBe("--format=vtt");
+    expect(flagsOnly("")).toBe("");
   });
 });

@@ -4147,7 +4147,7 @@ mod tests {
         );
         assert_eq!(words_step(&Event::FileError { error: crate::transcribe::ERR_FILE_CANCELLED.into() }), Some(WordsStep::Cancelled));
         assert_eq!(words_step(&Event::FileError { error: "transcribe.busy".into() }), Some(WordsStep::Failed("transcribe.busy".into())));
-        assert_eq!(words_step(&Event::FileDone { txt: "/x.txt".into(), lang: None }), None, "a text-file job's answer is not ours");
+        assert_eq!(words_step(&Event::FileDone { txt: "/x.txt".into(), lang: None, segments: vec![] }), None, "a text-file job's answer is not ours");
     }
 
     /// The real helper path: a `say` sentence as a recording's `mic.wav` → words on the

@@ -4,7 +4,7 @@
  * the Rust backend (`transcribe.rs`) — these only read its snapshot.
  */
 import type { LiveJob, LiveSource, TranscribeFile, TranscribeJob } from "./ipc";
-import { t } from "./i18n";
+import { locale, t } from "./i18n";
 
 export function isJobActive(job: TranscribeJob | null | undefined): boolean {
   return (
@@ -48,9 +48,41 @@ const ETA_MIN_PROGRESS = 0.05;
 /** …and it needs a few seconds of runtime to mean anything. */
 const ETA_MIN_ELAPSED_MS = 4000;
 
-/** Remaining milliseconds for a running file, or null while unknown. */
+/**
+ * Real-time factor: seconds of audio transcribed per second of wall clock
+ * (3 = an hour of audio takes 20 minutes). Running files: audio done so far
+ * over the time since the file started; finished files: the whole length
+ * over the whole run. Null while unknown (no audio time yet, too early, or
+ * an old backend that sends no audio times).
+ */
+export function realtimeFactor(file: TranscribeFile, now: number): number | null {
+  if (file.started_ms == null) return null;
+  if (file.state === "done") {
+    const took = (file.finished_ms ?? 0) - file.started_ms;
+    const audio = file.total_ms || file.done_ms || 0;
+    return took > 0 && audio > 0 ? audio / took : null;
+  }
+  if (file.state !== "running" || file.downloading) return null;
+  const elapsed = now - file.started_ms;
+  const done = file.done_ms ?? 0;
+  if (done <= 0 || elapsed < ETA_MIN_ELAPSED_MS) return null;
+  return done / elapsed;
+}
+
+/** `3,4` / `3.4` — one decimal in the app language. */
+export function formatSpeed(x: number): string {
+  return x.toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+}
+
+/** Remaining milliseconds for a running file, or null while unknown. With
+ *  audio times (v0.294.0) it is the audio still to do at the current
+ *  real-time factor; without them, the old estimate from the progress share. */
 export function remainingMs(file: TranscribeFile, now: number): number | null {
-  if (file.state !== "running" || file.started_ms == null) return null;
+  if (file.state !== "running" || file.started_ms == null || file.downloading) return null;
+  const rtf = realtimeFactor(file, now);
+  if (rtf != null && rtf > 0 && (file.total_ms ?? 0) > 0) {
+    return Math.max(0, ((file.total_ms ?? 0) - (file.done_ms ?? 0)) / rtf);
+  }
   const elapsed = now - file.started_ms;
   if (file.progress < ETA_MIN_PROGRESS || elapsed < ETA_MIN_ELAPSED_MS) return null;
   if (file.progress >= 1) return 0;
@@ -74,9 +106,13 @@ export function fileStatus(file: TranscribeFile, now: number): string {
     case "queued":
       return t("tr.queued");
     case "running": {
+      if (file.downloading) return t("tr.downloading");
       if (file.progress <= 0) return t("tr.reading");
       const pct = `${Math.floor(file.progress * 100)} %`;
       const left = remainingMs(file, now);
+      const rtf = realtimeFactor(file, now);
+      if (left != null && rtf != null) return t("tr.pct_speed_left", { pct, speed: formatSpeed(rtf), left: formatDuration(left) });
+      if (rtf != null) return `${pct} · ${t("tr.speed", { speed: formatSpeed(rtf) })}`;
       return left == null ? pct : t("tr.pct_left", { pct, left: formatDuration(left) });
     }
     case "done": {
@@ -85,7 +121,9 @@ export function fileStatus(file: TranscribeFile, now: number): string {
           ? ` · ${formatDuration(file.finished_ms - file.started_ms)}`
           : "";
       const lang = file.language ? ` · ${file.language}` : "";
-      return `${t("tr.done")}${lang}${took}`;
+      const rtf = realtimeFactor(file, now);
+      const speed = rtf != null ? ` · ${t("tr.speed", { speed: formatSpeed(rtf) })}` : "";
+      return `${t("tr.done")}${lang}${took}${speed}`;
     }
     case "failed":
       return file.error ? t("tr.error", { msg: file.error }) : t("tr.failed");
@@ -111,6 +149,36 @@ export function phaseLabel(job: TranscribeJob): string {
     case "failed":
       return t("tr.failed");
   }
+}
+
+/** The file extensions the backend transcribes — mirrors `EXTENSIONS` in
+ *  `transcribe.rs` (a test reads that list). */
+export const MEDIA_EXTENSIONS = [
+  "mp4", "mp3", "m4a", "wav", "aac", "flac", "ogg", "opus", "webm", "mov", "mkv", "avi",
+] as const;
+
+/** The dropped paths the backend can transcribe, in drop order. */
+export function mediaPaths(paths: readonly string[]): string[] {
+  return paths.filter((p) => {
+    const m = /\.([^./\\]+)$/.exec(p);
+    return !!m && (MEDIA_EXTENSIONS as readonly string[]).includes(m[1].toLowerCase());
+  });
+}
+
+/** The command's flags without a path, for files dropped onto the panel
+ *  (`~/a.mp3 --format srt --copy` → `--format srt --copy`). */
+export function flagsOnly(arg: string): string {
+  const words = arg.trim().split(/\s+/).filter(Boolean);
+  const out: string[] = [];
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    if (w === "--format" || w === "--language" || w === "-l") {
+      if (words[i + 1]) out.push(w, words[++i]);
+    } else if (w.startsWith("-")) {
+      out.push(w);
+    }
+  }
+  return out.join(" ");
 }
 
 // ── Live dictation (`transcribe --start` / `--stop`) ─────────────────────────

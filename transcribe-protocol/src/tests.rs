@@ -56,7 +56,12 @@ fn events() -> Vec<Event> {
         Event::ModelReady { model: "m".into() },
         Event::ModelError { model: "m".into(), error: "e".into() },
         Event::FileProgress { done_ms: 1, total_ms: 2 },
-        Event::FileDone { txt: "/x.txt".into(), lang: Some("de".into()) },
+        Event::FileDone { txt: "/x.txt".into(), lang: Some("de".into()), segments: vec![] },
+        Event::FileDone {
+            txt: "/y.txt".into(),
+            lang: None,
+            segments: vec![Segment { start_ms: 300, end_ms: 2100, text: "Hallo\nWelt".into() }],
+        },
         Event::FileError { error: "e".into() },
         Event::FileWords {
             words: vec![Word { text: "Hallo".into(), start_ms: 300, end_ms: 800, p: 0.5 }],
@@ -106,5 +111,24 @@ fn words_command_and_event_use_their_tags() {
     assert_eq!(
         decode_event(r#"{"event":"file_words","words":[{"text":"a","start_ms":1,"end_ms":2,"p":1.0}]}"#).unwrap(),
         Event::FileWords { words: vec![Word { text: "a".into(), start_ms: 1, end_ms: 2, p: 1.0 }], lang: None }
+    );
+}
+
+#[test]
+fn an_old_file_done_without_segments_still_reads() {
+    // What helpers before v0.294.0 sent — must not be rejected.
+    assert_eq!(
+        decode_event(r#"{"event":"file_done","txt":"/a.txt","lang":"de"}"#).unwrap(),
+        Event::FileDone { txt: "/a.txt".into(), lang: Some("de".into()), segments: vec![] }
+    );
+    assert_eq!(
+        decode_event(r#"{"event":"file_done","txt":"/a.txt"}"#).unwrap(),
+        Event::FileDone { txt: "/a.txt".into(), lang: None, segments: vec![] }
+    );
+    // And a new one with segments carries their times.
+    let e = decode_event(r#"{"event":"file_done","txt":"/a.txt","segments":[{"start_ms":5,"end_ms":9,"text":"x"}]}"#).unwrap();
+    assert_eq!(
+        e,
+        Event::FileDone { txt: "/a.txt".into(), lang: None, segments: vec![Segment { start_ms: 5, end_ms: 9, text: "x".into() }] }
     );
 }

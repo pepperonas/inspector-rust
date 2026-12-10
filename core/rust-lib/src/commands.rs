@@ -5996,6 +5996,31 @@ pub async fn transcribe_run(
     app: AppHandle,
     arg: String,
 ) -> Result<crate::transcribe::Job, String> {
+    transcribe_start_blocking(app, arg, None).await
+}
+
+/// Files dropped onto the transcription panel: transcribed with the flags
+/// of `arg` (`--format`, `--copy`, `--language`), which must name no path.
+#[tauri::command]
+pub async fn transcribe_run_paths(
+    app: AppHandle,
+    paths: Vec<String>,
+    arg: String,
+) -> Result<crate::transcribe::Job, String> {
+    transcribe_start_blocking(app, arg, Some(paths)).await
+}
+
+/// Copy the finished text of file `index` of the current job.
+#[tauri::command]
+pub fn transcribe_copy_text(app: AppHandle, index: usize) -> bool {
+    crate::transcribe::copy_text(&app, index)
+}
+
+async fn transcribe_start_blocking(
+    app: AppHandle,
+    arg: String,
+    dropped: Option<Vec<String>>,
+) -> Result<crate::transcribe::Job, String> {
     tauri::async_runtime::spawn_blocking(move || {
         if transcription_busy() {
             return Err(crate::transcribe::ERR_BUSY.to_string());
@@ -6012,6 +6037,18 @@ pub async fn transcribe_run(
             }
             crate::transcribe::lang_of(args.language.as_deref())?;
             crate::meeting::model_ready(&model).map_err(|e| crate::transcribe::user_error(&e))?;
+            let opts = crate::transcribe::RunOpts { formats: args.formats.clone(), copy: args.copy };
+            if let Some(dropped) = dropped {
+                let files = crate::transcribe::dropped_inputs(&dropped, |p| p.is_file())?;
+                return Ok::<_, String>((files, args.language, opts));
+            }
+            // A link: yt-dlp fetches the audio first.
+            if let Some(url) = args.path.as_deref().and_then(crate::transcribe::link_of) {
+                if crate::social_dl::yt_dlp_path().is_none() {
+                    return Err(crate::i18n::t("trx.no_ytdlp"));
+                }
+                return Ok((vec![crate::transcribe::Input::Url(url)], args.language, opts));
+            }
             let path = args
                 .path
                 .as_deref()
@@ -6029,10 +6066,10 @@ pub async fn transcribe_run(
                 }
             };
             let paths = crate::transcribe::choose_inputs(path, selection, |p| p.is_file())?;
-            Ok::<_, String>((paths, args.language))
+            Ok((paths.into_iter().map(crate::transcribe::Input::File).collect(), args.language, opts))
         })();
         match inputs {
-            Ok((paths, language)) => crate::transcribe::start(app, paths, language, model),
+            Ok((inputs, language, opts)) => crate::transcribe::start_inputs(app, inputs, language, model, opts),
             Err(e) => Ok(crate::transcribe::record_failure(&app, e)),
         }
     })
@@ -10774,10 +10811,17 @@ pub async fn automation_list(db: State<'_, DbHandle>) -> Result<AutomationView, 
     .map_err(|e| e.to_string())
 }
 
+/// Emitted after every save/delete so the search bar re-reads the keywords.
+pub const AUTOMATION_CHANGED_EVENT: &str = "automation-changed";
+
+/// `builtins`: the search bar's own keywords (aliases and hidden triggers
+/// included) — an automation keyword may not take one of them.
 #[tauri::command]
 pub async fn automation_save(
+    app: AppHandle,
     db: State<'_, DbHandle>,
     automation: crate::automation::Automation,
+    builtins: Option<Vec<String>>,
 ) -> Result<AutomationView, String> {
     let db = db.inner().clone();
     let view = tauri::async_runtime::spawn_blocking(move || {
@@ -10788,17 +10832,10 @@ pub async fn automation_save(
     .map_err(|e| e.to_string())??;
     let _ = app.emit(AUTOMATION_CHANGED_EVENT, ());
     Ok(view)
-/// Emitted after every save/delete so the search bar re-reads the keywords.
-pub const AUTOMATION_CHANGED_EVENT: &str = "automation-changed";
-
-/// `builtins`: the search bar's own keywords (aliases and hidden triggers
-/// included) — an automation keyword may not take one of them.
 }
 
-    app: AppHandle,
 #[tauri::command]
 pub async fn automation_delete(app: AppHandle, db: State<'_, DbHandle>, id: String) -> Result<AutomationView, String> {
-    builtins: Option<Vec<String>>,
     let db = db.inner().clone();
     let view = tauri::async_runtime::spawn_blocking(move || {
         let list = crate::automation::delete(&db, &id)?;

@@ -283,6 +283,17 @@ export interface TranscribeFile {
   fixing?: boolean;
   /** What the AI correction did. */
   fix_note?: string | null;
+  /** Audio processed so far / the file's length in ms (0 = unknown). */
+  done_ms?: number;
+  total_ms?: number;
+  /** Every file written for this input (TXT, SRT, VTT, MD — v0.294.0). */
+  outputs?: string[];
+  /** A format that could not be written. */
+  out_note?: string | null;
+  /** yt-dlp is fetching a link's audio. */
+  downloading?: boolean;
+  /** `--copy` put the text in the clipboard. */
+  copied?: boolean;
 }
 
 /** A transcription job. Mirrors `transcribe::Job`. */
@@ -324,6 +335,17 @@ export const TRANSCRIBE_BUSY = "transcribe.busy";
  *  `transcribe-done`. Rejects with `TRANSCRIBE_BUSY` while one runs. */
 export function transcribeRun(arg: string): Promise<TranscribeJob> {
   return invoke("transcribe_run", { arg });
+}
+
+/** Transcribe files dropped onto the panel, with the flags of `arg`
+ *  (`--format`, `--copy`, `--language`). Same answer as `transcribeRun`. */
+export function transcribeRunPaths(paths: string[], arg: string): Promise<TranscribeJob> {
+  return invoke("transcribe_run_paths", { paths, arg });
+}
+
+/** Copy the finished text of file `index` of the current job. */
+export function transcribeCopyText(index: number): Promise<boolean> {
+  return invoke("transcribe_copy_text", { index });
 }
 
 /** The current or last transcription job (null = none since app start). */

@@ -933,9 +933,9 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
   {
     kind: "transcribe",
     keyword: "transcribe",
-    syntax: "transcribe [pfad | --start | --stop] [--language de]",
-    description: "Audio/Video → TXT locally · Finder selection or path · --start dictates from the microphone",
-    description_de: "Audio/Video → TXT lokal · Finder-Auswahl oder Pfad · --start diktiert vom Mikrofon",
+    syntax: "transcribe [pfad | link | --start | --stop] [--language de] [--format srt] [--copy]",
+    description: "Audio/Video → TXT/SRT/VTT/MD locally · Finder selection, path or video link · --start dictates from the microphone",
+    description_de: "Audio/Video → TXT/SRT/VTT/MD lokal · Finder-Auswahl, Pfad oder Videolink · --start diktiert vom Mikrofon",
     requiresArg: false,
     platform: ["mac"],
   },

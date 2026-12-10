@@ -25,6 +25,10 @@ pub struct Args {
     /// `--room` (`--raum`, or `--song --mic`): a song playing on ANOTHER
     /// device, heard through the microphone. Implies `--song`.
     pub room: bool,
+    /// `--format txt|srt|vtt|md` (repeatable, `srt,vtt` too). Empty = TXT.
+    pub formats: Vec<crate::transcribe_out::Format>,
+    /// `--copy`: the finished text also goes to the clipboard.
+    pub copy: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,6 +104,17 @@ pub fn parse_args(arg: &str) -> Result<Args, String> {
                 return Err(crate::i18n::t("trx.lang_invalid"));
             }
             result.language = Some(value);
+        } else if !quoted && !flags_done && (token == "--format" || token.starts_with("--format=")) {
+            let value = if let Some(value) = token.strip_prefix("--format=") {
+                value
+            } else {
+                i += 1;
+                let &(s, e, _) = tokens.get(i).ok_or_else(|| crate::i18n::t("trx.format_missing"))?;
+                &arg[s..e]
+            };
+            crate::transcribe_out::add_formats(value.trim_matches(['"', '\'']), &mut result.formats)?;
+        } else if !quoted && !flags_done && token == "--copy" {
+            result.copy = true;
         } else if !quoted && !flags_done && (token == "--start" || token == "--stop") {
             let action = if token == "--start" { LiveAction::Start } else { LiveAction::Stop };
             if result.live.is_some_and(|a| a != action) {
@@ -147,10 +162,29 @@ pub fn parse_args(arg: &str) -> Result<Args, String> {
     if result.live.is_some() && result.path.is_some() {
         return Err(crate::i18n::t("trx.live_with_path"));
     }
+    if result.live.is_some() && (!result.formats.is_empty() || result.copy) {
+        // Dictation copies its text anyway and writes no files.
+        return Err(crate::i18n::t("trx.file_flags_live"));
+    }
     if result.live == Some(LiveAction::Stop) && result.language.is_some() {
         return Err(crate::i18n::t("trx.live_stop_lang"));
     }
     Ok(result)
+}
+
+/// One thing to transcribe: a local file, or a video/audio link that yt-dlp
+/// fetches first (the results then go to `~/Downloads`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Input {
+    File(PathBuf),
+    Url(String),
+}
+
+/// A link yt-dlp can fetch (the same hosts as the social download), or
+/// `None` for anything else. Pure.
+pub fn link_of(arg: &str) -> Option<String> {
+    let u = arg.trim().trim_matches(['"', '\'']);
+    crate::social_dl::detect_platform(u).map(|_| u.to_string())
 }
 
 pub(crate) fn supported(path: &Path) -> bool {
@@ -179,6 +213,21 @@ pub fn choose_inputs(
         .collect();
     if files.is_empty() {
         return Err(crate::i18n::t("trx.no_selection"));
+    }
+    Ok(files)
+}
+
+/// Files dropped onto the panel: the audio/video ones that exist, in drop
+/// order. Nothing usable is an error that names the formats.
+pub fn dropped_inputs(paths: &[String], is_file: impl Fn(&Path) -> bool) -> Result<Vec<Input>, String> {
+    let files: Vec<Input> = paths
+        .iter()
+        .map(PathBuf::from)
+        .filter(|p| supported(p) && is_file(p))
+        .map(Input::File)
+        .collect();
+    if files.is_empty() {
+        return Err(crate::i18n::t("trx.drop_none"));
     }
     Ok(files)
 }
@@ -236,6 +285,22 @@ pub struct FileJob {
     pub fixing: bool,
     /// What the AI correction did ("3 passages corrected", "no provider", …).
     pub fix_note: Option<String>,
+    /// Audio processed so far / the file's length, in ms (real-time factor
+    /// and remaining time in the panel). `total_ms` 0 = unknown.
+    pub done_ms: u64,
+    pub total_ms: u64,
+    /// Every file written for this input (TXT, SRT, VTT, MD).
+    pub outputs: Vec<String>,
+    /// A format that could not be written ("SRT: …").
+    pub out_note: Option<String>,
+    /// yt-dlp is fetching the audio of a link.
+    pub downloading: bool,
+    /// `--copy` put the text in the clipboard.
+    pub copied: bool,
+    /// The final text, for the copy button — kept out of the 10-per-second
+    /// progress events.
+    #[serde(skip)]
+    pub text: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -305,18 +370,29 @@ pub enum Exit {
 
 impl Job {
     pub fn new(id: u64, paths: &[PathBuf], language: Option<String>, now: u64) -> Self {
+        let inputs: Vec<Input> = paths.iter().cloned().map(Input::File).collect();
+        Self::for_inputs(id, &inputs, language, now)
+    }
+
+    pub fn for_inputs(id: u64, inputs: &[Input], language: Option<String>, now: u64) -> Self {
         Self {
             id,
             phase: Phase::Starting,
             language,
-            files: paths
+            files: inputs
                 .iter()
-                .map(|p| FileJob {
-                    path: p.to_string_lossy().into_owned(),
-                    name: p
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| p.to_string_lossy().into_owned()),
+                .map(|input| FileJob {
+                    path: match input {
+                        Input::File(p) => p.to_string_lossy().into_owned(),
+                        Input::Url(u) => u.clone(),
+                    },
+                    name: match input {
+                        Input::File(p) => p
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| p.to_string_lossy().into_owned()),
+                        Input::Url(u) => u.clone(),
+                    },
                     state: FileState::Queued,
                     progress: 0.0,
                     output: None,
@@ -326,6 +402,13 @@ impl Job {
                     finished_ms: None,
                     fixing: false,
                     fix_note: None,
+                    done_ms: 0,
+                    total_ms: 0,
+                    outputs: Vec::new(),
+                    out_note: None,
+                    downloading: false,
+                    copied: false,
+                    text: None,
                 })
                 .collect(),
             error: None,
@@ -369,6 +452,8 @@ impl Job {
             }
             WorkerEvent::Progress { index, done, total } => {
                 if let Some(f) = self.files.get_mut(index) {
+                    f.done_ms = f.done_ms.max(done);
+                    f.total_ms = f.total_ms.max(total);
                     if total > 0 {
                         // Never let a stray event move a bar backwards.
                         f.progress = f.progress.max((done as f64 / total as f64).clamp(0.0, 1.0));
@@ -383,6 +468,7 @@ impl Job {
                 if let Some(f) = self.files.get_mut(index) {
                     f.state = FileState::Done;
                     f.progress = 1.0;
+                    f.done_ms = f.done_ms.max(f.total_ms);
                     f.output = Some(output);
                     f.language = language;
                     f.finished_ms = Some(now);
@@ -470,7 +556,7 @@ impl Job {
 pub fn file_event(index: usize, ev: &Event) -> Option<WorkerEvent> {
     match ev {
         Event::FileProgress { done_ms, total_ms } => Some(WorkerEvent::Progress { index, done: *done_ms, total: *total_ms }),
-        Event::FileDone { txt, lang } => Some(WorkerEvent::Done {
+        Event::FileDone { txt, lang, .. } => Some(WorkerEvent::Done {
             index,
             output: txt.to_string_lossy().into_owned(),
             language: lang.clone(),
@@ -534,6 +620,15 @@ pub fn record_failure(app: &tauri::AppHandle, error: String) -> Job {
     job
 }
 
+/// What a run produces besides the TXT.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RunOpts {
+    /// `--format …`; empty = TXT.
+    pub formats: Vec<crate::transcribe_out::Format>,
+    /// `--copy`: the text of every finished file also goes to the clipboard.
+    pub copy: bool,
+}
+
 /// Start a job in the background. Errors with `ERR_BUSY` while one runs.
 pub fn start(
     app: tauri::AppHandle,
@@ -541,14 +636,26 @@ pub fn start(
     language: Option<String>,
     model: String,
 ) -> Result<Job, String> {
+    let inputs = paths.into_iter().map(Input::File).collect();
+    start_inputs(app, inputs, language, model, RunOpts::default())
+}
+
+/// `start` for files and links, with output options.
+pub fn start_inputs(
+    app: tauri::AppHandle,
+    inputs: Vec<Input>,
+    language: Option<String>,
+    model: String,
+    opts: RunOpts,
+) -> Result<Job, String> {
     let job = {
         let mut guard = JOB.lock();
         if guard.as_ref().is_some_and(Job::is_active) {
             return Err(ERR_BUSY.into());
         }
-        let job = Job::new(
+        let job = Job::for_inputs(
             NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::SeqCst),
-            &paths,
+            &inputs,
             language.clone(),
             now_ms(),
         );
@@ -560,9 +667,19 @@ pub fn start(
     let lang = lang_of(language.as_deref()).unwrap_or(Lang::De);
     std::thread::Builder::new()
         .name("ir-transcribe".into())
-        .spawn(move || run_job(app, paths, lang, model))
+        .spawn(move || run_job(app, inputs, lang, model, opts))
         .map_err(|e| format!("transcribe: {e}"))?;
     Ok(job)
+}
+
+/// Copy the finished text of file `index` (the panel's button). False when
+/// there is no such text.
+pub fn copy_text(app: &tauri::AppHandle, index: usize) -> bool {
+    let text = JOB.lock().as_ref().and_then(|j| j.files.get(index)).and_then(|f| f.text.clone());
+    match text.filter(|t| !t.trim().is_empty()) {
+        Some(t) => crate::commands::commit_transformed_text(app.clone(), t, None, None).is_ok(),
+        None => false,
+    }
 }
 
 /// Stop the running job. Returns false when nothing was running.
@@ -581,7 +698,7 @@ const FILE_SILENCE: std::time::Duration = std::time::Duration::from_secs(600);
 
 /// Transcribe one file through the helper, folding its events into the job.
 /// Returns false when the file can't continue (cancelled).
-fn run_file(app: &tauri::AppHandle, index: usize, path: &Path, lang: Lang, model: &str) -> bool {
+fn run_file(app: &tauri::AppHandle, index: usize, path: &Path, lang: Lang, model: &str, out: &Output) -> bool {
     use std::sync::atomic::Ordering;
     let now = now_ms();
     update(app, |job| job.apply(WorkerEvent::Start { index }, now));
@@ -601,12 +718,19 @@ fn run_file(app: &tauri::AppHandle, index: usize, path: &Path, lang: Lang, model
         loop {
             match rx.recv_timeout(FILE_SILENCE) {
                 Ok(ev) => {
-                    if let Event::FileDone { txt, lang } = &ev {
+                    let mut finished = None;
+                    if let Event::FileDone { txt, lang, segments } = &ev {
                         correct_file(app, index, txt, lang.as_deref());
+                        finished = Some(write_outputs(app, index, path, txt, lang.as_deref(), segments, out));
                     }
                     if let Some(we) = file_event(index, &ev) {
                         let now = now_ms();
-                        update(app, |job| job.apply(we, now));
+                        update(app, |job| {
+                            job.apply(we, now);
+                            if let (Some(o), Some(f)) = (finished.take(), job.files.get_mut(index)) {
+                                o.apply_to(f);
+                            }
+                        });
                     }
                     if ends_file(&ev) {
                         break;
@@ -665,11 +789,159 @@ pub fn fix_note(res: Result<Option<crate::transcript_fix::FixReport>, String>) -
     }
 }
 
-fn run_job(app: tauri::AppHandle, paths: Vec<PathBuf>, lang: Lang, model: String) {
+/// Where a file's results go and what else happens to them.
+pub struct Output {
+    pub formats: Vec<crate::transcribe_out::Format>,
+    pub copy: bool,
+    /// `None` = next to the TXT (the source's folder); a link's results go
+    /// to `~/Downloads`.
+    pub dest: Option<PathBuf>,
+}
+
+/// The finished file's outputs, ready to fold into its row.
+struct Finished {
+    files: Vec<PathBuf>,
+    text: String,
+    note: Option<String>,
+    copied: bool,
+}
+
+impl Finished {
+    fn apply_to(self, f: &mut FileJob) {
+        if let Some(first) = self.files.first() {
+            f.output = Some(first.to_string_lossy().into_owned());
+        }
+        f.outputs = self.files.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+        f.out_note = self.note;
+        f.copied = self.copied;
+        f.text = Some(self.text);
+    }
+}
+
+/// The Markdown subtitle line: language and length.
+pub fn md_meta(lang: Option<&str>, total_ms: u64) -> String {
+    let mut parts = vec![crate::i18n::t("trx.md.transcript")];
+    if let Some(l) = lang.filter(|l| !l.is_empty()) {
+        parts.push(l.to_string());
+    }
+    if total_ms > 0 {
+        let s = total_ms / 1000;
+        parts.push(if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) });
+    }
+    parts.join(" · ")
+}
+
+fn write_outputs(
+    app: &tauri::AppHandle,
+    index: usize,
+    source: &Path,
+    txt: &Path,
+    lang: Option<&str>,
+    segments: &[transcribe_protocol::Segment],
+    out: &Output,
+) -> Finished {
+    let total = JOB.lock().as_ref().and_then(|j| j.files.get(index)).map_or(0, |f| f.total_ms);
+    let dest = out.dest.clone().or_else(|| txt.parent().map(Path::to_path_buf)).unwrap_or_default();
+    let title = source.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let o = crate::transcribe_out::finish(txt, &dest, &out.formats, segments, &title, &md_meta(lang, total));
+    for e in &o.errors {
+        tracing::warn!("transcribe: {}: {e}", source.display());
+    }
+    let copied = out.copy && !o.text.is_empty() && crate::commands::commit_transformed_text(app.clone(), o.text.clone(), None, None).is_ok();
+    Finished { files: o.files, text: o.text, note: (!o.errors.is_empty()).then(|| o.errors.join(" · ")), copied }
+}
+
+/// A private folder for a link's download (0700, removed after the file).
+fn download_dir(id: u64) -> Result<PathBuf, String> {
+    let base = dirs::cache_dir().ok_or("no cache dir")?.join("InspectorRust").join("transcribe-dl");
+    std::fs::create_dir_all(&base).map_err(|e| e.to_string())?;
+    let dir = base.join(format!("{id}-{}", now_ms()));
+    let mut b = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        b.mode(0o700);
+    }
+    b.create(&dir).map_err(|e| e.to_string())?;
+    Ok(dir)
+}
+
+/// The sentence for a failed link download. Pure.
+pub fn download_error(e: &str) -> String {
+    if e == crate::social_dl::ERR_NO_YTDLP {
+        crate::i18n::t("trx.no_ytdlp")
+    } else if e == crate::social_dl::ERR_NO_FFMPEG {
+        crate::i18n::t("trx.no_ffmpeg")
+    } else {
+        crate::i18n::tf("trx.download_failed", &[("error", &user_error(e))])
+    }
+}
+
+/// Fetch a link's audio; marks the row "downloading" meanwhile.
+fn fetch_link(app: &tauri::AppHandle, index: usize, url: &str, dir: &Path) -> Option<PathBuf> {
+    update(app, |job| {
+        if let Some(f) = job.files.get_mut(index) {
+            f.downloading = true;
+            f.state = FileState::Running;
+            f.started_ms = Some(now_ms());
+        }
+    });
+    let res = crate::social_dl::download(url, crate::social_dl::DlMode::Audio, dir, None, None);
+    update(app, |job| {
+        if let Some(f) = job.files.get_mut(index) {
+            f.downloading = false;
+            if let Ok(p) = &res {
+                if let Some(n) = p.file_name() {
+                    f.name = n.to_string_lossy().into_owned();
+                }
+            }
+        }
+    });
+    match res {
+        Ok(p) => Some(p),
+        Err(e) => {
+            let now = now_ms();
+            let error = download_error(&e);
+            update(app, |job| job.apply(WorkerEvent::Failed { index, error }, now));
+            None
+        }
+    }
+}
+
+fn run_job(app: tauri::AppHandle, inputs: Vec<Input>, lang: Lang, model: String, opts: RunOpts) {
     use std::sync::atomic::Ordering;
     update(&app, |job| job.apply(WorkerEvent::Model, now_ms()));
-    for (index, path) in paths.iter().enumerate() {
-        if CANCELLED.load(Ordering::SeqCst) || !run_file(&app, index, path, lang, &model) {
+    let job_id = status().map_or(0, |j| j.id);
+    for (index, input) in inputs.iter().enumerate() {
+        if CANCELLED.load(Ordering::SeqCst) {
+            break;
+        }
+        let go_on = match input {
+            Input::File(path) => {
+                let out = Output { formats: opts.formats.clone(), copy: opts.copy, dest: None };
+                run_file(&app, index, path, lang, &model, &out)
+            }
+            Input::Url(url) => {
+                let dir = match download_dir(job_id) {
+                    Ok(d) => d,
+                    Err(e) => {
+                        let now = now_ms();
+                        update(&app, |job| job.apply(WorkerEvent::Failed { index, error: e }, now));
+                        continue;
+                    }
+                };
+                let go_on = match fetch_link(&app, index, url, &dir) {
+                    Some(audio) if !CANCELLED.load(Ordering::SeqCst) => {
+                        let out = Output { formats: opts.formats.clone(), copy: opts.copy, dest: dirs::download_dir() };
+                        run_file(&app, index, &audio, lang, &model, &out)
+                    }
+                    _ => !CANCELLED.load(Ordering::SeqCst),
+                };
+                let _ = std::fs::remove_dir_all(&dir);
+                go_on
+            }
+        };
+        if !go_on {
             break;
         }
     }
@@ -788,6 +1060,8 @@ mod tests {
                 live: None,
                 song: false,
                 room: false,
+                formats: vec![],
+                copy: false,
             }
         );
         assert_eq!(parse_args("-l auto").unwrap().language.as_deref(), Some("auto"));
@@ -854,6 +1128,74 @@ mod tests {
         assert!(parse_args("--stop --room").is_err());
         // A file run is unchanged.
         assert_eq!(parse_args("a.mp3").unwrap().live, None);
+    }
+
+    #[test]
+    fn format_and_copy_flags() {
+        use crate::transcribe_out::Format;
+        let a = parse_args("--format srt ~/a.mp4 --format=vtt,md --copy").unwrap();
+        assert_eq!(a.formats, [Format::Srt, Format::Vtt, Format::Md]);
+        assert!(a.copy);
+        assert_eq!(a.path.as_deref(), Some("~/a.mp4"));
+        assert_eq!(parse_args("--format txt --format txt").unwrap().formats, [Format::Txt], "repeats are harmless");
+        assert!(parse_args("").unwrap().formats.is_empty(), "nothing named = TXT later");
+        for bad in ["--format", "--format pdf", "--format=", "--start --copy", "--start --format srt"] {
+            assert!(parse_args(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn links_are_recognised_by_their_host() {
+        let a = parse_args("https://www.youtube.com/watch?v=abc --format srt").unwrap();
+        assert_eq!(link_of(a.path.as_deref().unwrap()).as_deref(), Some("https://www.youtube.com/watch?v=abc"));
+        assert_eq!(link_of("\"https://youtu.be/x\"").as_deref(), Some("https://youtu.be/x"));
+        for not_a_link in ["~/Videos/a.mp4", "https://example.com/a.mp4", "youtube.com.evil.net/x", "/a/youtube.mp4"] {
+            assert_eq!(link_of(not_a_link), None, "{not_a_link}");
+        }
+    }
+
+    #[test]
+    fn dropped_files_keep_only_media() {
+        let got = dropped_inputs(&["/a/b.mp3".into(), "/a/c.pdf".into(), "/a/gone.wav".into()], |p| p != Path::new("/a/gone.wav")).unwrap();
+        assert_eq!(got, [Input::File("/a/b.mp3".into())]);
+        assert!(dropped_inputs(&["/a/c.pdf".into()], |_| true).is_err());
+    }
+
+    /// A link's audio arrives as a file the helper reads. Network + yt-dlp;
+    /// skipped (passes) without yt-dlp.
+    #[test]
+    #[ignore = "downloads a 19-s video with yt-dlp"]
+    fn link_audio_download_live() {
+        if crate::social_dl::yt_dlp_path().is_none() {
+            eprintln!("yt-dlp missing — skipped");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("ir-trx-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let url = link_of("https://www.youtube.com/watch?v=jNQXAC9IVRw").unwrap();
+        let p = crate::social_dl::download(&url, crate::social_dl::DlMode::Audio, &dir, None, None).unwrap();
+        eprintln!("{}", p.display());
+        assert!(supported(&p) && p.is_file(), "{}", p.display());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn link_download_errors_say_what_to_do() {
+        assert!(download_error(crate::social_dl::ERR_NO_YTDLP).contains("yt-dlp"));
+        assert!(download_error("download failed: HTTP 403").contains("403"));
+    }
+
+    #[test]
+    fn progress_carries_audio_time_and_done_fills_it() {
+        let mut job = batch();
+        job.apply(WorkerEvent::Start { index: 0 }, 10);
+        job.apply(WorkerEvent::Progress { index: 0, done: 30_000, total: 120_000 }, 20);
+        job.apply(WorkerEvent::Progress { index: 0, done: 10_000, total: 120_000 }, 21);
+        assert_eq!((job.files[0].done_ms, job.files[0].total_ms), (30_000, 120_000), "never backwards");
+        job.apply(WorkerEvent::Done { index: 0, output: "/a/eins.txt".into(), language: None }, 30);
+        assert_eq!(job.files[0].done_ms, 120_000);
+        assert!(md_meta(Some("de"), 185_000).ends_with("de · 3:05"), "{}", md_meta(Some("de"), 185_000));
+        assert!(md_meta(None, 3_725_000).ends_with("1:02:05"));
     }
 
     #[test]
@@ -950,7 +1292,7 @@ mod tests {
         }
         assert_eq!(job.files[1].progress, 0.25);
         assert_eq!(job.files[0].state, FileState::Queued, "events land on their own file");
-        let done = Event::FileDone { txt: "/a/zwei.txt".into(), lang: Some("de".into()) };
+        let done = Event::FileDone { txt: "/a/zwei.txt".into(), lang: Some("de".into()), segments: vec![] };
         assert!(ends_file(&done));
         job.apply(file_event(1, &done).unwrap(), 30);
         assert_eq!(job.files[1].state, FileState::Done);

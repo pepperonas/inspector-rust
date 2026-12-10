@@ -136,7 +136,7 @@ mod engine_side {
             .name("ir-transcribe-file".into())
             .spawn(move || {
                 let _activity = transcribe_core::activity_macos::Activity::begin("Datei wird transkribiert");
-                let run = || -> Result<(std::path::PathBuf, Option<String>), String> {
+                let run = || -> Result<(std::path::PathBuf, Option<String>, Vec<transcribe_core::protocol::Segment>), String> {
                     let mut src = file::open_audio(&path)?;
                     let mut vad = transcribe_core::vad::SileroVad::new()?;
                     let mut tr = WhisperTranscriber::new(engine);
@@ -145,7 +145,7 @@ mod engine_side {
                     let text = file::transcribe_stream(src.as_mut(), &mut vad, &mut tr, lang, 4, &c2, move |d, t| {
                         e2(Event::FileProgress { done_ms: d, total_ms: t })
                     })?;
-                    Ok((file::write_txt(&path, &text.text)?, text.lang))
+                    Ok((file::write_txt(&path, &text.text)?, text.lang, text.segments))
                 };
                 // A panic must still end the job: `done` unset left every later
                 // Start / TranscribeFile answering "busy" until the app quit.
@@ -154,7 +154,7 @@ mod engine_side {
                 // moment it reads FileDone, and that one must not find the job busy.
                 d2.store(true, Ordering::SeqCst);
                 match result {
-                    Ok((txt, lang)) => emit(Event::FileDone { txt, lang }),
+                    Ok((txt, lang, segments)) => emit(Event::FileDone { txt, lang, segments }),
                     Err(error) => emit(Event::FileError { error }),
                 }
             })

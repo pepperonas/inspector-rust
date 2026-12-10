@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.293.0] — 2026-12-10
+
+### Added
+- New command `vorlesen` (aliases `speak`, `tts`, macOS): reads the typed text, or the clipboard, aloud. While you type, the preview shows the cleaned text (Markdown, code blocks and links removed; a URL is read as "link"), the language per paragraph (German or English, detected automatically; a mixed text switches voice per paragraph), the voice, the length and, for OpenAI, a cost estimate. Sound starts only on Enter or the play button; Enter again stops, and reading continues when the popup closes.
+- Two engines: OpenAI's `gpt-4o-mini-tts` (uses the OpenAI key from Settings → AI providers, sent only in the request header; the panel says that the text goes to OpenAI) and the macOS voices (the best installed voice per language: Premium before Enhanced before standard; a "Download voices" button opens the system's voice settings when none of the better voices is installed). "Automatic" uses OpenAI when a key is stored, else macOS; any OpenAI failure falls back to the macOS voice and says why.
+- Save as M4A or MP3: the file goes to Downloads (never over an existing one) and is shown in Finder. MP3 with the macOS voice needs ffmpeg; the button says so when it is missing.
+- Text clips get a "Read aloud" button in the preview.
+- Settings → Read aloud: engine, voices per language and engine, speed, the format offered first.
+
 ## [0.292.0] — 2026-12-10
 
 ### Added

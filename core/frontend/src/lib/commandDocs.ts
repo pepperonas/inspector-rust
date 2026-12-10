@@ -2337,6 +2337,35 @@ export const COMMAND_DOCS: CommandDoc[] = [
     related: ["weather", "snitch"],
   },
   {
+    command: "vorlesen",
+    aliases: ["speak", "tts"],
+    category: CAT_AV,
+    version_added: "0.293.0",
+    tagline: "Read a text or the clipboard aloud in German and English — and save it as M4A or MP3 (macOS).",
+    tagline_de: "Text oder Zwischenablage auf Deutsch und Englisch vorlesen — und als M4A oder MP3 speichern (macOS).",
+    synopsis: "vorlesen [text]",
+    description:
+      "Reads the typed text, or the clipboard when nothing is typed. While you type, the preview shows what will be read: the cleaned text (Markdown, code blocks and links removed — a URL is read as \"link\"), the language per paragraph (German or English, detected automatically; a mixed text switches voice per paragraph), the voice, the length and, for OpenAI, a cost estimate. Sound starts only on Enter or the play button; Enter again stops. Two engines: OpenAI's gpt-4o-mini-tts (natural, needs the OpenAI key from Settings → AI providers; the text is sent to OpenAI) and the local macOS voices via say (the best installed voice per language: Premium before Enhanced before standard). Automatic uses OpenAI when a key is stored, else macOS, and any OpenAI failure falls back to the macOS voice with a note. Save as M4A or MP3 writes to Downloads (never over an existing file) and shows the file in Finder. Text clips get a Read aloud button in the preview too.",
+    arguments: [{ name: "text", required: false, description: "What to read. Empty = the clipboard." }],
+    flags: [],
+    examples: [
+      { input: "vorlesen", result: "Shows the clipboard text with language, voice and length; Enter reads it aloud." },
+      { input: "vorlesen Guten Morgen, the meeting starts at ten.", result: "Reads the typed text; Enter again stops." },
+      { input: "tts", note: "then Save as M4A", result: "Writes the clipboard text as an audio file to Downloads and shows it in Finder." },
+      { input: "speak", note: "with an OpenAI key stored", result: "Reads with the OpenAI voice and shows the estimated cost." },
+    ],
+    tips: [
+      "Download a Premium or Enhanced voice (System Settings → Accessibility → Spoken Content) — the panel's Download voices button opens the page. They sound far more natural than the standard voices.",
+      "Reading keeps going when the popup closes; stop it with Enter on the command or the Stop button.",
+    ],
+    caveats: [
+      "With OpenAI the text leaves the Mac. Use Settings → Read aloud → macOS voices only for private texts.",
+      "MP3 with the macOS voice needs ffmpeg (brew install ffmpeg); M4A always works.",
+    ],
+    related: ["transcribe", "tr", "shazam"],
+    see_also: "docs/tts.md",
+  },
+  {
     command: "speedtest",
     aliases: [],
     category: CAT_INFO,

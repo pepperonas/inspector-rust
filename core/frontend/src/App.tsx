@@ -90,6 +90,7 @@ const WeatherPanel = lazy(() => import("./components/WeatherPanel").then((m) => 
 const SpeedtestPanel = lazy(() =>
   import("./components/SpeedtestPanel").then((m) => ({ default: m.SpeedtestPanel })),
 );
+const TtsPanel = lazy(() => import("./components/TtsPanel").then((m) => ({ default: m.TtsPanel })));
 const IpPanel = lazy(() => import("./components/IpPanel").then((m) => ({ default: m.IpPanel })));
 const TasksPanel = lazy(() => import("./components/TasksPanel").then((m) => ({ default: m.TasksPanel })));
 const AutomationPanel = lazy(() =>
@@ -621,6 +622,8 @@ function App() {
   // and bumps `githubRun` (refresh / export / connect).
   const [githubFocus, setGithubFocus] = useState(false);
   const [githubRun, setGithubRun] = useState(0);
+  // `vorlesen` shows while typed; Enter bumps this to start / stop reading.
+  const [ttsRun, setTtsRun] = useState(0);
   const [transcribeMode, setTranscribeMode] = useState(false);
   const [transcribeFocus, setTranscribeFocus] = useState(false);
   const [transcribeJob, setTranscribeJob] = useState<TranscribeJob | null>(null);
@@ -1969,6 +1972,7 @@ function App() {
     if (!isSpotifyCmd) setSpotifyFocus(false);
   }, [isSpotifyCmd]);
   const isGithubCmd = parsedCommand?.spec.kind === "github";
+  const isVorlesenCmd = parsedCommand?.spec.kind === "vorlesen";
   // The grammar loads with the first `github` — not in the start-up chunk
   // (check-bundle.mjs budget).
   const [githubMod, setGithubMod] = useState<typeof import("./lib/github") | null>(null);
@@ -2528,6 +2532,10 @@ function App() {
       case "meeting":
         label = t("cmd.meeting.label");
         hint = t("cmd.meeting.hint");
+        break;
+      case "vorlesen":
+        label = arg ? t("cmd.vorlesen.label_arg", { arg }) : t("cmd.vorlesen.label");
+        hint = t("cmd.vorlesen.hint");
         break;
       case "speedtest":
         label = t("cmd.speedtest.label");
@@ -4699,7 +4707,7 @@ function App() {
       // behind a partial suggestion). Keep any typed argument for the commands
       // whose arg selects a sub-view (`calendar <date>`, `snitch map`).
       const PANEL_KINDS: CommandKind[] = [
-        "brightness", "sound", "hue", "nospeaker", "trim", "stats", "lumen", "gestures", "boom", "uptime", "weather", "ip", "speedtest", "pulse", "tokens", "limits", "task", "auto", "calendar", "clean", "snitch", "shazam", "iris", "loc", "adb", "disk", "btsniff", "mailcheck", "clock", "cheatsheet", "rickroll", "repo", "repo-export", "nosleep", "alias", "pagespeed", "benchmark", "dezibel", "bluetooth", "logi", "convert", "8bit", "16bit", "transcribe", "spotify", "github", "record", "meeting",
+        "brightness", "sound", "hue", "nospeaker", "trim", "stats", "lumen", "gestures", "boom", "uptime", "weather", "ip", "speedtest", "pulse", "tokens", "limits", "task", "auto", "calendar", "clean", "snitch", "shazam", "iris", "loc", "adb", "disk", "btsniff", "mailcheck", "clock", "cheatsheet", "rickroll", "repo", "repo-export", "nosleep", "alias", "pagespeed", "benchmark", "dezibel", "bluetooth", "logi", "convert", "8bit", "16bit", "transcribe", "spotify", "github", "record", "meeting", "vorlesen",
       ];
       if (PANEL_KINDS.includes(commandKind)) {
         const keepArg =
@@ -4726,6 +4734,7 @@ function App() {
           commandKind === "transcribe" ||
           commandKind === "spotify" ||
           commandKind === "github" ||
+          commandKind === "vorlesen" ||
           commandKind === "record" ||
           commandKind === "gestures";
         const keyword = canonicalKeyword(commandKind);
@@ -5242,6 +5251,9 @@ function App() {
           t("toast.alarm_set"),
           a.label ? `${whenText(a.firesAt)} · ${a.label}` : whenText(a.firesAt),
         );
+      } else if (commandKind === "vorlesen") {
+        // Shown already; Enter starts reading (or stops a running one).
+        setTtsRun((n) => n + 1);
       } else if (commandKind === "github") {
         // Shown already; Enter hands it the keys and runs refresh / export /
         // connect (a view needs no action).
@@ -6919,6 +6931,10 @@ function App() {
                         requestAnimationFrame(() => searchRef.current?.focus());
                       }}
                     />
+                  </div>
+                ) : isVorlesenCmd ? (
+                  <div className="md3-pop-in h-full">
+                    <TtsPanel text={parsedCommand?.arg ?? ""} runSignal={ttsRun} />
                   </div>
                 ) : githubCmd ? (
                   <div className="md3-pop-in h-full">

@@ -114,6 +114,7 @@ export type CommandKind =
   | "weather"
   | "ip"
   | "speedtest"
+  | "vorlesen"
   | "tokens"
   | "pulse"
   | "limits"
@@ -1273,6 +1274,34 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
     syntax: "pulse",
     description: "Memory pressure, swap and SSD writes — live, with history, causers and an endurance forecast",
     description_de: "Speicherdruck, Swap und SSD-Schreibzugriffe — live, mit Verlauf, Verursachern und Lebensdauer-Prognose",
+    requiresArg: false,
+    platform: ["mac"],
+  },
+  // ── vorlesen — read a text aloud, save it as M4A / MP3 (macOS) ──────
+  {
+    kind: "vorlesen",
+    keyword: "vorlesen",
+    syntax: "vorlesen [text]",
+    description: "Read a text (or the clipboard) aloud — German and English, local or OpenAI voice; save as M4A or MP3",
+    description_de: "Text (oder Zwischenablage) vorlesen — Deutsch und Englisch, lokale oder OpenAI-Stimme; als M4A oder MP3 speichern",
+    requiresArg: false,
+    platform: ["mac"],
+  },
+  {
+    kind: "vorlesen",
+    keyword: "speak",
+    syntax: "speak [text]",
+    description: "Alias for vorlesen",
+    description_de: "Alias für vorlesen",
+    requiresArg: false,
+    platform: ["mac"],
+  },
+  {
+    kind: "vorlesen",
+    keyword: "tts",
+    syntax: "tts [text]",
+    description: "Alias for vorlesen",
+    description_de: "Alias für vorlesen",
     requiresArg: false,
     platform: ["mac"],
   },

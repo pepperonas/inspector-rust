@@ -1442,6 +1442,7 @@ export function PreviewPanel({
       <SmartActionsBar text={clip.content_text} />
       <ClipLinkActions text={clip.content_text} onAnalyzeRepo={onAnalyzeRepo} />
       {onAutomate && <AutomateButton text={clip.content_text} onAutomate={onAutomate} />}
+      {IS_MAC && <LazyReadAloud text={clip.content_text} />}
       <LazyTransformBar text={clip.content_text} sourceId={clip.id} />
     </div>
   );
@@ -2378,6 +2379,16 @@ const AutomationCommandPreviewLazy = lazy(() =>
 const QrPreviewLazy = lazy(() => import("./QrPreview").then((m) => ({ default: m.QrPreview })));
 
 const TransformBarLazy = lazy(() => import("./TransformBar").then((m) => ({ default: m.TransformBar })));
+const ReadAloudLazy = lazy(() => import("./ReadAloudButton").then((m) => ({ default: m.ReadAloudButton })));
+
+/** "Read aloud" (`vorlesen`) under a text clip — loads on first use. */
+function LazyReadAloud(props: { text: string }) {
+  return (
+    <Suspense fallback={null}>
+      <ReadAloudLazy {...props} />
+    </Suspense>
+  );
+}
 
 /** The transform chips load on first use — they only exist for text entries,
  *  and this file is part of the start-up bundle. */

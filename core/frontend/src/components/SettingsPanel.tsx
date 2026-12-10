@@ -245,6 +245,7 @@ import {
 } from "../lib/motion-stage";
 import { MEME_ENABLED } from "../lib/meme";
 import { Md2pdfSection } from "./Md2pdfSection";
+import { TtsSection } from "./TtsSection";
 import { PasswordField } from "./PasswordField";
 import { whenElement } from "../lib/when-element";
 import { SETTINGS_CATEGORIES } from "../lib/settings-sections";
@@ -2972,6 +2973,12 @@ export function SettingsPanel({ onBackupImported, jumpTo }: Props = {}) {
     "md2pdf": (
         <div className="mb-6">
           <Md2pdfSection />
+        </div>
+    ),
+        /* Read aloud — `vorlesen` engine, voices, speed, format (macOS) */
+    "tts": IS_MAC && (
+        <div className="mb-6">
+          <TtsSection />
         </div>
     ),
         /* AI providers — keys + models for the `task` / `ki` command */

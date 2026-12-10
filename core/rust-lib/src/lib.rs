@@ -77,6 +77,7 @@ mod md_to_pdf;
 mod to_pdf;
 mod actions;
 mod transcribe;
+mod tts;
 mod live_transcribe;
 mod meeting;
 mod meeting_ui;
@@ -839,6 +840,15 @@ pub fn run(context: tauri::Context<Wry>) {
             commands::auto_backup_list_snapshots,
             commands::auto_backup_now,
             ai_tasks::ipc::ai_provider_status,
+            tts::ipc::tts_prepare,
+            tts::ipc::tts_play,
+            tts::ipc::tts_stop,
+            tts::ipc::tts_status,
+            tts::ipc::tts_save,
+            tts::ipc::get_tts_config,
+            tts::ipc::set_tts_config,
+            tts::ipc::tts_voices,
+            tts::ipc::tts_open_voice_settings,
             ai_tasks::ipc::ai_set_key,
             ai_tasks::ipc::ai_test_provider,
             ai_tasks::ipc::ai_get_config,
@@ -1605,6 +1615,8 @@ pub fn run(context: tauri::Context<Wry>) {
         // never left muted (muted tap = our IOProc is the only path).
         if matches!(event, tauri::RunEvent::Exit) {
             automation::runner::cancel();
+            // A text being read aloud stops with the app.
+            tts::stop();
             // A running `record` take is finalised so its files stay usable.
             #[cfg(target_os = "macos")]
             record::session::shutdown(_app);

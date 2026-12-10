@@ -1853,7 +1853,7 @@ export const COMMAND_DOCS: CommandDoc[] = [
     caveats: [
       "ECB rates are reference rates published on working days around 16:00 CET — not a bank's buy/sell price. Crypto prices move by the minute. Not financial advice.",
       "US and imperial volumes differ (gal vs gal (UK), pt vs pt (UK)); the plain spellings mean US.",
-      "Only the rate URLs are fetched (frankfurter.dev, api.coingecko.com); the amount you convert never leaves the machine.",
+      "Only the rate URLs are fetched (frankfurter.dev, with allratestoday.com as a fallback for the same ECB table, and api.coingecko.com); the amount you convert never leaves the machine.",
     ],
     related: ["bruno", "qr", "calendar"],
     see_also: "docs/convert.md",

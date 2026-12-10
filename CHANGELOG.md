@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.290.1] — 2026-12-10
+
+### Fixed
+- The screenshot editor, recording editor, Android workbench, audio swap and trim windows no longer show white edges in dark mode: they now have a page background and colour scheme, follow the app's theme setting (not only the system's), and their title bar uses the same theme.
+
 ## [0.290.0] — 2026-12-09
 
 ### Added

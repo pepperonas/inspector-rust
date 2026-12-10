@@ -473,6 +473,32 @@ code {
   user-select: text;
 }
 
+/* Opaque, decorated windows (lib/window-chrome.ts). Without a page
+   background and colour scheme WKWebView paints everything the component
+   leaves uncovered white — first frame, edges, rubber-band bounce,
+   scrollbar corners, native controls — even in dark mode. Never applied to
+   the popup or the transparent overlay windows. */
+html.ir-opaque-window,
+html.ir-opaque-window body {
+  background: var(--color-bg);
+}
+/* Only on <html>: body inherits it, so the light overrides below win. */
+html.ir-opaque-window {
+  color-scheme: dark;
+}
+html.ir-opaque-window[data-theme="light"] {
+  color-scheme: light;
+}
+@media (prefers-color-scheme: light) {
+  html.ir-opaque-window[data-theme="system"],
+  html.ir-opaque-window:not([data-theme]) {
+    color-scheme: light;
+  }
+}
+html.ir-opaque-window ::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
 /* scrollbar */
 ::-webkit-scrollbar {
   width: 8px;

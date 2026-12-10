@@ -2100,6 +2100,8 @@ Reines CSS (Tokens + `@starting-style` + Keyframes), kein Framework. Kernstücke
 
 ### Appearance / theming (`styles.css`, `lib/theme.ts`, v0.20.0+)
 
+**Decorated windows (v0.290.1, `lib/window-chrome.ts`).** `OPAQUE_WINDOWS` (screenshot-editor, record-editor, android-workbench, audio-swap, trim-overlay) get `html.ir-opaque-window` (page background `--color-bg` + `color-scheme` on `<html>` only — on body it would block the light override) and the app theme via `get_theme_preference`, re-read on window focus; without it WKWebView painted every uncovered area white in dark mode. The native title bar gets the same theme via `screenshot_editor::app_window_theme` (`.theme()` at build, `set_theme` on re-show). ⚠️ Never add a transparent overlay window to the list — `color-scheme: dark` alone darkens its canvas.
+
 All surface colours are CSS custom properties (`--color-bg`, `--color-surface`, `--color-border`, `--color-muted`, `--color-fg`, `--color-accent`, `--color-accent-fg`). The `@theme` block in `styles.css` is the **dark** palette (also the Tailwind-token default). Theme resolution keys off a `data-theme` attribute on `<html>`, written by `lib/theme.ts::applyTheme`:
 
 - `data-theme="dark"` / `"light"` → explicit `:root[data-theme="…"]` override blocks.

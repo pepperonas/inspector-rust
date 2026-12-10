@@ -132,10 +132,31 @@ pub fn set_editor_size(
         .map_err(|e| e.to_string())
 }
 
+/// Native window theme for decorated windows from the app's theme setting
+/// (`appearance.theme`). `None` = follow the system. Without it the title
+/// bar follows macOS while the page follows the app, so "dark" in Inspector
+/// Rust on a light Mac gave a white title bar over a dark editor.
+pub(crate) fn theme_for(setting: &str) -> Option<tauri::Theme> {
+    match setting.trim() {
+        "dark" => Some(tauri::Theme::Dark),
+        "light" => Some(tauri::Theme::Light),
+        _ => None,
+    }
+}
+
+/// [`theme_for`] of the stored setting.
+pub(crate) fn app_window_theme(app: &AppHandle) -> Option<tauri::Theme> {
+    let db = app.try_state::<crate::db::DbHandle>()?;
+    let raw = crate::settings::get_or(&db, "appearance.theme", "system").ok()?;
+    theme_for(&raw)
+}
+
 /// Open (or refocus) the editor window. The React side picks the
 /// current pending screenshot via the existing IPCs.
 pub fn open_editor(app: &AppHandle) -> Result<()> {
     if let Some(existing) = app.get_webview_window(EDITOR_LABEL) {
+        // The theme may have changed since the window was built.
+        existing.set_theme(app_window_theme(app)).ok();
         existing.show().ok();
         existing.set_focus().ok();
         // Tell the editor to reload — it may have stale state from a
@@ -147,6 +168,7 @@ pub fn open_editor(app: &AppHandle) -> Result<()> {
     let (w, h) = saved_editor_size(app);
     WebviewWindowBuilder::new(app, EDITOR_LABEL, WebviewUrl::App("index.html".into()))
         .title("Edit screenshot")
+        .theme(app_window_theme(app))
         .inner_size(w, h)
         .min_inner_size(EDITOR_MIN_W, EDITOR_MIN_H)
         .resizable(true)
@@ -340,6 +362,14 @@ mod prefs_tests {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_window_theme_follows_the_app_setting() {
+        assert_eq!(super::theme_for("dark"), Some(tauri::Theme::Dark));
+        assert_eq!(super::theme_for("light"), Some(tauri::Theme::Light));
+        assert_eq!(super::theme_for("system"), None);
+        assert_eq!(super::theme_for("garbage"), None);
+    }
+
     use super::parse_size;
 
     #[test]

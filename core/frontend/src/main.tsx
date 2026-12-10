@@ -4,6 +4,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import "./styles.css";
 import { initMotion } from "./lib/motion-stage";
 import { initI18n } from "./lib/i18n";
+import { initWindowChrome } from "./lib/window-chrome";
 
 // Animation layer (v0.163.0): synchronous `@starting-style` feature detection
 // (`has-enter-anim` on the root — old WKWebView shows elements instantly
@@ -93,6 +94,7 @@ const AlarmOverlay = React.lazy(() =>
 );
 
 const label = getCurrentWebviewWindow().label;
+initWindowChrome(label);
 
 function Mount() {
   if (label === "screenshot-preview") return <ScreenshotPreview />;

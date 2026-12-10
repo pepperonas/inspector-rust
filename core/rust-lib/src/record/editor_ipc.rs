@@ -1256,12 +1256,14 @@ fn show_window(app: &AppHandle) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         if let Some(w) = handle.get_webview_window(EDITOR_LABEL) {
+            let _ = w.set_theme(crate::screenshot_editor::app_window_theme(&handle));
             let _ = w.show();
             let _ = w.set_focus();
             return;
         }
         let built = tauri::WebviewWindowBuilder::new(&handle, EDITOR_LABEL, tauri::WebviewUrl::App("index.html".into()))
             .title(crate::i18n::t("record.editor.window_title"))
+            .theme(crate::screenshot_editor::app_window_theme(&handle))
             .inner_size(1120.0, 760.0)
             .min_inner_size(760.0, 520.0)
             .resizable(true)

@@ -34,6 +34,11 @@ pub const MAX_TEXT_CHARS: usize = 20_000;
 pub const MOUSE_TOLERANCE_PT: f64 = 8.0;
 /// Most automations stored.
 pub const MAX_AUTOMATIONS: usize = 100;
+/// Longest own keyword an automation may carry (`wa`, `send`, …).
+pub const MAX_KEYWORD_CHARS: usize = 16;
+/// Placeholder in a `Paste` step that takes the text typed after the
+/// automation's keyword (`wa hello` → `hello`).
+pub const TEXT_PLACEHOLDER: &str = "{text}";
 
 const SETTINGS_KEY: &str = "automation.list";
 
@@ -307,6 +312,86 @@ pub struct Automation {
     pub stop: StopRules,
     #[serde(default)]
     pub guard: Option<AppGuard>,
+    /// Own search-bar keyword: `wa hello` runs this automation with `hello`
+    /// as `{text}`. Lower-case letters and digits, never a built-in command.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keyword: Option<String>,
+}
+
+/// Is `kw` a usable keyword shape: 1–16 characters, `a`–`z` and `0`–`9`.
+/// Collisions are checked separately (`keyword_problem`).
+pub fn valid_keyword(kw: &str) -> bool {
+    let n = kw.chars().count();
+    (1..=MAX_KEYWORD_CHARS).contains(&n) && kw.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+}
+
+/// What is wrong with `kw` as the keyword of automation `self_id`, or `None`.
+/// `builtins` are the search bar's own keywords (aliases and hidden triggers
+/// included) — the frontend sends them, Rust only compares.
+pub fn keyword_problem(kw: &str, list: &[Automation], self_id: &str, builtins: &[String]) -> Option<String> {
+    if !valid_keyword(kw) {
+        return Some(crate::i18n::tf("auto.err.keyword_form", &[("n", &MAX_KEYWORD_CHARS.to_string())]));
+    }
+    if builtins.iter().any(|b| b.trim().eq_ignore_ascii_case(kw)) {
+        return Some(crate::i18n::tf("auto.err.keyword_builtin", &[("kw", kw)]));
+    }
+    if let Some(other) = list.iter().find(|a| a.id != self_id && a.keyword.as_deref() == Some(kw)) {
+        return Some(crate::i18n::tf("auto.err.keyword_taken", &[("kw", kw), ("name", &other.name)]));
+    }
+    None
+}
+
+/// One pass over a paste template: `{text}` → `arg`, `{{` → `{`, `}}` → `}`,
+/// everything else verbatim. Returns the text and whether `{text}` occurred.
+fn scan_template(template: &str, arg: &str) -> (String, bool) {
+    let mut out = String::with_capacity(template.len() + arg.len());
+    let mut found = false;
+    let mut rest = template;
+    while let Some(c) = rest.chars().next() {
+        if rest.starts_with("{{") {
+            out.push('{');
+            rest = &rest[2..];
+        } else if rest.starts_with("}}") {
+            out.push('}');
+            rest = &rest[2..];
+        } else if rest.starts_with(TEXT_PLACEHOLDER) {
+            out.push_str(arg);
+            found = true;
+            rest = &rest[TEXT_PLACEHOLDER.len()..];
+        } else {
+            out.push(c);
+            rest = &rest[c.len_utf8()..];
+        }
+    }
+    (out, found)
+}
+
+/// The paste text with `{text}` filled in. A template without the
+/// placeholder stays as it is — the typed text never replaces a fixed text.
+pub fn render_text(template: &str, arg: &str) -> String {
+    scan_template(template, arg).0
+}
+
+/// Does any paste step of `a` take the typed text?
+pub fn uses_text(a: &Automation) -> bool {
+    a.steps.iter().any(|s| matches!(s, Step::Paste { text } if scan_template(text, "").1))
+}
+
+/// A COPY of `a` with the typed text in its paste steps — the stored
+/// automation never changes. An automation that takes a text refuses to
+/// run without one.
+pub fn render(a: &Automation, arg: Option<&str>) -> Result<Automation, String> {
+    let arg = arg.map(str::trim).unwrap_or("");
+    if arg.is_empty() && uses_text(a) {
+        return Err(crate::i18n::t("auto.err.needs_text"));
+    }
+    let mut copy = a.clone();
+    for s in &mut copy.steps {
+        if let Step::Paste { text } = s {
+            *text = render_text(text, arg);
+        }
+    }
+    Ok(copy)
 }
 
 /// Why a run ended. Serialised as a code the frontend translates.
@@ -363,6 +448,12 @@ pub fn validate(a: &mut Automation, displays: &[Display]) -> Result<(), String> 
     }
     if a.stop.max_duration_s == Some(0) {
         a.stop.max_duration_s = None;
+    }
+    a.keyword = a.keyword.as_deref().map(|k| k.trim().to_lowercase()).filter(|k| !k.is_empty());
+    if let Some(kw) = &a.keyword {
+        if !valid_keyword(kw) {
+            return Err(crate::i18n::tf("auto.err.keyword_form", &[("n", &MAX_KEYWORD_CHARS.to_string())]));
+        }
     }
     if let Some(g) = &mut a.guard {
         g.bundle_id = g.bundle_id.trim().to_string();
@@ -548,12 +639,18 @@ pub fn script_hashes(list: &[Automation]) -> Vec<String> {
 /// Insert or replace one automation (by id; an empty id gets a fresh one).
 /// Returns the stored list. Scripts newly written by this save are approved
 /// on this Mac, the same rule as the gesture and key editors.
-pub fn save(db: &DbHandle, mut a: Automation, displays: &[Display]) -> Result<Vec<Automation>, String> {
+/// `builtins` are the search bar's own keywords (see `keyword_problem`).
+pub fn save(db: &DbHandle, mut a: Automation, displays: &[Display], builtins: &[String]) -> Result<Vec<Automation>, String> {
     validate(&mut a, displays)?;
     let mut list = load(db);
     let before = script_hashes(&list);
     if a.id.trim().is_empty() || !a.id.chars().all(|c| c.is_ascii_alphanumeric()) {
         a.id = fresh_id(&list);
+    }
+    if let Some(kw) = &a.keyword {
+        if let Some(problem) = keyword_problem(kw, &list, &a.id, builtins) {
+            return Err(problem);
+        }
     }
     match list.iter_mut().find(|x| x.id == a.id) {
         Some(slot) => *slot = a,
@@ -604,6 +701,7 @@ mod tests {
             repeat: Repeat { times: Some(3), interval_ms: 1000 },
             stop: StopRules::default(),
             guard: None,
+            keyword: None,
         }
     }
 
@@ -804,12 +902,12 @@ mod tests {
     fn save_and_delete_in_a_db() {
         let db: DbHandle = std::sync::Arc::new(parking_lot::Mutex::new(rusqlite::Connection::open_in_memory().unwrap()));
         crate::settings::init_table(&db).unwrap();
-        let list = save(&db, basic(), &screen()).unwrap();
+        let list = save(&db, basic(), &screen(), &[]).unwrap();
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].id, "a1");
         let mut edited = list[0].clone();
         edited.name = "Neu".into();
-        let list = save(&db, edited, &screen()).unwrap();
+        let list = save(&db, edited, &screen(), &[]).unwrap();
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].name, "Neu");
         assert_eq!(load(&db).len(), 1);
@@ -917,5 +1015,106 @@ mod tests {
         let list = parse_list(s);
         assert_eq!(list.len(), 1);
         assert!(matches!(&list[0].steps[0], Step::ClickAt { at, .. } if at.window.is_none()));
+    }
+
+    fn builtins() -> Vec<String> {
+        vec!["auto".into(), "kill".into(), "tr".into()]
+    }
+
+    #[test]
+    fn keyword_shape() {
+        for ok in ["wa", "a", "send2", "x1y2z3", "abcdefghijklmnop"] {
+            assert!(valid_keyword(ok), "{ok}");
+        }
+        for bad in ["", "WA", "w a", "w-a", "wä", "abcdefghijklmnopq", "wa!", " wa"] {
+            assert!(!valid_keyword(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn keywords_are_normalised_and_checked_in_validate() {
+        let mut a = basic();
+        a.keyword = Some("  WA ".into());
+        assert_eq!(validate(&mut a, &screen()), Ok(()));
+        assert_eq!(a.keyword.as_deref(), Some("wa"));
+        let mut a = basic();
+        a.keyword = Some("   ".into());
+        assert_eq!(validate(&mut a, &screen()), Ok(()));
+        assert_eq!(a.keyword, None, "a blank keyword means none");
+        let mut a = basic();
+        a.keyword = Some("w a".into());
+        assert!(validate(&mut a, &screen()).is_err());
+    }
+
+    #[test]
+    fn keyword_collisions_with_builtins_and_other_automations() {
+        let mut other = basic();
+        other.id = "a1".into();
+        other.keyword = Some("wa".into());
+        let list = vec![other];
+        assert!(keyword_problem("kill", &list, "a2", &builtins()).is_some(), "a built-in keyword is taken");
+        assert!(keyword_problem("kill", &[], "a2", &["Kill".into()]).is_some(), "built-ins compare case-insensitively");
+        assert!(keyword_problem("wa", &list, "a2", &builtins()).is_some(), "another automation has it");
+        assert!(keyword_problem("wa", &list, "a1", &builtins()).is_none(), "its own keyword is fine");
+        assert!(keyword_problem("send", &list, "a2", &builtins()).is_none());
+    }
+
+    #[test]
+    fn save_refuses_a_duplicate_or_builtin_keyword() {
+        let db: DbHandle = std::sync::Arc::new(parking_lot::Mutex::new(rusqlite::Connection::open_in_memory().unwrap()));
+        crate::settings::init_table(&db).unwrap();
+        let mut first = basic();
+        first.keyword = Some("wa".into());
+        save(&db, first, &screen(), &builtins()).unwrap();
+        let mut second = basic();
+        second.keyword = Some("wa".into());
+        assert!(save(&db, second, &screen(), &builtins()).is_err());
+        let mut third = basic();
+        third.keyword = Some("auto".into());
+        assert!(save(&db, third, &screen(), &builtins()).is_err());
+        assert_eq!(load(&db).len(), 1);
+    }
+
+    #[test]
+    fn render_text_matrix() {
+        assert_eq!(render_text("{text}", "hallo"), "hallo");
+        assert_eq!(render_text("Hi {text}, {text}", "Ana"), "Hi Ana, Ana");
+        assert_eq!(render_text("fixed", "ignored"), "fixed", "no placeholder: the text stays fixed");
+        assert_eq!(render_text("{{text}}", "x"), "{text}", "escaped braces are literal");
+        assert_eq!(render_text("a {{ b }} c", "x"), "a { b } c");
+        assert_eq!(render_text("{other} {text}", "ä"), "{other} ä", "unknown tokens stay");
+        assert_eq!(render_text("ünï {text}", "€"), "ünï €");
+        assert_eq!(render_text("{text", "x"), "{text");
+        assert_eq!(render_text("", "x"), "");
+    }
+
+    #[test]
+    fn uses_text_only_counts_a_real_placeholder_in_paste_steps() {
+        let mut a = basic();
+        assert!(!uses_text(&a));
+        a.steps[0] = Step::Paste { text: "{{text}}".into() };
+        assert!(!uses_text(&a));
+        a.steps[0] = Step::Paste { text: "x {text}".into() };
+        assert!(uses_text(&a));
+    }
+
+    #[test]
+    fn render_fills_a_copy_and_a_fixed_text_survives_an_argument() {
+        let a = basic();
+        let r = render(&a, Some("anything")).unwrap();
+        assert_eq!(r, a, "no placeholder: nothing changes");
+        let mut a = basic();
+        a.steps[0] = Step::Paste { text: "{text}".into() };
+        let r = render(&a, Some(" hallo Welt ")).unwrap();
+        assert_eq!(r.steps[0], Step::Paste { text: "hallo Welt".into() });
+        assert_eq!(a.steps[0], Step::Paste { text: "{text}".into() });
+    }
+
+    #[test]
+    fn old_lists_without_keyword_load_and_save_without_the_field() {
+        let list = parse_list(r#"[{"id":"a1","name":"x","steps":[{"type":"key","keys":"Enter"}]}]"#);
+        assert_eq!(list[0].keyword, None);
+        let json = serde_json::to_string(&list[0]).unwrap();
+        assert!(!json.contains("keyword"));
     }
 }

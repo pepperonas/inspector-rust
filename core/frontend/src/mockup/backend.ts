@@ -982,6 +982,28 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
     case "list_notes": return NOTES;
     case "list_note_categories": return [];
     case "list_apps": return [];
+    case "automation_list":
+      // Invented automation with its own keyword: `wa hallo` shows its row.
+      return {
+        list: [
+          {
+            id: "a1",
+            name: "WhatsApp senden",
+            keyword: "wa",
+            steps: [
+              { type: "activate_app", app: "net.whatsapp.WhatsApp", name: "WhatsApp" },
+              { type: "click_at", at: { x: 640, y: 880, display: null, window: { app: "net.whatsapp.WhatsApp", app_name: "WhatsApp", corner: "bottom_left", dx: 320, dy: -40 } }, button: "left", clicks: 1 },
+              { type: "paste", text: "{text}" },
+              { type: "key", keys: "Enter" },
+            ],
+            repeat: { times: 1, interval_ms: 1000 },
+            stop: { max_duration_s: null, on_mouse_move: true, conditions: [] },
+            guard: null,
+          },
+        ],
+        status: { running: false, progress: null },
+        unapproved: [],
+      };
     case "get_sleep_status":
       return { supported: true, sleep_disabled: false, prevented: false, indefinite: false, max_timeout_secs: null, holders: [] };
     case "get_limits_forecast_open": return ["weekly_all-1"];

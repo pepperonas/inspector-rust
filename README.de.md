@@ -51,7 +51,7 @@
   - 📊 **System-Stats** (`stats`) — Live-Inline-Dashboard: CPU (gesamt + pro Kern), Speicher + Swap, **Akku & Leistungsaufnahme in Watt**, Temperaturen + **Lüfter-RPM** (SMC / hwmon), Disks, Live-Netzwerk-Durchsatz, Uptime. **Live ↔ History**-Umschalter mit Linien-Charts pro Metrik (1 h / 6 h / 24 h / 7 d).
   - 📈 **KI-Nutzungslimits — `limits` / `quota`** *(v0.190.0+)* — die Limits deines **Claude**-Abos wie auf claude.ai (Sitzung, Woche, Woche je Modell, zusätzliche Nutzung, Wochenanteil je Bereich), je mit Balken, Prozent und Rücksetzzeit (relativ + Berliner Zeit). Darunter **Codex** (5-Stunden-Fenster und Woche aus seinen lokalen Session-Dateien — ohne Netz) und **Antigravity** (Kontingent erschöpft / wieder frei ab, aus seinen Logs). Der Claude-Code-Login wird **nur gelesen** — nie erneuert, nie zurückgeschrieben; fragt alle 5 Min. nur bei offenem Panel, bei 429 mit Backoff. [Details](./docs/claude-limits.md)
   - 🤖 **KI-Tasks — `task` / `ki`** *(v0.191.0+)* — beschreibe in eigenen Worten, was passieren soll; **Claude** (API-Schlüssel oder das lokale Claude Code), **Gemini** oder **ChatGPT** schreibt das Skript (zsh, Bash, Python, AppleScript — unter Windows PowerShell), du prüfst es (riskante Zeilen markiert, Überarbeitungen als Diff) und **gibst genau diese Fassung frei**. Danach läuft es von selbst — alle N Minuten, zur Uhrzeit an gewählten Wochentagen, wenn Dateien in einem Ordner landen, beim App-Start oder nach dem Aufwachen — mit Zeitlimit, Lauf-Protokoll und einem Schalter, der alles pausiert. Schlüssel bleiben im Schlüsselbund. [Details](./docs/ai-tasks.md)
-  - 🔁 **Automationen — `auto`** *(v0.289.0+, macOS)* — Text an einen Punkt auf dem Bildschirm einfügen, danach Enter oder Klick; N-mal oder bis zum Abbruch wiederholen. Punkte wählst du mit einer Lupe, **Esc bricht immer ab** (und landet nicht in der Ziel-App), eigene Mausbewegung ebenfalls. „Automatisieren…“ unter einem Text bereitet Klick → Einfügen → Enter vor. [Details](./docs/automation.md)
+  - 🔁 **Automationen — `auto`** *(v0.289.0+, macOS)* — Text an einen Punkt auf dem Bildschirm einfügen, danach Enter oder Klick; N-mal oder bis zum Abbruch wiederholen. Punkte wählst du mit einer Lupe, **Esc bricht immer ab** (und landet nicht in der Ziel-App), eigene Mausbewegung ebenfalls. „Automatisieren…“ unter einem Text bereitet Klick → Einfügen → Enter vor. Mit eigenem Kurzbefehl startet `wa hallo` sie und setzt `hallo` für `{text}` ein *(v0.291.0)*. [Details](./docs/automation.md)
   - 👾 **Live-Retro-Overlay — `8bit` / `16bit`** *(v0.190.0+, macOS; Windows nicht im Betrieb geprüft)* — dein ganzer Bildschirm live in Retro-Optik, während du normal weiterarbeitest: Pixelung, feste Palette (NES, C64, PICO-8, Game Boy, CGA, Graustufen) oder reduzierte Farbtiefe pro Kanal (SNES, Mega Drive, Amiga), Bayer-Dithering, Scanlines, CRT-Krümmung. Ein **Fokus-Modus** zeichnet das aktive Fenster feiner, eine **Cursor-Lupe** zeigt den Bereich unter der Maus im Detail, so bleibt Text lesbar; Stufe 2 bringt Retro-Fensterrahmen mit Pixelschrift-Titeln und einen Sprite-Cursor. Einstellungs-Panel mit Live-Vorschau und Presets; ⌃⇧⌥8 schaltet von überall an und aus. ScreenCaptureKit → Metal-Shader, ohne Kopie. [Details](./docs/8bit.md)
   [![Gesten-Schutz](.github/badges/gestures-trace-replay-guard-1f6feb-613d0271.svg)](./docs/gestures.md)
   - ☀️ **Monitor-Helligkeit** (`brightness` / `bri`) — Slider inline in der Vorschau für interne *und* externe Displays (**↑↓** Monitor wählen, **←→** anpassen). Software-(Gamma-)Dimming auf macOS + Windows, Hardware-DDC/CI auf Linux. Auf **EDR-fähigen Macs** (14"/16" MBP XDR, Pro Display XDR) läuft *derselbe* Slider **über 100 %** hinaus und hebt das Display in seinen **Extra-Helligkeits-Bereich (EDR/XDR)** — Vivid-Stil, bis ~7× — via Multiply-Blend-Metal-Overlay; macOS drosselt thermisch automatisch (gleicher Pfad wie HDR-Video, innerhalb der Spezifikation).
@@ -88,16 +88,16 @@
 
   ### 🧰 Tech-Stack
 
-  Tauri 2 (WebView2 / WKWebView) · Rust-Workspace (`core/rust-lib` geteilt, 2-Zeilen-Per-OS-Bundle-Shells) · React 19 + TypeScript 5 + Tailwind v4 + Vite 7 · Helligkeit via CoreGraphics/GDI-Gamma + DDC/CI (`ddc-hi`). **8242 Unit-Tests (3430 Rust + 4812 Frontend).** MIT-lizenziert.
+  Tauri 2 (WebView2 / WKWebView) · Rust-Workspace (`core/rust-lib` geteilt, 2-Zeilen-Per-OS-Bundle-Shells) · React 19 + TypeScript 5 + Tailwind v4 + Vite 7 · Helligkeit via CoreGraphics/GDI-Gamma + DDC/CI (`ddc-hi`). **8273 Unit-Tests (3439 Rust + 4834 Frontend).** MIT-lizenziert.
 
   <!-- ── Headline-Kennzahlen — XXL Hero-Badges ─────────────────── -->
   <p>
     <a href="https://github.com/pepperonas/inspector-rust" title="Codezeilen (Rust + TypeScript Quellcode)">
-      <img src="https://img.shields.io/badge/lines%20of%20code-~350k-2b3137?style=for-the-badge&logo=rust&logoColor=white" height="64" alt="Lines of code" />
+      <img src="https://img.shields.io/badge/lines%20of%20code-~351k-2b3137?style=for-the-badge&logo=rust&logoColor=white" height="64" alt="Lines of code" />
     </a>
     &nbsp;
-    <a href="https://github.com/pepperonas/inspector-rust/actions/workflows/ci.yml" title="Unit-Tests — 3430 Rust + 4812 Frontend, alle grün">
-      <img src="https://img.shields.io/badge/unit%20tests-8242%20passing-2ea043?style=for-the-badge&logo=vitest&logoColor=white" height="64" alt="Unit tests" />
+    <a href="https://github.com/pepperonas/inspector-rust/actions/workflows/ci.yml" title="Unit-Tests — 3439 Rust + 4834 Frontend, alle grün">
+      <img src="https://img.shields.io/badge/unit%20tests-8273%20passing-2ea043?style=for-the-badge&logo=vitest&logoColor=white" height="64" alt="Unit tests" />
     </a>
   </p>
 
@@ -119,7 +119,7 @@
   [![Issues](https://img.shields.io/github/issues/pepperonas/inspector-rust?style=flat-square)](https://github.com/pepperonas/inspector-rust/issues)
   [![Stars](https://img.shields.io/github/stars/pepperonas/inspector-rust?style=flat-square)](https://github.com/pepperonas/inspector-rust/stargazers)
   [![Maintenance](.github/badges/maintained-yes-brightgreen-f6453ee2.svg)](https://github.com/pepperonas/inspector-rust/commits/main)
-  [![Unit tests](https://img.shields.io/badge/unit%20tests-8242%20(3430%20Rust%20%2B%204812%20TS)-success?style=flat-square)](https://github.com/pepperonas/inspector-rust/actions/workflows/ci.yml)
+  [![Unit tests](https://img.shields.io/badge/unit%20tests-8273%20(3439%20Rust%20%2B%204834%20TS)-success?style=flat-square)](https://github.com/pepperonas/inspector-rust/actions/workflows/ci.yml)
   [![PRs welcome](.github/badges/prs-welcome-brightgreen-bf350bde.svg)](./CONTRIBUTING.md)
   [![Code Style](.github/badges/code-style-clippy-eslint-orange-216d70a2.svg)](./scripts/check.sh)
   [![Commands](https://img.shields.io/badge/commands-84-4f46e5?style=flat-square)](#commands)
@@ -127,14 +127,14 @@
   [![Rust modules](https://img.shields.io/badge/rust%20modules-128-CE422B?style=flat-square&logo=rust&logoColor=white)](./core/rust-lib/src)
   [![Crates](https://img.shields.io/badge/crates-952-brightgreen?style=flat-square&logo=rust&logoColor=white)](./Cargo.lock)
   [![IPC commands](https://img.shields.io/badge/IPC%20commands-628-7c3aed?style=flat-square&logo=tauri&logoColor=white)](./core/rust-lib/src/lib.rs)
-  [![UI components](https://img.shields.io/badge/UI%20components-141-61DAFB?style=flat-square&logo=react&logoColor=black)](./core/frontend/src/components)
-  [![Test suites](https://img.shields.io/badge/test%20suites-505-2ea043?style=flat-square&logo=vitest&logoColor=white)](#testing)
+  [![UI components](https://img.shields.io/badge/UI%20components-142-61DAFB?style=flat-square&logo=react&logoColor=black)](./core/frontend/src/components)
+  [![Test suites](https://img.shields.io/badge/test%20suites-508-2ea043?style=flat-square&logo=vitest&logoColor=white)](#testing)
   [![Settings sections](https://img.shields.io/badge/settings%20sections-53-6366F1?style=flat-square)](./core/frontend/src/lib/settings-sections.ts)
   [![Tab completion](https://img.shields.io/badge/Tab%20completion-25%20commands-e11d48?style=flat-square)](./core/frontend/src/lib/arg-complete.ts)
   [![Rebindable hotkeys](https://img.shields.io/badge/rebindable%20hotkeys-15-0ea5e9?style=flat-square)](./core/rust-lib/src/hotkey.rs)
   [![Hidden triggers](https://img.shields.io/badge/hidden%20triggers-11-ff69b4?style=flat-square)](./core/frontend/src/lib/feature-extras.ts)
-  [![Frontend modules](https://img.shields.io/badge/frontend%20modules-171-3178C6?style=flat-square&logo=typescript&logoColor=white)](./core/frontend/src/lib)
-  [![Releases](https://img.shields.io/badge/releases-680-8957e5?style=flat-square)](./CHANGELOG.md)
+  [![Frontend modules](https://img.shields.io/badge/frontend%20modules-172-3178C6?style=flat-square&logo=typescript&logoColor=white)](./core/frontend/src/lib)
+  [![Releases](https://img.shields.io/badge/releases-681-8957e5?style=flat-square)](./CHANGELOG.md)
   [![License](.github/badges/license-mit-blue-d5dc0172.svg)](./LICENSE)
   [![Tauri](.github/badges/tauri-2-24c8db-31b76b30.svg)](https://tauri.app)
   [![Offline first](.github/badges/offline-first-334155-52fd5d0d.svg)](#privacy)
@@ -205,8 +205,8 @@
   <!-- ── Quality ─────────────────────────────────────────────── -->
   [![ESLint](.github/badges/eslint-flat-config-4b32c3-cc02ea79.svg)](https://eslint.org)
   [![Vitest](.github/badges/vitest-3-6e9f18-d14e6138.svg)](https://vitest.dev)
-  [![cargo test](https://img.shields.io/badge/cargo%20test-3430%20passing-success?style=flat-square&logo=rust&logoColor=white)](#)
-  [![vitest](https://img.shields.io/badge/vitest-4812%20passing-success?style=flat-square&logo=vitest&logoColor=white)](#)
+  [![cargo test](https://img.shields.io/badge/cargo%20test-3439%20passing-success?style=flat-square&logo=rust&logoColor=white)](#)
+  [![vitest](https://img.shields.io/badge/vitest-4834%20passing-success?style=flat-square&logo=vitest&logoColor=white)](#)
   [![cargo clippy](.github/badges/cargo-clippy-d-warnings-success-0e95b602.svg)](#)
   [![tsc strict](.github/badges/tsc-strict-3178c6-8998462e.svg)](#)
   [![Prettier](.github/badges/code-style-prettier-f7b93e-52e0150f.svg)](https://prettier.io)
@@ -239,7 +239,7 @@
   [![exe size](.github/badges/exe-14-mb-blue-2fcaaf46.svg)](#)
 
   <!-- ── Features (numerical) ────────────────────────────────── -->
-  [![Tests](https://img.shields.io/badge/tests-8242%20passing-success?style=flat-square)](#)
+  [![Tests](https://img.shields.io/badge/tests-8273%20passing-success?style=flat-square)](#)
   [![IPC commands](https://img.shields.io/badge/IPC%20commands-628-blueviolet?style=flat-square)](./core/rust-lib/src/commands.rs)
   [![Search-bar commands](https://img.shields.io/badge/search--bar%20commands-84-blueviolet?style=flat-square)](./core/rust-lib/src/commands.rs)
   [![Tauri events](https://img.shields.io/badge/events-77-blueviolet?style=flat-square)](#)
@@ -255,7 +255,7 @@
   [![Time tracking](.github/badges/timesheet-event-based-encrypted-ce422b-9f407ee0.svg)](./docs/timesheet.md)
   [![Privacy](.github/badges/privacy-offline-no-telemetry-success-1b1e254a.svg)](./docs/encryption.md)
   [![Rust LoC](https://img.shields.io/badge/Rust-~187k%20LoC-CE422B?style=flat-square&logo=rust&logoColor=white)](./core/rust-lib/src)
-  [![TS LoC](https://img.shields.io/badge/TypeScript-~163k%20LoC-3178C6?style=flat-square&logo=typescript&logoColor=white)](./core/frontend/src)
+  [![TS LoC](https://img.shields.io/badge/TypeScript-~164k%20LoC-3178C6?style=flat-square&logo=typescript&logoColor=white)](./core/frontend/src)
   [![Features](https://img.shields.io/badge/features-263-0ea5e9?style=flat-square)](./features.txt)
   [![EDR headroom](.github/badges/xdr-up-to-1600-nits-ffb300-683a54d2.svg)](#)
   [![Audio presets](.github/badges/boom-20-eq-presets-1db954-38c8049c.svg)](#)
@@ -1042,8 +1042,8 @@ Volle Feature-Referenz: [`docs/notes.md`](./docs/notes.md). Backup-Datei-Schema 
 Inspector Rust hält seine **pure Logik** — Parser, Mathematik, State-Machines, Arg-Builder, Formatierer — als freie Funktionen und testet sie erschöpfend (Verhalten, Edge-Cases, Fehlerpfade), während die unreine OS/FFI-Kante (CoreAudio/Vision/CGEvent-FFI, Tauri-Fenster, `ffmpeg`/`yt-dlp`/`osascript`-Spawns, Web Audio) manuell/per Integration getestet wird — sie braucht ein Live-System. Der deterministisch testbare Code ist daher gut abgedeckt — **Frontend `src/lib` ≈ 83 % stmt / 95 % Branch** (gemessen 2026-07-19) und die puren Rust-Kerne neben ihren 0 %-FFI-Shells (z. B. `window_snap/mod.rs` 93 %, `boom/mod.rs` 93 %) — auch wenn der Workspace-Schnitt bescheiden aussieht.
 
 ```bash
-pnpm test               # Frontend-Unit-Tests (vitest + happy-dom) — 4812 Tests
-cargo test --workspace  # Rust-Unit-Tests — 3430 Tests
+pnpm test               # Frontend-Unit-Tests (vitest + happy-dom) — 4834 Tests
+cargo test --workspace  # Rust-Unit-Tests — 3439 Tests
 ```
 
 Ein einzelnes Modul während der Iteration:

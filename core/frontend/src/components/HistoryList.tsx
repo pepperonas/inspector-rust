@@ -384,6 +384,8 @@ export function HistoryList({
                                                         ? "xhype"
                                                       : entry.kind === "repo-url"
                                                         ? `repo-${entry.data.owner}/${entry.data.repo}`
+                                                      : entry.kind === "automation-run"
+                                                        ? `autorun-${entry.data.automation.id}`
                                                         : `c-${entry.data.id}`;
               return (
                 <HistoryItem

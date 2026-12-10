@@ -10780,34 +10780,52 @@ pub async fn automation_save(
     automation: crate::automation::Automation,
 ) -> Result<AutomationView, String> {
     let db = db.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let list = crate::automation::save(&db, automation, &automation_displays())?;
-        Ok(automation_view(&db, list))
+    let view = tauri::async_runtime::spawn_blocking(move || {
+        let list = crate::automation::save(&db, automation, &automation_displays(), &builtins.unwrap_or_default())?;
+        Ok::<_, String>(automation_view(&db, list))
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())??;
+    let _ = app.emit(AUTOMATION_CHANGED_EVENT, ());
+    Ok(view)
+/// Emitted after every save/delete so the search bar re-reads the keywords.
+pub const AUTOMATION_CHANGED_EVENT: &str = "automation-changed";
+
+/// `builtins`: the search bar's own keywords (aliases and hidden triggers
+/// included) — an automation keyword may not take one of them.
 }
 
+    app: AppHandle,
 #[tauri::command]
-pub async fn automation_delete(db: State<'_, DbHandle>, id: String) -> Result<AutomationView, String> {
+pub async fn automation_delete(app: AppHandle, db: State<'_, DbHandle>, id: String) -> Result<AutomationView, String> {
+    builtins: Option<Vec<String>>,
     let db = db.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    let view = tauri::async_runtime::spawn_blocking(move || {
         let list = crate::automation::delete(&db, &id)?;
-        Ok(automation_view(&db, list))
+        Ok::<_, String>(automation_view(&db, list))
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())??;
+    let _ = app.emit(AUTOMATION_CHANGED_EVENT, ());
+    Ok(view)
 }
 
 /// Start a stored automation: the popup goes away first, so the target app
-/// has the focus when the first step runs.
+/// has the focus when the first step runs. `text` fills `{text}` in its
+/// paste steps — in a copy; the stored automation never changes.
 #[tauri::command]
-pub async fn automation_run(app: AppHandle, db: State<'_, DbHandle>, id: String) -> Result<(), String> {
+pub async fn automation_run(
+    app: AppHandle,
+    db: State<'_, DbHandle>,
+    id: String,
+    text: Option<String>,
+) -> Result<(), String> {
     let db = db.inner().clone();
     let list = tauri::async_runtime::spawn_blocking(move || crate::automation::load(&db))
         .await
         .map_err(|e| e.to_string())?;
-    let mut a = list.into_iter().find(|a| a.id == id).ok_or_else(|| crate::i18n::t("auto.err.not_found"))?;
+    let stored = list.into_iter().find(|a| a.id == id).ok_or_else(|| crate::i18n::t("auto.err.not_found"))?;
+    let mut a = crate::automation::render(&stored, text.as_deref())?;
     crate::automation::validate(&mut a, &automation_displays())?;
     let dbh = app.state::<DbHandle>().inner().clone();
     if crate::actions::unapproved(&dbh, &crate::automation::script_hashes(std::slice::from_ref(&a))) {

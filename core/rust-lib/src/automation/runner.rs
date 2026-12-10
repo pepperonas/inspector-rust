@@ -517,6 +517,7 @@ mod tests {
             repeat: Repeat { times, interval_ms: 1000 },
             stop: StopRules::default(),
             guard: None,
+            keyword: None,
         }
     }
 
@@ -536,6 +537,23 @@ mod tests {
         assert_eq!(ex.log, expect);
         // Interval honoured: the second run started at least 1000 ms later.
         assert!(ex.now >= 1000);
+    }
+
+    #[test]
+    fn a_keyword_run_pastes_the_typed_text_and_leaves_the_stored_one_alone() {
+        let mut stored = auto(Some(1));
+        stored.keyword = Some("wa".into());
+        stored.steps[0] = Step::Paste { text: "Hi {text}!".into() };
+        let snapshot = stored.clone();
+        let rendered = super::super::render(&stored, Some("  hallo Welt ")).unwrap();
+        let mut ex = Fake::new();
+        let out = run(&rendered, &mut ex, leak(), |_| {});
+        assert_eq!(out.reason, Reason::Done);
+        assert_eq!(ex.log[0], "paste Hi hallo Welt!");
+        assert_eq!(stored, snapshot, "rendering must never touch the stored automation");
+        // Without a text it does not start at all.
+        assert!(super::super::render(&stored, Some("   ")).is_err());
+        assert!(super::super::render(&stored, None).is_err());
     }
 
     #[test]

@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { actionComplete, type BindingAction } from "./gesture-bindings";
 import { t, tn, type MessageKey } from "./i18n";
+import { MAX_KEYWORD_CHARS, TEXT_PLACEHOLDER, builtinKeywords, keywordProblem } from "./automation-keyword";
 
 /**
  * Automations — the editor side of `core/rust-lib/src/automation/`.
@@ -61,6 +62,8 @@ export interface Automation {
   repeat: { times: number | null; interval_ms: number };
   stop: { max_duration_s: number | null; on_mouse_move: boolean; conditions: unknown[] };
   guard: { bundle_id: string; name?: string | null } | null;
+  /** Own search-bar keyword (`wa hello` runs it with `hello` as `{text}`). */
+  keyword?: string | null;
 }
 
 export type Reason =
@@ -167,6 +170,7 @@ export function emptyAutomation(): Automation {
     repeat: { times: 1, interval_ms: 1000 },
     stop: { max_duration_s: null, on_mouse_move: true, conditions: [] },
     guard: null,
+    keyword: null,
   };
 }
 
@@ -181,9 +185,28 @@ export function quickDraft(text: string, then: "enter" | "click"): Automation {
   return a;
 }
 
-/** What still blocks saving, or `null`. Rust checks again. */
-export function draftProblem(a: Automation): string | null {
+/** The keyword message for the editor, or `null` (also for no keyword). */
+export function keywordProblemText(a: Automation, list: readonly Automation[]): string | null {
+  const p = keywordProblem(a.keyword ?? "", list, a.id);
+  if (!p) return null;
+  const kw = (a.keyword ?? "").trim().toLowerCase();
+  if (p.code === "form") return t("auto.err.keyword_form", { n: MAX_KEYWORD_CHARS });
+  if (p.code === "builtin") return t("auto.err.keyword_builtin", { kw });
+  return t("auto.err.keyword_taken", { kw, name: p.name });
+}
+
+/** The paste text with `{text}` added at the caret (or the end). */
+export function insertPlaceholder(text: string, at: number | null = null): string {
+  const i = at === null || at < 0 || at > text.length ? text.length : at;
+  return text.slice(0, i) + TEXT_PLACEHOLDER + text.slice(i);
+}
+
+/** What still blocks saving, or `null`. Rust checks again. `list` = the
+ *  stored automations (for the keyword collision check). */
+export function draftProblem(a: Automation, list: readonly Automation[] = []): string | null {
   if (!a.name.trim()) return t("auto.err.no_name");
+  const kw = keywordProblemText(a, list);
+  if (kw) return kw;
   if (a.steps.length === 0) return t("auto.err.no_steps");
   if (a.steps.length > MAX_STEPS) return t("auto.err.too_many_steps", { n: MAX_STEPS });
   if (a.repeat.interval_ms < MIN_INTERVAL_MS) return t("auto.err.interval", { ms: MIN_INTERVAL_MS });
@@ -285,13 +308,15 @@ export function automationList(): Promise<AutomationView> {
   return invoke("automation_list");
 }
 export function automationSave(automation: Automation): Promise<AutomationView> {
-  return invoke("automation_save", { automation });
+  const keyword = automation.keyword?.trim().toLowerCase() || null;
+  return invoke("automation_save", { automation: { ...automation, keyword }, builtins: builtinKeywords() });
 }
 export function automationDelete(id: string): Promise<AutomationView> {
   return invoke("automation_delete", { id });
 }
-export function automationRun(id: string): Promise<void> {
-  return invoke("automation_run", { id });
+/** `text` fills `{text}` in the paste steps (a copy — nothing is stored). */
+export function automationRun(id: string, text: string | null = null): Promise<void> {
+  return invoke("automation_run", { id, text });
 }
 export function automationStop(): Promise<void> {
   return invoke("automation_stop");

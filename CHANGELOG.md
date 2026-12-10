@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.291.0] — 2026-12-10
+
+### Added
+- Automations can carry their own keyword (editor field "Keyword": 1–16 lower-case letters or digits). Typing it in the search bar, for example `wa hello world`, shows a red command row above app hits and a preview of the steps; Enter runs the automation. The text after the keyword replaces `{text}` in its Paste steps (button "Insert {text}" in the editor) — only for that run, the stored automation never changes. A paste text without `{text}` stays fixed, `{{` and `}}` give literal braces, and an automation with `{text}` does not start without a text. Keywords that are built-in commands, aliases, hidden triggers or already used by another automation are refused. Partly typed keywords are suggested like other commands.
 ## [0.290.1] — 2026-12-10
 
 ### Fixed

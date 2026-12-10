@@ -112,6 +112,16 @@ export interface CommandEntryView {
   hint: string;
 }
 
+/** An automation run by its own keyword (`wa hello world`): Enter starts it
+ *  with `text` as `{text}` in its paste steps (a copy — nothing is stored). */
+export interface AutomationRunView {
+  automation: import("./automation").Automation;
+  /** The text typed after the keyword, trimmed. */
+  text: string;
+  /** A paste step takes the typed text (`{text}`). */
+  needsText: boolean;
+}
+
 /** A *partial* command match — surfaces as autocomplete in the list. */
 export interface CommandSuggestionView {
   /** Same shape as CommandSpec.keyword + syntax for the row label. */
@@ -254,7 +264,8 @@ export type ListEntry =
   | { kind: "clown"; data: ClownEntryView }
   | { kind: "figlet-font"; data: FigletFontView }
   | { kind: "social"; data: SocialTarget }
-  | { kind: "repo-url"; data: RepoUrl };
+  | { kind: "repo-url"; data: RepoUrl }
+  | { kind: "automation-run"; data: AutomationRunView };
 
 /** One font row in the `figlet` gallery: the font's metadata + a compact
  *  live sample of the user's text in that font (empty until fetched). The big
@@ -347,6 +358,7 @@ export const CUSTOM_COMMAND_KINDS: ReadonlySet<ListEntry["kind"]> = new Set([
   "figlet-font",
   "social",
   "repo-url",
+  "automation-run",
   "calc",
 ] satisfies ListEntry["kind"][]);
 

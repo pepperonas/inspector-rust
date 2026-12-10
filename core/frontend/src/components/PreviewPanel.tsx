@@ -422,6 +422,14 @@ export function PreviewPanel({
 
   // ── Color preview ──────────────────────────────────────────────────────────
   // ── Social download (URL typed/pasted into the search bar) ──────────────────
+  // ── Automation run by its own keyword (`wa hello world`) ─────────────────
+  if (entry.kind === "automation-run") {
+    return (
+      <Suspense fallback={null}>
+        <AutomationCommandPreviewLazy automation={entry.data.automation} text={entry.data.text} />
+      </Suspense>
+    );
+  }
   if (entry.kind === "repo-url") {
     return (
       <div className="flex h-full flex-col gap-3 p-4">
@@ -2356,6 +2364,9 @@ function ZdfPageVideosSlot({ url }: { url: string }) {
 }
 
 // Lazy (with the QR encoder): only a `qr …` command shows it, and this file ships at start-up.
+const AutomationCommandPreviewLazy = lazy(() =>
+  import("./AutomationCommandPreview").then((m) => ({ default: m.AutomationCommandPreview })),
+);
 const QrPreviewLazy = lazy(() => import("./QrPreview").then((m) => ({ default: m.QrPreview })));
 
 const TransformBarLazy = lazy(() => import("./TransformBar").then((m) => ({ default: m.TransformBar })));

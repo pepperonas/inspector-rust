@@ -31,6 +31,8 @@ import {
   emptyAutomation,
   emptyStep,
   findByName,
+  insertPlaceholder,
+  keywordProblemText,
   moveStep,
   pointFromPick,
   pointText,
@@ -53,6 +55,7 @@ import { ActionPicker, type ActionChoices } from "./ActionPicker";
 import { ConfirmButton } from "./ConfirmButton";
 import { HotkeyCapture } from "./HotkeyCapture";
 import { useT, type MessageKey } from "../lib/i18n";
+import { MAX_KEYWORD_CHARS, TEXT_PLACEHOLDER } from "../lib/automation-keyword";
 
 const field =
   "rounded border border-[var(--color-border)] bg-[var(--color-bg)] px-2 py-1 text-[12px] outline-none focus:border-[var(--color-accent)]";
@@ -230,6 +233,7 @@ export function AutomationPanel({
         }}
         error={error}
         choices={choices}
+        list={list}
       />
     );
   }
@@ -284,6 +288,9 @@ export function AutomationPanel({
                     <div className="flex items-center gap-1 truncate font-medium">
                       {unapproved && <ShieldAlert size={11} className="shrink-0 text-amber-500" />}
                       {a.name}
+                      {a.keyword && (
+                        <span className="shrink-0 rounded bg-rose-500/15 px-1 font-mono text-[10px] text-rose-500">{a.keyword}</span>
+                      )}
                     </div>
                     <div className="truncate text-[11px] text-[var(--color-muted)]">{automationSummary(a)}</div>
                   </div>
@@ -331,6 +338,7 @@ function Editor({
   onPick,
   error,
   choices,
+  list,
 }: {
   value: Automation;
   onChange: (a: Automation) => void;
@@ -339,9 +347,12 @@ function Editor({
   onPick: (stepIndex: number) => void;
   error: string | null;
   choices: ActionChoices;
+  /** The stored automations — the keyword must not repeat one of theirs. */
+  list: readonly Automation[];
 }) {
   const t = useT();
-  const problem = draftProblem(value);
+  const problem = draftProblem(value, list);
+  const keywordProblem = keywordProblemText(value, list);
   const setStep = (i: number, s: Step) => onChange({ ...value, steps: value.steps.map((x, k) => (k === i ? s : x)) });
   const endless = value.repeat.times === null;
   const target = anchoredApp(value.steps);
@@ -364,6 +375,25 @@ function Editor({
         </button>
       </div>
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3 text-[12px]">
+        <section className="space-y-1">
+          <label className="flex items-center gap-2">
+            <span className="text-[11px] font-medium uppercase tracking-wide text-[var(--color-muted)]">{t("auto.keyword")}</span>
+            <input
+              aria-label={t("auto.keyword")}
+              data-testid="auto-keyword"
+              placeholder={t("auto.keyword_placeholder")}
+              value={value.keyword ?? ""}
+              maxLength={MAX_KEYWORD_CHARS + 4}
+              spellCheck={false}
+              aria-invalid={!!keywordProblem}
+              onChange={(e) => onChange({ ...value, keyword: e.target.value.replace(/\s+/g, "").toLowerCase() })}
+              className={`${field} w-28 font-mono ${keywordProblem ? "border-amber-500" : ""}`}
+            />
+          </label>
+          <p className={`text-[11px] ${keywordProblem ? "text-amber-500" : "text-[var(--color-muted)]"}`} data-testid="auto-keyword-note">
+            {keywordProblem ?? (value.keyword?.trim() ? t("auto.keyword_hint", { ph: TEXT_PLACEHOLDER }) : t("auto.keyword_none"))}
+          </p>
+        </section>
         <section>
           <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-[var(--color-muted)]">{t("auto.steps")}</div>
           <ol className="space-y-1.5">
@@ -543,16 +573,7 @@ function StepFields({
         </div>
       );
     case "paste":
-      return (
-        <textarea
-          aria-label={t("auto.step.paste")}
-          value={step.text}
-          rows={Math.min(6, Math.max(2, step.text.split("\n").length))}
-          placeholder={t("auto.text_placeholder")}
-          onChange={(e) => onChange({ ...step, text: e.target.value })}
-          className={`${field} w-full resize-y font-mono`}
-        />
-      );
+      return <PasteField step={step} onChange={onChange} />;
     case "key":
       return (
         <div className="flex flex-wrap items-center gap-1.5">
@@ -693,5 +714,43 @@ function GuardSection({
         </div>
       )}
     </section>
+  );
+}
+
+/** The paste text plus "Insert {text}" (at the caret). */
+function PasteField({
+  step,
+  onChange,
+}: {
+  step: Extract<Step, { type: "paste" }>;
+  onChange: (s: Step) => void;
+}) {
+  const t = useT();
+  const ref = useRef<HTMLTextAreaElement>(null);
+  return (
+    <div className="space-y-1">
+      <textarea
+        ref={ref}
+        aria-label={t("auto.step.paste")}
+        value={step.text}
+        rows={Math.min(6, Math.max(2, step.text.split("\n").length))}
+        placeholder={t("auto.text_placeholder")}
+        onChange={(e) => onChange({ ...step, text: e.target.value })}
+        className={`${field} w-full resize-y font-mono`}
+      />
+      <button
+        className={btn}
+        title={t("auto.insert_text_title")}
+        // Keep the caret in the text, so the placeholder lands where it is.
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => {
+          const el = ref.current;
+          const at = el && document.activeElement === el ? el.selectionStart : null;
+          onChange({ ...step, text: insertPlaceholder(step.text, at) });
+        }}
+      >
+        <Plus size={10} /> {t("auto.insert_text", { ph: TEXT_PLACEHOLDER })}
+      </button>
+    </div>
   );
 }

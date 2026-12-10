@@ -63,6 +63,30 @@ and the next run brings the app back.
 
 A toast shows the progress (`2/5 · Esc bricht ab`) and the reason the run ended.
 
+## Keywords (v0.291.0)
+
+An automation can carry its own search-bar keyword (editor field
+**Kurzbefehl / Keyword**). Typing it starts that automation like a built-in
+command:
+
+- `wa hello world` shows a red command row above app hits and, in the preview,
+  the steps with the text filled in. Enter runs it.
+- The text after the keyword replaces `{text}` in every Paste step (button
+  **{text} einsetzen** inserts the placeholder at the caret). This happens in a
+  copy for that run; the stored automation never changes.
+- A Paste step without `{text}` stays fixed — the typed text does not replace
+  it. `{{` and `}}` give literal `{` and `}`.
+- An automation with `{text}` does not start without a text (the row and the
+  preview say so). `auto <name>` + Enter on such an automation reports the same.
+- Rules for a keyword: 1–16 lower-case letters or digits; never a built-in
+  command, alias or hidden trigger (`2fa`, `bpm`, `eq`…); never one another
+  automation already has. The editor checks while you type, Rust checks again
+  on save (form, duplicates, and the built-in list the frontend sends).
+- Built-in commands always win: a keyword that a later update makes a built-in
+  command stops matching.
+- A partly typed keyword (`wh` → `whatsapp`) is suggested like other commands;
+  Enter or Tab fills it.
+
 ## Notes
 
 - Automations are stored in the setting `automation.list` and are **not**
@@ -73,7 +97,16 @@ A toast shows the progress (`2/5 · Esc bricht ab`) and the reason the run ended
 ## For developers
 
 - `core/rust-lib/src/automation/mod.rs` — model, `validate`, `next_decision`
-  (pure, tested with a virtual clock).
+  (pure, tested with a virtual clock); keywords: `valid_keyword`,
+  `keyword_problem`, `render_text`, `uses_text`, `render` (copy with `{text}`
+  filled in). IPC `automation_run(id, text)`, `automation_save(automation,
+  builtins)`; save/delete emit `automation-changed`.
+- `core/frontend/src/lib/automation-keyword.ts` — matching for the search bar
+  (`matchAutomationKeyword`: exact first word, built-ins win;
+  `suggestAutomationKeywords`), the built-in keyword list and the TS mirror of
+  `render_text`. Imported statically by `App.tsx`; the editor module stays lazy.
+- `components/AutomationCommandPreview.tsx` — lazy preview of the
+  `automation-run` row.
 - `automation/runner.rs` — the loop behind an `Executor` trait; tested with a
   fake executor (order, Esc mid-pause, mouse guard, app guard, time limit,
   missing display).

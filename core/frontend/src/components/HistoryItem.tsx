@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef, useState } from "react";
 import { TotpSecondsLeft } from "./TotpSecondsLeft";
 import {
-  BookOpen, Activity, AudioLines, AppWindow, Bookmark, BookmarkCheck, Calculator, ChevronsRight, Download, Drama, Euro, Flame, FileCode2, FileText, Files, GitBranch, Image, KeyRound, Laugh, Palette, Pin, Skull, SlidersHorizontal, Sparkles, StickyNote, Terminal, Trash2, Type, Zap } from "lucide-react";
+  BookOpen, Activity, AudioLines, AppWindow, Bookmark, BookmarkCheck, Calculator, ChevronsRight, Download, Drama, Euro, Flame, FileCode2, FileText, Files, GitBranch, Image, KeyRound, Laugh, Palette, Pin, Skull, SlidersHorizontal, Sparkles, StickyNote, Terminal, Trash2, Type, Workflow, Zap } from "lucide-react";
 import { getAppIcon } from "../lib/ipc";
 import { isCustomCommandEntry, type ListEntry } from "../lib/types";
 import { LANE_W, derivedKindLabel, visibleRails, type Rail } from "../lib/lineage";
@@ -107,6 +107,7 @@ function TypeIcon({ entry }: { entry: ListEntry }) {
   if (entry.kind === "figlet-font") return <Type size={size} className={cls} />;
   if (entry.kind === "social") return <Download size={size} className={cls} />;
   if (entry.kind === "repo-url") return <GitBranch size={size} className={cls} />;
+  if (entry.kind === "automation-run") return <Workflow size={size} className={cls} />;
   if (entry.kind === "settings-section") return <SlidersHorizontal size={size} className={cls} />;
   switch (entry.data.content_type) {
     case "text":  return <Type size={size} className={cls} />;
@@ -199,7 +200,7 @@ export const HistoryItem = memo(function HistoryItem({
           ? t("list.repo_analyze", { repo: `${entry.data.owner}/${entry.data.repo}` })
         : isSocial && entry.kind === "social"
           ? t("list.download_from", { platform: platformLabel(entry.data.platform) })
-          : isCalc || isColor || isCommand || isSuggestion || isArgSuggestion || isKillTarget || isOpener || isBruno || isHelp || isApp || isPwgen || isBpm || isEqualizer || isTotpManage || isTotp || isFinderFile || isFiglet || isXhype || isSettingsSection || entry.kind === "typed-text"
+          : isCalc || isColor || isCommand || isSuggestion || isArgSuggestion || isKillTarget || isOpener || isBruno || isHelp || isApp || isPwgen || isBpm || isEqualizer || isTotpManage || isTotp || isFinderFile || isFiglet || isXhype || isSettingsSection || entry.kind === "typed-text" || entry.kind === "automation-run"
             ? ""
             : isClown && entry.kind === "clown"
               ? truncateOneLine(entry.data.output, 80)
@@ -367,6 +368,15 @@ export const HistoryItem = memo(function HistoryItem({
       title={t("list.typed.title")}
     >
       {t("list.tag.text")}
+    </span>
+  ) : entry.kind === "automation-run" ? (
+    <span
+      className={
+        "shrink-0 rounded px-1 py-0.5 text-[10px] font-medium uppercase tracking-wide " +
+        (selected ? "bg-white/20 text-white/90" : "bg-rose-500/15 text-rose-500")
+      }
+    >
+      {t("list.tag.auto")}
     </span>
   ) : isPwgen ? (
     <span
@@ -802,6 +812,24 @@ export const HistoryItem = memo(function HistoryItem({
               }
             >
               {t("list.app.hint", { path: entry.data.path })}
+            </span>
+          </span>
+        ) : entry.kind === "automation-run" ? (
+          <span className="flex flex-col">
+            <span className="truncate font-semibold">
+              {entry.data.text && entry.data.needsText
+                ? t("list.autorun.label", { name: entry.data.automation.name, text: entry.data.text })
+                : entry.data.automation.name}
+            </span>
+            <span
+              className={
+                "truncate text-[11px] " +
+                (selected ? "text-white/70" : "text-[var(--color-muted)]")
+              }
+            >
+              {entry.data.needsText && !entry.data.text
+                ? t("list.autorun.hint_needs", { kw: entry.data.automation.keyword ?? "" })
+                : t("list.autorun.hint")}
             </span>
           </span>
         ) : entry.kind === "typed-text" ? (

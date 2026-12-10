@@ -137,6 +137,7 @@ import { currentAnimationStage } from "./lib/motion-stage";
 import { detectSocial } from "./lib/social";
 import { repoUrlEntry } from "./lib/repo-url";
 import { typedTextEntry } from "./lib/typed-text";
+import { matchAutomationKeyword, suggestAutomationKeywords, usesText } from "./lib/automation-keyword";
 import { qrLinkEntry } from "./lib/qr-link";
 import { pinnedClips } from "./lib/history-filter";
 import { tryEvaluate } from "./lib/calc";
@@ -584,6 +585,9 @@ function App() {
   const [autoFocus, setAutoFocus] = useState(false);
   const [autoRun, setAutoRun] = useState(0);
   const [autoDraft, setAutoDraft] = useState<import("./lib/automation").Automation | null>(null);
+  // Stored automations — read once and on every save/delete, so their own
+  // keywords (`wa hello`) work in the search bar.
+  const [automations, setAutomations] = useState<import("./lib/automation").Automation[]>([]);
   const clearAutoDraft = useCallback(() => setAutoDraft(null), []);
   const [tokensFocus, setTokensFocus] = useState(false);
   // Calendar mode — typing `calendar`/`cal` renders the month view in the
@@ -933,6 +937,14 @@ function App() {
       .catch(() => undefined);
     setSettingsRev((n) => n + 1);
   });
+
+  const loadAutomations = useCallback(() => {
+    invoke<{ list: import("./lib/automation").Automation[] }>("automation_list")
+      .then((v) => setAutomations(v.list))
+      .catch(() => undefined);
+  }, []);
+  useEffect(() => loadAutomations(), [loadAutomations]);
+  useTauriEvent("automation-changed", () => loadAutomations());
 
   // Auto-dismiss the paste-failure banner.
   useEffect(() => {
@@ -2728,6 +2740,38 @@ function App() {
     [commandSuggestionList],
   );
 
+  // An automation's own keyword (`wa hello world`). Built-in commands always
+  // win: a complete built-in command means no automation row at all.
+  const automationRunEntry: ListEntry | null = useMemo(() => {
+    if (parsedCommand) return null;
+    const m = matchAutomationKeyword(query, automations);
+    if (!m) return null;
+    return {
+      kind: "automation-run",
+      data: { automation: m.automation, text: m.text, needsText: usesText(m.automation) },
+    };
+  }, [query, automations, parsedCommand]);
+
+  // Keywords still being typed (`wh` → `whatsapp`): fill the keyword on
+  // Enter/Tab like any other command suggestion.
+  const automationSuggestionEntries: ListEntry[] = useMemo(
+    () =>
+      automationRunEntry || parsedCommand
+        ? []
+        : suggestAutomationKeywords(query, automations).map(
+            (a): ListEntry => ({
+              kind: "command-suggestion",
+              data: {
+                keyword: a.keyword ?? "",
+                syntax: usesText(a) ? `${a.keyword} <text>` : (a.keyword ?? ""),
+                description: t("list.autorun.suggest", { name: a.name }),
+                completion: `${a.keyword} `,
+              },
+            }),
+          ),
+    [query, automations, automationRunEntry, parsedCommand, t],
+  );
+
   // Context-aware presets — currently just resize (`rz <preset>`).
   // Surface as `command-suggestion` rows so the existing nav UX
   // (highlight, Tab/→ to autocomplete, Enter to run) just works.
@@ -3488,11 +3532,16 @@ function App() {
           : commandEntry
             ? [commandEntry]
             : []),
+      // An automation's own keyword ranks like a complete command (above
+      // suggestions and the app hit); its fuzzy suggestions join the
+      // command suggestions.
+      ...(automationRunEntry ? [automationRunEntry] : []),
       ...(convertParse.kind !== "partial" ? convertSuggestionEntries : []),
       ...(snitchSubEntry ? [snitchSubEntry] : []),
       ...adbSubEntries,
       ...shazamSubEntries,
       ...suggestionEntries,
+      ...automationSuggestionEntries,
       ...(socialEntry ? [socialEntry] : []),
       ...(repoUrlRow ? [repoUrlRow] : []),
       ...(qrLinkRow ? [qrLinkRow] : []),
@@ -3540,6 +3589,8 @@ function App() {
     pinnedOnly,
     argSuggestionEntries,
     commandEntry,
+    automationRunEntry,
+    automationSuggestionEntries,
     snitchSubEntry,
     adbSubEntries,
     shazamSubEntries,
@@ -5727,6 +5778,18 @@ function App() {
         // so its progress animation shows; the popup stays open and the backend
         // reveals the file in Finder on completion.
         setSocialRunSignal((n) => n + 1);
+        return;
+      } else if (target.kind === "automation-run") {
+        // `wa hello world`: run with the typed text as `{text}` (Rust renders
+        // a copy and hides the popup). Without a text for a `{text}`
+        // automation nothing starts — the row and the preview say why.
+        if (target.data.needsText && !target.data.text) return;
+        try {
+          const m = await import("./lib/automation");
+          await m.automationRun(target.data.automation.id, target.data.text || null);
+        } catch (e) {
+          void showStatusToast("automation", false, t("auto.run_failed"), String(e));
+        }
         return;
       } else if (target.kind === "repo-url") {
         await dispatchCommand("repo", target.data.web_url);

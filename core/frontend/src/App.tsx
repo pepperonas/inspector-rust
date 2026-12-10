@@ -95,6 +95,9 @@ const TasksPanel = lazy(() => import("./components/TasksPanel").then((m) => ({ d
 const AutomationPanel = lazy(() =>
   import("./components/AutomationPanel").then((m) => ({ default: m.AutomationPanel })),
 );
+const AutomationCommandPreview = lazy(() =>
+  import("./components/AutomationCommandPreview").then((m) => ({ default: m.AutomationCommandPreview })),
+);
 const PulsePanel = lazy(() =>
   import("./components/PulsePanel").then((m) => ({ default: m.PulsePanel })),
 );
@@ -137,7 +140,7 @@ import { currentAnimationStage } from "./lib/motion-stage";
 import { detectSocial } from "./lib/social";
 import { repoUrlEntry } from "./lib/repo-url";
 import { typedTextEntry } from "./lib/typed-text";
-import { matchAutomationKeyword, suggestAutomationKeywords, usesText } from "./lib/automation-keyword";
+import { findByName, matchAutomationKeyword, suggestAutomationKeywords, usesText } from "./lib/automation-keyword";
 import { qrLinkEntry } from "./lib/qr-link";
 import { pinnedClips } from "./lib/history-filter";
 import { tryEvaluate } from "./lib/calc";
@@ -1744,6 +1747,12 @@ function App() {
   }, [isTaskCmd, taskMode]);
 
   const isAutoCmd = parsedCommand?.spec.kind === "auto";
+  // `auto <name>` naming a stored automation: the preview with its steps
+  // (reorderable) instead of the list; Enter runs it.
+  const autoHit = useMemo(
+    () => (isAutoCmd ? findByName(automations, parsedCommand?.arg ?? "") : null),
+    [isAutoCmd, automations, parsedCommand],
+  );
   useEffect(() => {
     // Show-while-typed: the panel only reads the stored list; nothing runs
     // until Enter or a click.
@@ -3317,6 +3326,15 @@ function App() {
       setAutoMode(true);
       setAutoFocus(true);
     });
+  }, []);
+
+  // An automation's preview → "Open in the editor": the stored automation
+  // (with the order shown there) opens in the `auto` editor.
+  const editAutomation = useCallback((a: import("./lib/automation").Automation) => {
+    setAutoDraft(a);
+    setQuery("auto");
+    setAutoMode(true);
+    setAutoFocus(true);
   }, []);
 
   const openRepoPanel = useCallback((webUrl: string) => {
@@ -5437,6 +5455,17 @@ function App() {
         setTaskFocus(true);
         return true;
       } else if (commandKind === "auto") {
+        // `auto <name>` + Enter: run it straight away (the preview shows it).
+        const hit = findByName(automations, arg);
+        if (hit && !autoFocus) {
+          try {
+            const m = await import("./lib/automation");
+            await m.automationRun(hit.id);
+          } catch (e) {
+            void showStatusToast("automation", false, t("auto.run_failed"), String(e));
+          }
+          return true;
+        }
         setAutoMode(true);
         setAutoFocus(true);
         setAutoRun((n) => n + 1);
@@ -6682,6 +6711,15 @@ function App() {
                       }}
                     />
                   </div>
+                ) : autoMode && autoHit && !autoFocus ? (
+                  <div className="md3-pop-in h-full">
+                    <AutomationCommandPreview
+                      key={autoHit.id}
+                      automation={autoHit}
+                      text=""
+                      onOpenEditor={editAutomation}
+                    />
+                  </div>
                 ) : autoMode ? (
                   <div className="md3-pop-in h-full">
                     <AutomationPanel
@@ -7008,6 +7046,7 @@ function App() {
                     socialRunSignal={socialRunSignal}
                     onAnalyzeRepo={openRepoPanel}
                     onAutomate={openAutomation}
+                    onEditAutomation={editAutomation}
                     fakerCatalog={fakerCat}
                     fakerDefaults={fakerDef}
                     fakerReroll={fakerReroll}

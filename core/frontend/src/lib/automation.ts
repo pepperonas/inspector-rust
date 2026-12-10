@@ -295,11 +295,41 @@ export function moveStep(steps: Step[], i: number, dir: -1 | 1): Step[] {
   return next;
 }
 
-/** `auto <name>`: the automation whose name matches, exact first. */
-export function findByName(list: Automation[], name: string): Automation | null {
-  const q = name.trim().toLowerCase();
-  if (!q) return null;
-  return list.find((a) => a.name.toLowerCase() === q) ?? list.find((a) => a.name.toLowerCase().startsWith(q)) ?? null;
+/**
+ * Move the step at `from` so it ends up at index `to` (the index in the
+ * result). Same position or an index outside the list = the same array back,
+ * so a caller can tell "nothing changed" by identity.
+ */
+export function reorderSteps<T>(steps: readonly T[], from: number, to: number): T[] {
+  const n = steps.length;
+  const ok = (i: number) => Number.isInteger(i) && i >= 0 && i < n;
+  if (!ok(from) || !ok(to) || from === to) return steps as T[];
+  const next = steps.slice();
+  const [moved] = next.splice(from, 1);
+  next.splice(to, 0, moved);
+  return next;
+}
+
+/** `auto <name>`: the automation whose name matches, exact first (lives in
+ *  `automation-keyword.ts` so App.tsx can use it without this module). */
+export { findByName } from "./automation-keyword";
+
+// A reorder from the preview saves after a short pause; a run started in that
+// pause must see the new order, so `automationRun` writes it first.
+const pendingSaves = new Map<string, () => Promise<unknown>>();
+
+/** Register (or clear with `null`) the not-yet-written save of an automation. */
+export function setPendingSave(id: string, flush: (() => Promise<unknown>) | null): void {
+  if (flush) pendingSaves.set(id, flush);
+  else pendingSaves.delete(id);
+}
+
+/** Write a pending save now; nothing pending = resolves at once. */
+export async function flushPendingSave(id: string): Promise<void> {
+  const flush = pendingSaves.get(id);
+  if (!flush) return;
+  pendingSaves.delete(id);
+  await flush();
 }
 
 // ── IPC ───────────────────────────────────────────────────────────────
@@ -315,7 +345,9 @@ export function automationDelete(id: string): Promise<AutomationView> {
   return invoke("automation_delete", { id });
 }
 /** `text` fills `{text}` in the paste steps (a copy — nothing is stored). */
-export function automationRun(id: string, text: string | null = null): Promise<void> {
+export async function automationRun(id: string, text: string | null = null): Promise<void> {
+  // A reorder still waiting for its save would otherwise run in the old order.
+  await flushPendingSave(id);
   return invoke("automation_run", { id, text });
 }
 export function automationStop(): Promise<void> {

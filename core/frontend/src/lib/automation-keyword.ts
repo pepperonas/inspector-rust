@@ -165,3 +165,11 @@ export function suggestAutomationKeywords<A extends KeywordAutomation>(
   scored.sort((x, y) => x.s - y.s);
   return scored.slice(0, max).map((x) => x.a);
 }
+
+/** `auto <name>`: the automation whose name matches, exact first, then the
+ *  first whose name starts with it. */
+export function findByName<T extends { name: string }>(list: readonly T[], name: string): T | null {
+  const q = name.trim().toLowerCase();
+  if (!q) return null;
+  return list.find((a) => a.name.toLowerCase() === q) ?? list.find((a) => a.name.toLowerCase().startsWith(q)) ?? null;
+}

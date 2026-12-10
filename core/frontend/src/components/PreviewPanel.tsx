@@ -82,6 +82,8 @@ interface Props {
   onAnalyzeRepo?: (webUrl: string) => void;
   /** "Automate…": open the automation editor with this text prepared. */
   onAutomate?: (text: string) => void;
+  /** "Open in the editor" in an automation's preview (its current order). */
+  onEditAutomation?: (automation: import("../lib/automation").Automation) => void;
   /** Faker catalogue + defaults (for the `faker` command preview) + a reroll
    *  signal bumped by ⌘/Ctrl+R. */
   fakerCatalog?: CatalogEntry[];
@@ -324,6 +326,7 @@ export function PreviewPanel({
   socialRunSignal,
   onAnalyzeRepo,
   onAutomate,
+  onEditAutomation,
   fakerCatalog = [],
   fakerDefaults,
   fakerReroll = 0,
@@ -426,7 +429,12 @@ export function PreviewPanel({
   if (entry.kind === "automation-run") {
     return (
       <Suspense fallback={null}>
-        <AutomationCommandPreviewLazy automation={entry.data.automation} text={entry.data.text} />
+        <AutomationCommandPreviewLazy
+          key={entry.data.automation.id}
+          automation={entry.data.automation}
+          text={entry.data.text}
+          onOpenEditor={onEditAutomation}
+        />
       </Suspense>
     );
   }

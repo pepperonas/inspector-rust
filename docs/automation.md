@@ -87,6 +87,30 @@ command:
 - A partly typed keyword (`wh` → `whatsapp`) is suggested like other commands;
   Enter or Tab fills it.
 
+## Reordering in the preview (v0.292.0)
+
+The preview of an automation's keyword row (`wa hello`) and of `auto <name>`
+lists its steps with a handle per row.
+
+- **Drag** a handle to move a step; a line marks where it lands, the list
+  scrolls near its edges. Pointer events with the move/up listeners on the
+  window (not HTML5 drag and drop, which a Tauri file drop would swallow; a row
+  that changes place in the DOM loses pointer capture).
+- **⌥↑ / ⌥↓** move the selected step — also while the search field has the
+  focus, because a chord is never typing (`lib/panel-keys.ts`). Plain ↑/↓
+  choose a step only when the preview itself has the focus (Tab or a click);
+  otherwise they stay with the result list.
+- Each move is saved once, ~300 ms after the last one (a run of ⌥↓ presses or
+  a whole drag is one save, never one per pointer move). A failed save shows
+  its error and the stored order again.
+- **⌘Z** undoes the last move (one step). **Open in the editor** opens the
+  automation, with the order on screen, in the `auto` editor.
+- **Enter** runs the automation in the new order: `automationRun` first writes
+  a save that is still waiting (`flushPendingSave`). Leaving the preview writes
+  a waiting save too.
+- Moved rows glide into place (FLIP on `transform`, `--duration-fast`); the
+  animation stage Reduced/Off makes it instant.
+
 ## Notes
 
 - Automations are stored in the setting `automation.list` and are **not**
@@ -106,7 +130,11 @@ command:
   `suggestAutomationKeywords`), the built-in keyword list and the TS mirror of
   `render_text`. Imported statically by `App.tsx`; the editor module stays lazy.
 - `components/AutomationCommandPreview.tsx` — lazy preview of the
-  `automation-run` row.
+  `automation-run` row and of `auto <name>`; reorders steps (drag, ⌥↑/⌥↓,
+  ⌘Z) and saves through `automationSave`. Pure order rule:
+  `lib/automation.ts::reorderSteps(steps, from, to)` (same array back for a
+  no-op or an invalid index); `setPendingSave` / `flushPendingSave` let a run
+  write a waiting save first.
 - `automation/runner.rs` — the loop behind an `Executor` trait; tested with a
   fake executor (order, Esc mid-pause, mouse guard, app guard, time limit,
   missing display).

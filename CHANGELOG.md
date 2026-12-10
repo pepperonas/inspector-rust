@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.292.0] — 2026-12-10
+
+### Added
+- The preview of an automation (its keyword, for example `wa hello`, or `auto <name>`) now reorders the steps: drag a row by its handle, or press ⌥↑/⌥↓ for the selected step — this works while the search field keeps the focus. The new order is saved once per move, about 300 ms after the last one; a failed save is shown and the stored order comes back. ⌘Z undoes the last move, "Open in the editor" opens the automation in the editor, and Enter right after a move runs the new order (a pending save is written first). Moved rows glide into place.
+- `auto <name>` naming a stored automation shows that preview instead of the list; Enter runs it.
+
 ## [0.291.0] — 2026-12-10
 
 ### Added

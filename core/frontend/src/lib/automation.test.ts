@@ -11,6 +11,7 @@ import {
   findByName,
   moveStep,
   progressText,
+  reorderSteps,
   quickDraft,
   reasonText,
   activates,
@@ -122,6 +123,27 @@ describe("helpers", () => {
     expect(moveStep(s, 0, 1).map((x) => x.type)).toEqual(["paste", "click_at", "key"]);
     expect(moveStep(s, 0, -1)).toBe(s);
     expect(moveStep(s, 2, 1)).toBe(s);
+  });
+
+  it("reorders a step to its target index", () => {
+    const s = ["a", "b", "c", "d"];
+    expect(reorderSteps(s, 0, 3)).toEqual(["b", "c", "d", "a"]);
+    expect(reorderSteps(s, 3, 0)).toEqual(["d", "a", "b", "c"]);
+    expect(reorderSteps(s, 1, 2)).toEqual(["a", "c", "b", "d"]);
+    expect(reorderSteps(s, 2, 1)).toEqual(["a", "c", "b", "d"]);
+    // A copy: the input stays as it was.
+    expect(s).toEqual(["a", "b", "c", "d"]);
+  });
+
+  it("returns the same array for no-op and invalid moves", () => {
+    const s = ["a", "b", "c"];
+    expect(reorderSteps(s, 1, 1)).toBe(s);
+    expect(reorderSteps(s, -1, 0)).toBe(s);
+    expect(reorderSteps(s, 0, 3)).toBe(s);
+    expect(reorderSteps(s, 3, 0)).toBe(s);
+    expect(reorderSteps(s, 0.5, 1)).toBe(s);
+    expect(reorderSteps(s, Number.NaN, 1)).toBe(s);
+    expect(reorderSteps([], 0, 0)).toEqual([]);
   });
 
   it("finds by exact name first, then by prefix", () => {

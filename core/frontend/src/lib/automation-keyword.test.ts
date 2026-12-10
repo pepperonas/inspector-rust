@@ -5,6 +5,7 @@ import {
   MAX_KEYWORD_CHARS,
   TEXT_PLACEHOLDER,
   builtinKeywords,
+  findByName,
   isBuiltinKeyword,
   keywordProblem,
   matchAutomationKeyword,
@@ -149,5 +150,26 @@ describe("App wiring", () => {
   it("the automation list is re-read when Rust reports a change", () => {
     expect(APP).toContain('useTauriEvent("automation-changed"');
     expect(CMDS).toContain('pub const AUTOMATION_CHANGED_EVENT: &str = "automation-changed";');
+  });
+
+  it("`auto <name>` naming an automation shows its preview, and Enter runs it", () => {
+    expect(APP).toMatch(/autoMode && autoHit && !autoFocus \? \(\s*<div[^>]*>\s*<AutomationCommandPreview/);
+    const branch = APP.slice(APP.indexOf('} else if (commandKind === "auto") {'));
+    const head = branch.slice(0, branch.indexOf("setAutoMode(true);"));
+    expect(head).toContain("findByName(automations, arg)");
+    expect(head).toContain("automationRun(hit.id)");
+  });
+});
+
+describe("findByName", () => {
+  const list = [
+    { name: "Senden" },
+    { name: "Sen" },
+  ];
+  it("prefers the exact name, then a prefix, ignoring case and spaces", () => {
+    expect(findByName(list, " SEN ")?.name).toBe("Sen");
+    expect(findByName(list, "send")?.name).toBe("Senden");
+    expect(findByName(list, "x")).toBeNull();
+    expect(findByName(list, "  ")).toBeNull();
   });
 });

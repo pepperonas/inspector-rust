@@ -2,7 +2,26 @@
 // the machine. Commands without a handler answer `null` and are recorded in `window.__mockMisses`,
 // so a new panel that needs data shows up in the harness log instead of rendering silently empty.
 import { emit } from "@tauri-apps/api/event";
+
 import type { ClipEntry, Note, Snippet } from "../lib/types";
+
+// Invented automation list (mutable: the preview reorders and saves).
+let MOCK_AUTOMATIONS = [
+  {
+    id: "a1",
+    name: "WhatsApp senden",
+    keyword: "wa",
+    steps: [
+      { type: "activate_app", app: "net.whatsapp.WhatsApp", name: "WhatsApp" },
+      { type: "click_at", at: { x: 640, y: 880, display: null, window: { app: "net.whatsapp.WhatsApp", app_name: "WhatsApp", corner: "bottom_left", dx: 320, dy: -40 } }, button: "left", clicks: 1 },
+      { type: "paste", text: "{text}" },
+      { type: "key", keys: "Enter" },
+    ],
+    repeat: { times: 1, interval_ms: 1000 },
+    stop: { max_duration_s: null, on_mouse_move: true, conditions: [] },
+    guard: null,
+  },
+];
 
 const misses = new Set<string>();
 /** The editor key map's stored deviations (record.shortcuts). */
@@ -984,26 +1003,15 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
     case "list_apps": return [];
     case "automation_list":
       // Invented automation with its own keyword: `wa hallo` shows its row.
-      return {
-        list: [
-          {
-            id: "a1",
-            name: "WhatsApp senden",
-            keyword: "wa",
-            steps: [
-              { type: "activate_app", app: "net.whatsapp.WhatsApp", name: "WhatsApp" },
-              { type: "click_at", at: { x: 640, y: 880, display: null, window: { app: "net.whatsapp.WhatsApp", app_name: "WhatsApp", corner: "bottom_left", dx: 320, dy: -40 } }, button: "left", clicks: 1 },
-              { type: "paste", text: "{text}" },
-              { type: "key", keys: "Enter" },
-            ],
-            repeat: { times: 1, interval_ms: 1000 },
-            stop: { max_duration_s: null, on_mouse_move: true, conditions: [] },
-            guard: null,
-          },
-        ],
-        status: { running: false, progress: null },
-        unapproved: [],
-      };
+      return { list: MOCK_AUTOMATIONS, status: { running: false, progress: null }, unapproved: [] };
+    case "automation_save": {
+      // The preview reorders steps: keep the change, like Rust does.
+      const a = (args as { automation: { id: string } }).automation;
+      MOCK_AUTOMATIONS = MOCK_AUTOMATIONS.map((x) => (x.id === a.id ? (a as typeof x) : x));
+      void emit("automation-changed", null);
+      return { list: MOCK_AUTOMATIONS, status: { running: false, progress: null }, unapproved: [] };
+    }
+    case "automation_run": return null;
     case "get_sleep_status":
       return { supported: true, sleep_disabled: false, prevented: false, indefinite: false, max_timeout_secs: null, holders: [] };
     case "get_limits_forecast_open": return ["weekly_all-1"];

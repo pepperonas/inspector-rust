@@ -1,10 +1,10 @@
 {
-  "loc": 350619,
+  "loc": 351393,
   "loc_rust": 186768,
-  "loc_ts": 163851,
-  "tests": 8273,
+  "loc_ts": 164625,
+  "tests": 8291,
   "tests_rust": 3439,
-  "tests_frontend": 4834,
+  "tests_frontend": 4852,
   "commands": 84,
   "features": 263,
   "docs": 47,
@@ -19,6 +19,6 @@
   "frontendModules": 172,
   "hidden": 11,
   "hotkeys": 15,
-  "releases": 681,
+  "releases": 682,
   "settings": 53
 }

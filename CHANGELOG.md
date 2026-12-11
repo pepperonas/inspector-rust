@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.294.2] — 2026-12-11
+
+### Fixed
+- AI tasks: two scripts starting at the same moment could be written to the same temporary file, so one task ran the other's script and its cleanup deleted the other's file. Each script now gets a file of its own (sequence number in the name, never overwrites an existing file). This was also the cause of two runner tests failing now and then in the full test run.
+
 ## [0.294.1] — 2026-12-11
 
 ### Changed

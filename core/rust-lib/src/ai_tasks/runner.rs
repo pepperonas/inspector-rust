@@ -106,17 +106,48 @@ fn script_dir() -> PathBuf {
     dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("InspectorRust").join("ai-tasks")
 }
 
+/// Counts scripts written by this process, so two runs that start in the
+/// same clock tick still get different files.
+static SCRIPT_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// `task-<pid>-<nanos>-<seq>.<ext>`.
+fn script_file_name(pid: u32, nanos: i64, seq: u64, ext: &str) -> String {
+    format!("task-{pid}-{nanos}-{seq}.{ext}")
+}
+
+/// Write `script` to a file of its own. The name used to be pid + clock
+/// only: macOS' clock has microsecond resolution, so two runs starting
+/// together wrote the SAME file and one ran the other's script (and its
+/// cleanup deleted it). The sequence number makes the name unique, and
+/// `create_new` refuses to reuse a file that exists anyway.
+fn write_new_script(dir: &std::path::Path, script: &str, ext: &str) -> Result<PathBuf, String> {
+    write_new_script_at(dir, script, ext, || chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default())
+}
+
+/// [`write_new_script`] with the clock passed in (tests freeze it).
+fn write_new_script_at(dir: &std::path::Path, script: &str, ext: &str, now: impl Fn() -> i64) -> Result<PathBuf, String> {
+    use std::io::Write;
+    for _ in 0..1000 {
+        let seq = SCRIPT_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let name = script_file_name(std::process::id(), now(), seq, ext);
+        let file = dir.join(name);
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&file) {
+            Ok(mut f) => {
+                f.write_all(script.as_bytes()).map_err(|e| format!("Skript schreiben: {e}"))?;
+                return Ok(file);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(format!("Skript schreiben: {e}")),
+        }
+    }
+    Err("Skript schreiben: kein freier Dateiname".into())
+}
+
 /// Run `script` in `lang` with `env`, at most `timeout`.
 pub fn run_script(lang: Language, script: &str, env: &[(String, String)], timeout: Duration) -> Result<RunOutcome, String> {
     let dir = script_dir();
     std::fs::create_dir_all(&dir).map_err(|e| format!("Ordner für Skripte: {e}"))?;
-    let file = dir.join(format!(
-        "task-{}-{}.{}",
-        std::process::id(),
-        chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default(),
-        lang.extension()
-    ));
-    std::fs::write(&file, script).map_err(|e| format!("Skript schreiben: {e}"))?;
+    let file = write_new_script(&dir, script, lang.extension())?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -295,6 +326,44 @@ mod tests {
         assert_eq!(o.exit_code, Some(3));
         assert_eq!(o.output.trim(), "hi T");
         assert!(!o.ok());
+    }
+
+    #[test]
+    fn script_names_differ_within_one_clock_tick() {
+        assert_ne!(script_file_name(7, 1000, 0, "sh"), script_file_name(7, 1000, 1, "sh"));
+    }
+
+    #[test]
+    fn scripts_started_together_each_run_their_own_file() {
+        let dir = std::env::temp_dir().join(format!("ir-task-seq-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // A frozen clock: every script starts "in the same tick", the case
+        // that made two runs share one file.
+        let files: Vec<PathBuf> =
+            (0..50).map(|i| write_new_script_at(&dir, &format!("{i}"), "sh", || 1_000).unwrap()).collect();
+        let mut unique = files.clone();
+        unique.sort();
+        unique.dedup();
+        assert_eq!(unique.len(), files.len(), "two scripts shared a file");
+        for (i, f) in files.iter().enumerate() {
+            assert_eq!(std::fs::read_to_string(f).unwrap(), i.to_string(), "a script was overwritten");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn concurrent_runs_do_not_swap_scripts() {
+        let handles: Vec<_> = (0..8)
+            .map(|i| {
+                std::thread::spawn(move || {
+                    run_script(Language::Bash, &format!("echo {i}\n"), &[], Duration::from_secs(20)).unwrap()
+                })
+            })
+            .collect();
+        for (i, h) in handles.into_iter().enumerate() {
+            let o = h.join().unwrap();
+            assert_eq!(o.output.trim(), i.to_string());
+        }
     }
 
     #[cfg(unix)]

@@ -1,9 +1,9 @@
 {
-  "loc": 355909,
-  "loc_rust": 189621,
+  "loc": 355978,
+  "loc_rust": 189690,
   "loc_ts": 166288,
-  "tests": 8385,
-  "tests_rust": 3495,
+  "tests": 8388,
+  "tests_rust": 3498,
   "tests_frontend": 4890,
   "commands": 85,
   "features": 265,
@@ -19,6 +19,6 @@
   "frontendModules": 173,
   "hidden": 11,
   "hotkeys": 15,
-  "releases": 685,
+  "releases": 686,
   "settings": 54
 }

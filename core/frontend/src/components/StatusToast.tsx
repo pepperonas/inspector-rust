@@ -224,7 +224,7 @@ export function StatusToast() {
             ? FileText
           : payload.kind === "random"
             ? Dices
-            : payload.kind === "shazam"
+            : payload.kind === "shazam" || payload.kind === "music"
               ? Music
               : payload.kind === "track"
                 ? Clock

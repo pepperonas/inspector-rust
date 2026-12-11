@@ -13,6 +13,7 @@ filelock==4.5.0
 frozendict==2.5.1
 fsspec==2026.9.0
 h11==0.16.0
+hatchling==1.33.0
 hf-xet==1.8.2
 httpcore==1.0.9
 httpx==0.29.0
@@ -34,8 +35,10 @@ networkx==3.7
 numba==0.68.1
 numpy==2.3.5
 packaging==26.4
+pathspec==1.1.1
 pillow==13.0.0
 platformdirs==4.14.10
+pluggy==1.7.0
 pooch==1.9.0
 psutil==7.2.2
 pycparser==3.12
@@ -51,10 +54,12 @@ soxr==1.2.0
 sympy==1.14.0
 threadpoolctl==3.8.0
 tokenizers==0.22.2
+tomlkit==0.15.3
 torch==2.10.0
 torchaudio==2.10.0
 tqdm==4.70.1
 transformers==4.57.6
+trove-classifiers==2026.9.21.13
 typing-extensions==4.16.0
 urllib3==2.8.0
 vector-quantize-pytorch==1.27.20

@@ -102,6 +102,9 @@ pub fn open(path: &PathBuf) -> Result<DbHandle> {
     // Search-bar timers and alarms (survive a restart).
     crate::timer::init_schema(&conn)
         .with_context(|| "failed to create timers table")?;
+    // Generated music library (the `music` command).
+    crate::music::library::init_schema(&conn)
+        .with_context(|| "failed to create music_variants table")?;
     Ok(Arc::new(Mutex::new(conn)))
 }
 

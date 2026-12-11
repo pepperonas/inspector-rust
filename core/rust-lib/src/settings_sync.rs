@@ -54,6 +54,9 @@ const LOCAL_KEYS: &[&str] = &[
     "github.rate",
     "github.scopes",
     "crypto.migrated_v1",
+    // The music engine's measured speed belongs to this Mac's chip.
+    "musicgen.last_slope",
+    "musicgen.last_load_s",
 ];
 
 /// Prefixes that belong to one machine.

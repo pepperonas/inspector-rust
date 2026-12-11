@@ -1,5 +1,5 @@
 /**
- * `music` — licence-safe local music generation (stage 1: engine setup).
+ * `music` — licence-safe local music generation (setup + text mode).
  * Types mirror `core/rust-lib/src/music/ipc.rs`; the IPC wrappers live here
  * (like lib/tts.ts) so the panel and the settings section share them.
  */
@@ -42,6 +42,12 @@ export interface MusicStatus {
   reserve_bytes: number;
   env_bytes: number;
   weights_bytes: number;
+  library_bytes: number;
+  /** Last job's speed beyond the fixed cost per variant, and its load time. */
+  last_slope: number | null;
+  last_load_s: number | null;
+  /** Fixed cost of one variant (Rust `job::VARIANT_OVERHEAD_S`). */
+  variant_overhead_s: number;
 }
 
 export const musicStatus = (withSizes = false) => invoke<MusicStatus>("music_status", { withSizes });
@@ -103,4 +109,318 @@ export function diskShort(s: MusicStatus | null): boolean {
 export function stepFraction(p: SetupProgress): number {
   if (p.total <= 0) return 0;
   return Math.max(0, Math.min(1, p.done / p.total));
+}
+
+// ---------------------------------------------------------------------------
+// Generation (stage 2: text mode)
+// ---------------------------------------------------------------------------
+
+export const MUSIC_PROGRESS_EVENT = "music-progress";
+export const MUSIC_DONE_EVENT = "music-done";
+
+/** Limits of `music-protocol/src/lib.rs` (a test reads the Rust source). */
+export const MIN_DURATION_S = 10;
+export const MAX_DURATION_S = 150;
+export const MIN_VARIANTS = 2;
+export const MAX_VARIANTS = 4;
+export const MIN_BPM = 40;
+export const MAX_BPM = 220;
+export const MAX_CAPTION_CHARS = 500;
+/** Seconds per second of music beyond the fixed cost per variant, before
+ *  anything was measured (spike: 150-s variants in ~124 s → 0.66). */
+export const DEFAULT_SLOPE = 0.66;
+/** Model load per job (spike: ~20 s). */
+export const LOAD_SECONDS = 20;
+/** Fixed cost of one variant when the status does not say. */
+export const DEFAULT_VARIANT_OVERHEAD_S = 25;
+export const DEFAULT_DURATION_S = 60;
+
+/** Serde names of `music_protocol::Key`, majors first from C. */
+export const MUSIC_KEYS = [
+  "c_major", "c_sharp_major", "d_major", "d_sharp_major", "e_major", "f_major",
+  "f_sharp_major", "g_major", "g_sharp_major", "a_major", "a_sharp_major", "b_major",
+  "c_minor", "c_sharp_minor", "d_minor", "d_sharp_minor", "e_minor", "f_minor",
+  "f_sharp_minor", "g_minor", "g_sharp_minor", "a_minor", "a_sharp_minor", "b_minor",
+] as const;
+export type MusicKey = (typeof MUSIC_KEYS)[number];
+
+const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+
+/** `a_minor` → "A minor" (ACE-Step's spelling, also what the UI shows). */
+export function keyLabel(k: MusicKey): string {
+  const i = MUSIC_KEYS.indexOf(k);
+  return `${NOTE_NAMES[i % 12]} ${i >= 12 ? "minor" : "major"}`;
+}
+
+function keyOf(pc: number, minor: boolean): MusicKey {
+  return MUSIC_KEYS[(((pc % 12) + 12) % 12) + (minor ? 12 : 0)];
+}
+
+const EN_NOTES: Record<string, number> = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 };
+/** German names (with -dur/-moll): b = B♭, h = B. */
+const DE_NOTES: Record<string, number> = {
+  c: 0, cis: 1, des: 1, d: 2, dis: 3, es: 3, e: 4, eis: 5, fes: 4, f: 5, fis: 6, ges: 6, g: 7,
+  gis: 8, as: 8, a: 9, ais: 10, b: 10, h: 11, his: 0, ces: 11,
+};
+
+/** `c#`, `eb`, `f♯` → pitch class; `null` when not a note. */
+function englishNote(s: string): number | null {
+  const m = /^([a-g])([#♯b♭]?)$/.exec(s);
+  if (!m) return null;
+  const acc = m[2] === "#" || m[2] === "♯" ? 1 : m[2] === "b" || m[2] === "♭" ? -1 : 0;
+  return EN_NOTES[m[1]] + acc;
+}
+
+export type MusicMode = "text" | "like" | "meta";
+
+export interface MusicArg {
+  /** `library`/`bibliothek` as first word. */
+  library: boolean;
+  mode: MusicMode;
+  /** Template path for like/meta (stage 3 uses it). */
+  path: string | null;
+  style: string;
+  bpm: number | null;
+  key: MusicKey | null;
+  durationS: number | null;
+  variants: number | null;
+  /** A value was outside its range and got clamped. */
+  clamped: string[];
+}
+
+const AUDIO_EXT = /\.(wav|aiff?|mp3|m4a|aac|flac|ogg|opus|caf)$/i;
+
+function clamp(n: number, lo: number, hi: number) {
+  return Math.min(hi, Math.max(lo, n));
+}
+
+/** Parses the `music` argument (spec "Argument-Grammatik"). Unknown words
+ *  stay part of the style. */
+export function parseMusicArg(raw: string): MusicArg {
+  const out: MusicArg = {
+    library: false, mode: "text", path: null, style: "", bpm: null, key: null,
+    durationS: null, variants: null, clamped: [],
+  };
+  let rest = raw.trim();
+  const lib = /^(library|bibliothek)\b/i.exec(rest);
+  if (lib) {
+    out.library = true;
+    return out;
+  }
+  const flag = /(^|\s)--(like|meta)(?:\s+(.*))?$/i.exec(rest);
+  if (flag) {
+    out.mode = flag[2].toLowerCase() as MusicMode;
+    out.path = flag[3]?.trim() || null;
+    rest = rest.slice(0, flag.index).trim();
+  }
+  const words = rest.split(/\s+/).filter(Boolean);
+  const style: string[] = [];
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    const lw = w.toLowerCase();
+    const next = words[i + 1]?.toLowerCase();
+    // A bare, existing-looking audio path → "like".
+    if (out.mode === "text" && /^(~\/|\/)/.test(w) && AUDIO_EXT.test(w)) {
+      out.mode = "like";
+      out.path = w;
+      continue;
+    }
+    let m: RegExpExecArray | null;
+    const bpmWord = /^(\d{2,3})bpm$/.exec(lw);
+    const bpmTwo = /^\d{2,3}$/.test(lw) && next === "bpm";
+    if (bpmWord || bpmTwo) {
+      const b = Number(bpmWord ? bpmWord[1] : lw);
+      out.bpm = clamp(b, MIN_BPM, MAX_BPM);
+      if (out.bpm !== b) out.clamped.push("bpm");
+      if (bpmTwo) i++;
+      continue;
+    }
+    if ((m = /^x([0-9]+)$/.exec(lw))) {
+      const n = Number(m[1]);
+      out.variants = clamp(n, MIN_VARIANTS, MAX_VARIANTS);
+      if (out.variants !== n) out.clamped.push("variants");
+      continue;
+    }
+    const len = durationOf(lw);
+    if (len != null) {
+      out.durationS = clamp(len, MIN_DURATION_S, MAX_DURATION_S);
+      if (out.durationS !== len) out.clamped.push("length");
+      continue;
+    }
+    // German: es-dur, a-moll, fis-moll.
+    if ((m = /^([a-z]+)-(dur|moll)$/.exec(lw)) && Object.prototype.hasOwnProperty.call(DE_NOTES, m[1])) {
+      out.key = keyOf(DE_NOTES[m[1]], m[2] === "moll");
+      continue;
+    }
+    // English two words: "a minor", "f# major", "eb min".
+    const pc = englishNote(lw);
+    if (pc != null && next && /^(major|minor|maj|min|dur|moll)$/.test(next)) {
+      out.key = keyOf(pc, next.startsWith("min") || next === "moll");
+      i++;
+      continue;
+    }
+    // Short: am, c#m, ebm.
+    if ((m = /^([a-g][#♯b♭]?)m$/.exec(lw)) && englishNote(m[1]) != null) {
+      out.key = keyOf(englishNote(m[1]) as number, true);
+      continue;
+    }
+    style.push(w);
+  }
+  out.style = style.join(" ");
+  return out;
+}
+
+/** `90s`, `90sec`, `2min`, `1.5min`, `2:30` → seconds. */
+export function durationOf(w: string): number | null {
+  let m: RegExpExecArray | null;
+  if ((m = /^(\d+)(s|sec|sek)$/.exec(w))) return Number(m[1]);
+  if ((m = /^(\d+(?:[.,]\d+)?)min$/.exec(w))) return Math.round(Number(m[1].replace(",", ".")) * 60);
+  if ((m = /^(\d{1,2}):([0-5]\d)$/.exec(w))) return Number(m[1]) * 60 + Number(m[2]);
+  return null;
+}
+
+const positive = (v: number | null | undefined, fallback: number) =>
+  v != null && Number.isFinite(v) && v > 0 ? v : fallback;
+
+/** Seconds a job will take: load + variants × (fixed cost + length × slope),
+ *  with the last measured slope and load time when there are any. */
+export function estimateSeconds(
+  variants: number,
+  durationS: number,
+  s?: Pick<MusicStatus, "last_slope" | "last_load_s" | "variant_overhead_s"> | null,
+): number {
+  const slope = positive(s?.last_slope, DEFAULT_SLOPE);
+  const load = positive(s?.last_load_s, LOAD_SECONDS);
+  const overhead = positive(s?.variant_overhead_s, DEFAULT_VARIANT_OVERHEAD_S);
+  return Math.round(load + variants * (overhead + durationS * slope));
+}
+
+export function formatDuration(sec: number): string {
+  const s = Math.max(0, Math.round(sec));
+  const m = Math.floor(s / 60);
+  return m > 0 ? `${m}:${String(s % 60).padStart(2, "0")} min` : `${s} s`;
+}
+
+export type VariantState = "pending" | "running" | "done" | "failed" | "cancelled";
+export type JobState = "queued" | "running" | "done" | "failed" | "cancelled";
+export type MusicPhase = "load" | "generate" | "decode" | "write" | "analyze";
+
+export interface GenerateJob {
+  job_id: string;
+  caption: string;
+  bpm: number | null;
+  key: MusicKey | null;
+  time_signature: number;
+  duration_s: number;
+  seeds: number[];
+  steps: number;
+}
+
+export interface VariantRow {
+  index: number;
+  seed: number;
+  state: VariantState;
+  file: string | null;
+  path: string | null;
+  duration_s: number;
+  gen_ms: number;
+  peaks: [number, number][];
+}
+
+export interface MusicJob {
+  id: string;
+  job: GenerateJob;
+  mode: string;
+  state: JobState;
+  phase: MusicPhase | null;
+  progress: number;
+  variants: VariantRow[];
+  error: string | null;
+  message: string | null;
+  created_ms: number;
+  started_ms: number | null;
+  finished_ms: number | null;
+  load_ms: number | null;
+}
+
+export interface JobsView {
+  running: MusicJob | null;
+  waiting: MusicJob[];
+  recent: MusicJob[];
+}
+
+export interface GenerateRequest {
+  caption: string;
+  bpm: number | null;
+  key: MusicKey | null;
+  time_signature: number | null;
+  duration_s: number;
+  variants: number | null;
+  seeds: number[] | null;
+}
+
+export const musicGenerate = (req: GenerateRequest) => invoke<string>("music_generate", { req });
+export const musicCancel = (jobId: string) => invoke<void>("music_cancel", { jobId });
+export const musicJobs = () => invoke<JobsView>("music_jobs");
+
+/** The request that repeats a job with the same seeds and parameters. */
+export function sameSeedsRequest(j: MusicJob): GenerateRequest {
+  return {
+    caption: j.job.caption,
+    bpm: j.job.bpm,
+    key: j.job.key,
+    time_signature: j.job.time_signature,
+    duration_s: j.job.duration_s,
+    variants: j.job.seeds.length,
+    seeds: [...j.job.seeds],
+  };
+}
+
+/** Real-time factor of a finished variant. */
+export function variantRtf(v: VariantRow): number | null {
+  return v.state === "done" && v.duration_s > 0 ? v.gen_ms / 1000 / v.duration_s : null;
+}
+
+/** SVG path of min/max peak pairs in a `w`×`h` box (centre line at h/2). */
+export function waveformPath(peaks: [number, number][], w: number, h: number): string {
+  if (!peaks.length) return "";
+  const mid = h / 2;
+  const step = w / peaks.length;
+  const parts: string[] = [];
+  peaks.forEach(([lo, hi], i) => {
+    const x = (i + 0.5) * step;
+    const y1 = mid - clamp(hi, -1, 1) * mid;
+    const y2 = mid - clamp(lo, -1, 1) * mid;
+    parts.push(`M${x.toFixed(2)} ${y1.toFixed(2)}V${Math.max(y2, y1 + 0.5).toFixed(2)}`);
+  });
+  return parts.join("");
+}
+
+/** The job the panel shows below the form: the running one, else the newest
+ *  finished one. */
+export function shownJob(v: JobsView | null): MusicJob | null {
+  if (!v) return null;
+  return v.running ?? v.recent[0] ?? null;
+}
+
+/** Folds an event's job into the view (progress or done). */
+export function applyJobEvent(v: JobsView | null, j: MusicJob, done: boolean): JobsView {
+  const base: JobsView = v ?? { running: null, waiting: [], recent: [] };
+  const waiting = base.waiting.filter((w) => w.id !== j.id);
+  if (!done) return { running: j, waiting, recent: base.recent.filter((r) => r.id !== j.id) };
+  return {
+    running: base.running?.id === j.id ? null : base.running,
+    waiting,
+    recent: [j, ...base.recent.filter((r) => r.id !== j.id)].slice(0, 5),
+  };
+}
+
+/** Why Generate is not possible right now (`null` = it is). */
+export function generateBlock(s: MusicStatus | null, style: string): string | null {
+  if (!s || s.setup?.state !== "ready") return "music.form.not_ready";
+  if (!style.trim()) return "music.form.empty_style";
+  if (style.trim().length > MAX_CAPTION_CHARS) return "music.err.bad_caption";
+  if (s.pressure === 4) return "music.err.memory_critical";
+  if (s.free_bytes != null && s.free_bytes < s.reserve_bytes) return "music.err.disk_low";
+  return null;
 }

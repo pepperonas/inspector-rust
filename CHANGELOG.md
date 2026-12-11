@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.298.0] — 2026-12-11
+
+### Added
+- `music` generates tracks from a style text (macOS on Apple Silicon, stage 2 of the music feature). Typing fills the form — style, tempo (`122 bpm`), key (`a minor`, `am`, `a-moll`, `es-dur`), length (`90s`, `2:30`, `2min`, 10–150 s), variants (`x3`, 2–4) and a random or fixed seed — and the fields stay editable. Enter or Generate starts a job; nothing runs while typing. The model loads once per job, the variants are generated one after another on the Apple GPU and appear side by side with a waveform, a player (no autoplay), the seed, the generation time and the real-time factor. "Same seeds again" repeats a job with identical parameters. Jobs keep running when the popup closes (a toast says when they are done), can be cancelled, and up to three wait in a queue. An estimate uses the last measured speed.
+- Guards for the music engine: a job starts only with 4.5 GB free disk, without critical memory pressure and while no transcription or setup runs; a running job stops when free disk drops under 3 GB or the helper uses more than 14 GB of memory. Generated variants stay in a library folder capped at 1.5 GB (the oldest unstarred jobs are removed first).
+
+### Security
+- The music engine setup no longer runs unpinned code: the Python build backends (hatchling, setuptools) are now part of the hash-locked environment, and the ACE-Step source and the helper are installed without build isolation and without an index, so nothing is downloaded without a pinned hash.
+
 ## [0.297.0] — 2026-12-11
 
 ### Added

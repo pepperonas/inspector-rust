@@ -1,5 +1,29 @@
-import { describe, it, expect } from "vitest";
-import { canStartSetup, diskShort, musicErrorText, musicView, stepFraction, MUSIC_STEPS, type MusicStatus } from "./music";
+import { beforeAll, describe, it, expect } from "vitest";
+import {
+  canStartSetup,
+  diskShort,
+  musicErrorText,
+  musicView,
+  stepFraction,
+  MUSIC_STEPS,
+  type MusicStatus,
+  MAX_BPM,
+  MAX_CAPTION_CHARS,
+  MAX_DURATION_S,
+  MAX_VARIANTS,
+  MIN_BPM,
+  MIN_DURATION_S,
+  MIN_VARIANTS,
+  MUSIC_KEYS,
+  applyJobEvent,
+  durationOf,
+  estimateSeconds,
+  generateBlock,
+  keyLabel,
+  parseMusicArg,
+  waveformPath,
+  type MusicJob,
+} from "./music";
 import en from "../locales/en.json";
 import de from "../locales/de.json";
 
@@ -12,6 +36,10 @@ function st(over: Partial<MusicStatus> = {}): MusicStatus {
     reserve_bytes: 4_500_000_000,
     env_bytes: 0,
     weights_bytes: 0,
+    library_bytes: 0,
+    last_slope: null,
+    last_load_s: null,
+    variant_overhead_s: 25,
     ...over,
   };
 }
@@ -53,5 +81,114 @@ describe("music view", () => {
       expect((en as Record<string, string>)[`music.step.${s}`]).toBeTruthy();
       expect((de as Record<string, string>)[`music.step.${s}`]).toBeTruthy();
     }
+  });
+});
+
+let PROTOCOL = "";
+beforeAll(async () => {
+  const { readFileSync } = (await import("node:" + "fs")) as unknown as {
+    readFileSync(path: string, encoding: "utf8"): string;
+  };
+  const cwd = (globalThis as unknown as { process: { cwd(): string } }).process.cwd();
+  PROTOCOL = readFileSync(`${cwd}/../../music-protocol/src/lib.rs`, "utf8");
+});
+
+describe("limits follow the Rust protocol", () => {
+  const rust = (name: string) => {
+    const m = new RegExp(`pub const ${name}: [a-z0-9]+ = ([0-9.]+);`).exec(PROTOCOL);
+    if (!m) throw new Error(`no ${name} in music-protocol`);
+    return Number(m[1]);
+  };
+  it("every limit equals its Rust constant", () => {
+    expect(MIN_DURATION_S).toBe(rust("MIN_DURATION_S"));
+    expect(MAX_DURATION_S).toBe(rust("MAX_DURATION_S"));
+    expect(MIN_VARIANTS).toBe(rust("MIN_VARIANTS"));
+    expect(MAX_VARIANTS).toBe(rust("MAX_VARIANTS"));
+    expect(MIN_BPM).toBe(rust("MIN_BPM"));
+    expect(MAX_BPM).toBe(rust("MAX_BPM"));
+    expect(MAX_CAPTION_CHARS).toBe(rust("MAX_CAPTION_CHARS"));
+  });
+  it("the 24 keys are the Rust enum in order (serde snake_case)", () => {
+    const body = PROTOCOL.slice(PROTOCOL.indexOf("pub enum Key {"), PROTOCOL.indexOf("}", PROTOCOL.indexOf("pub enum Key {")));
+    const names = [...body.matchAll(/^\s+([A-Z][A-Za-z]+),/gm)].map((m) =>
+      m[1].replace(/(?<!^)([A-Z])/g, "_$1").toLowerCase(),
+    );
+    expect(names).toEqual([...MUSIC_KEYS]);
+    expect(keyLabel("f_sharp_minor")).toBe("F# minor");
+    expect(keyLabel("c_major")).toBe("C major");
+  });
+});
+
+describe("parseMusicArg", () => {
+  it("reads style, tempo, key, length and variants; unknown words stay style", () => {
+    const a = parseMusicArg("deep house 122 bpm warm a minor 2:30 x3 chillig");
+    expect(a).toMatchObject({ style: "deep house warm chillig", bpm: 122, key: "a_minor", durationS: 150, variants: 3, mode: "text" });
+    expect(parseMusicArg("lofi 90bpm").bpm).toBe(90);
+  });
+  it("knows German and short key names", () => {
+    expect(parseMusicArg("x a-moll").key).toBe("a_minor");
+    expect(parseMusicArg("x es-dur").key).toBe("d_sharp_major");
+    expect(parseMusicArg("x fis-moll").key).toBe("f_sharp_minor");
+    expect(parseMusicArg("x h-dur").key).toBe("b_major");
+    expect(parseMusicArg("x b-dur").key).toBe("a_sharp_major");
+    expect(parseMusicArg("x am").key).toBe("a_minor");
+    expect(parseMusicArg("x c#m").key).toBe("c_sharp_minor");
+    expect(parseMusicArg("x f# major").key).toBe("f_sharp_major");
+    expect(parseMusicArg("x eb minor").key).toBe("d_sharp_minor");
+  });
+  it("lengths in several spellings, clamped to 10–150 s", () => {
+    expect(durationOf("90s")).toBe(90);
+    expect(durationOf("2min")).toBe(120);
+    expect(durationOf("1,5min")).toBe(90);
+    expect(durationOf("2:30")).toBe(150);
+    const a = parseMusicArg("ambient 5min");
+    expect(a.durationS).toBe(150);
+    expect(a.clamped).toContain("length");
+  });
+  it("variants outside 2–4 are clamped and flagged", () => {
+    const a = parseMusicArg("techno x5");
+    expect(a.variants).toBe(4);
+    expect(a.clamped).toContain("variants");
+    expect(parseMusicArg("techno x1").variants).toBe(2);
+    expect(parseMusicArg("x 300 bpm").bpm).toBe(220);
+  });
+  it("detects file modes and the library", () => {
+    expect(parseMusicArg("--like ~/Desktop/ref song.wav")).toMatchObject({ mode: "like", path: "~/Desktop/ref song.wav" });
+    expect(parseMusicArg("warm --meta /tmp/a.mp3")).toMatchObject({ mode: "meta", path: "/tmp/a.mp3", style: "warm" });
+    expect(parseMusicArg("~/a.wav dark")).toMatchObject({ mode: "like", path: "~/a.wav", style: "dark" });
+    expect(parseMusicArg("library").library).toBe(true);
+    expect(parseMusicArg("Bibliothek").library).toBe(true);
+    // A word that only looks like a note stays style.
+    expect(parseMusicArg("a song about the sea").style).toBe("a song about the sea");
+  });
+});
+
+describe("estimate, waveform, job events", () => {
+  it("load + variants × (fixed cost + length × slope), measured values win", () => {
+    // Spike: 150-s variants took ~124 s each after a ~20-s load.
+    expect(estimateSeconds(2, 150, null)).toBe(Math.round(20 + 2 * (25 + 150 * 0.66)));
+    expect(estimateSeconds(3, 60, { last_slope: 0.5, last_load_s: 30, variant_overhead_s: 25 })).toBe(30 + 3 * (25 + 30));
+    expect(estimateSeconds(2, 10, { last_slope: null, last_load_s: 0, variant_overhead_s: 25 })).toBe(Math.round(20 + 2 * (25 + 6.6)));
+  });
+  it("draws one vertical line per peak pair inside the box", () => {
+    const d = waveformPath([[-1, 1], [0, 0]], 100, 40);
+    expect(d).toBe("M25.00 0.00V40.00M75.00 20.00V20.50");
+    expect(waveformPath([], 100, 40)).toBe("");
+  });
+  it("progress makes a job running, done moves it to recent", () => {
+    const j = { id: "a", state: "running" } as MusicJob;
+    let v = applyJobEvent(null, j, false);
+    expect(v.running?.id).toBe("a");
+    v = applyJobEvent(v, { ...j, state: "done" }, true);
+    expect(v.running).toBeNull();
+    expect(v.recent[0].state).toBe("done");
+  });
+  it("generate is blocked without a style, under critical pressure, on a full disk", () => {
+    const ready = { ...st(), setup: { state: "ready" } } as MusicStatus;
+    expect(generateBlock(ready, "lofi")).toBeNull();
+    expect(generateBlock(ready, "  ")).toBe("music.form.empty_style");
+    expect(generateBlock({ ...ready, pressure: 4 }, "lofi")).toBe("music.err.memory_critical");
+    expect(generateBlock({ ...ready, free_bytes: 1 }, "lofi")).toBe("music.err.disk_low");
+    expect(generateBlock(st(), "lofi")).toBe("music.form.not_ready");
   });
 });

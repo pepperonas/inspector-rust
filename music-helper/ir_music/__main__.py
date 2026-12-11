@@ -48,7 +48,14 @@ def main(argv=None):
         if a.mode == "probe":
             from . import probe
             return probe.run(send)
-        # generate (stage 2) and analyze (stage 3) arrive in later versions.
+        if a.mode == "generate":
+            from . import generate
+            try:
+                return generate.run(send, cmd)
+            except generate.JobError as e:
+                send(protocol.error(e.sentinel))
+                return 1
+        # analyze arrives in a later version.
         send(protocol.error("music.not_implemented"))
         return 2
     except Exception as e:  # noqa: BLE001 - every failure becomes a sentinel

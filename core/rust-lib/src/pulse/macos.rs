@@ -36,6 +36,20 @@ pub(crate) fn pressure_level() -> Option<u8> {
     sysctl_raw::<c_int>("kern.memorystatus_vm_pressure_level").map(|v| v.clamp(0, 255) as u8)
 }
 
+/// `phys_footprint` of one process (the number Activity Monitor calls
+/// "Memory"), read with the same `proc_pid_rusage` V4 call as the process
+/// scan. `None` when the process is gone or not readable.
+pub(crate) fn footprint_of(pid: i32) -> Option<u64> {
+    if pid <= 0 {
+        return None;
+    }
+    // SAFETY: a zeroed rusage_info_v4 is valid; flavor V4 matches the struct
+    // passed, and it is only read when the call returns 0.
+    let mut ri: libc::rusage_info_v4 = unsafe { std::mem::zeroed() };
+    let rc = unsafe { libc::proc_pid_rusage(pid, libc::RUSAGE_INFO_V4, &mut ri as *mut _ as *mut libc::rusage_info_t) };
+    (rc == 0).then_some(ri.ri_phys_footprint)
+}
+
 #[derive(Default, Clone, Copy)]
 #[repr(C)]
 struct XswUsage {

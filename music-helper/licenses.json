@@ -91,6 +91,12 @@
   "source": "License"
  },
  {
+  "name": "hatchling",
+  "version": "1.33.0",
+  "licence": "MIT",
+  "source": "License-Expression"
+ },
+ {
   "name": "hf-xet",
   "version": "1.8.2",
   "licence": "Apache-2.0",
@@ -218,6 +224,12 @@
   "source": "License-Expression"
  },
  {
+  "name": "pathspec",
+  "version": "1.1.1",
+  "licence": "MPL-2.0",
+  "source": "Classifier"
+ },
+ {
   "name": "pillow",
   "version": "13.0.0",
   "licence": "MIT-CMU",
@@ -228,6 +240,12 @@
   "version": "4.14.10",
   "licence": "MIT",
   "source": "License-Expression"
+ },
+ {
+  "name": "pluggy",
+  "version": "1.7.0",
+  "licence": "MIT",
+  "source": "License"
  },
  {
   "name": "pooch",
@@ -322,6 +340,12 @@
   "source": "Classifier"
  },
  {
+  "name": "tomlkit",
+  "version": "0.15.3",
+  "licence": "MIT",
+  "source": "License-Expression"
+ },
+ {
   "name": "torch",
   "version": "2.10.0",
   "licence": "BSD-3-Clause",
@@ -344,6 +368,12 @@
   "version": "4.57.6",
   "licence": "Apache-2.0",
   "source": "License"
+ },
+ {
+  "name": "trove-classifiers",
+  "version": "2026.9.21.13",
+  "licence": "Apache-2.0",
+  "source": "Classifier"
  },
  {
   "name": "typing-extensions",

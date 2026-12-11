@@ -361,8 +361,15 @@ impl Control {
     pub const fn new() -> Self {
         Control { cancel: AtomicBool::new(false), child: AtomicU32::new(0) }
     }
-    fn cancelled(&self) -> bool {
+    pub fn cancelled(&self) -> bool {
         self.cancel.load(Ordering::SeqCst)
+    }
+    /// SIGKILL to the child's process group at once.
+    pub fn stop_child_now(&self) {
+        let pid = self.child.load(Ordering::SeqCst);
+        if pid != 0 {
+            signal_group(pid, 9);
+        }
     }
     /// SIGTERM to the child's process group, SIGKILL 2 s later.
     pub fn stop_child(&self) {
@@ -654,8 +661,26 @@ fn install_acestep(l: &Layout, ctl: &Control, report: Report) -> Result<(), Stri
     download(&pin(ACESTEP_PIN, "url")?, &tgz, &pin(ACESTEP_PIN, "sha256")?, size, ctl, report)?;
     let py = l.python().to_string_lossy().into_owned();
     let tgz_s = tgz.to_string_lossy().into_owned();
-    uv_cmd(l, ctl, &["pip", "install", "--python", &py, "--no-deps", &tgz_s]).map_err(|e| err_or("music.acestep_failed", e))?;
+    let args = local_install_args(&py, &tgz_s, false);
+    let argv: Vec<&str> = args.iter().map(String::as_str).collect();
+    uv_cmd(l, ctl, &argv).map_err(|e| err_or("music.acestep_failed", e))?;
     std::fs::write(l.marker(".ir-env"), env_marker()).map_err(|_| "music.acestep_failed".to_string())
+}
+
+/// `uv pip install` of a local source (the ACE-Step tarball, the helper copy).
+/// **Nothing is fetched here:** `--no-build-isolation` builds with the
+/// hatchling/setuptools that the hash-locked packages step already installed
+/// into the venv (otherwise uv would download the build backends unhashed),
+/// `--no-index` forbids any index lookup, `--no-deps` keeps the dependency set
+/// exactly the lock's.
+pub fn local_install_args(python: &str, source: &str, reinstall: bool) -> Vec<String> {
+    let mut a: Vec<String> =
+        ["pip", "install", "--python", python, "--no-deps", "--no-build-isolation", "--no-index"].map(String::from).to_vec();
+    if reinstall {
+        a.push("--reinstall".into());
+    }
+    a.push(source.into());
+    a
 }
 
 /// Copies the helper out of the (signed, read-only) bundle first: building it
@@ -667,8 +692,9 @@ fn install_helper(l: &Layout, ctl: &Control) -> Result<(), String> {
     copy_tree(&src, &copy).map_err(|_| "music.helper_failed".to_string())?;
     let py = l.python().to_string_lossy().into_owned();
     let copy_s = copy.to_string_lossy().into_owned();
-    uv_cmd(l, ctl, &["pip", "install", "--python", &py, "--no-deps", "--reinstall", &copy_s])
-        .map_err(|e| err_or("music.helper_failed", e))?;
+    let args = local_install_args(&py, &copy_s, true);
+    let argv: Vec<&str> = args.iter().map(String::as_str).collect();
+    uv_cmd(l, ctl, &argv).map_err(|e| err_or("music.helper_failed", e))?;
     let _ = std::fs::remove_dir_all(&copy);
     std::fs::write(l.marker(".ir-helper"), super::helper_version()).map_err(|_| "music.helper_failed".to_string())
 }
@@ -985,6 +1011,28 @@ mod tests {
             assert_eq!(v["step"], s.id());
             assert!(list.contains(&format!("\"{}\"", s.id())), "lib/music.ts lacks step {}", s.id());
         }
+    }
+
+    #[test]
+    fn local_installs_fetch_nothing_and_build_with_the_locked_backends() {
+        for reinstall in [false, true] {
+            let a = local_install_args("/env/bin/python", "/src/x.tar.gz", reinstall);
+            assert!(a.iter().any(|x| x == "--no-build-isolation"), "build backends must come from the lock: {a:?}");
+            assert!(a.iter().any(|x| x == "--no-index"), "no index lookup: {a:?}");
+            assert!(a.iter().any(|x| x == "--no-deps"), "{a:?}");
+            assert!(!a.iter().any(|x| x.contains("index-url") || x.starts_with("http")), "{a:?}");
+            assert_eq!(a.last().map(String::as_str), Some("/src/x.tar.gz"));
+        }
+        // Both build backends are hash-locked (ACE-Step: hatchling, ir_music: setuptools).
+        let lock_pkgs: Vec<&str> = REQUIREMENTS_LOCK.lines().filter_map(|l| l.split_once("==").map(|(n, _)| n)).collect();
+        for b in ["hatchling", "setuptools"] {
+            assert!(lock_pkgs.contains(&b), "{b} is not in requirements.lock");
+        }
+        assert!(include_str!("../../../../music-helper/pyproject.toml").contains("setuptools.build_meta"));
+        // Every local install in this file goes through local_install_args.
+        let src = include_str!("setup.rs");
+        let body = &src[..src.find("#[cfg(test)]").unwrap()];
+        assert_eq!(body.matches("\"--no-deps\"").count(), 1, "a second hand-written install argv");
     }
 
     #[test]

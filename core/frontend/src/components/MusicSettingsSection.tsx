@@ -88,7 +88,7 @@ export function MusicSettingsSection() {
         <div className="flex flex-wrap items-center gap-3 text-[12px]" data-testid="music-settings-state">
           <span>{stateText}</span>
           <span className="text-[var(--color-muted)]">
-            {t("music.settings.env_used")}: {bytes(status.env_bytes)} · {t("music.settings.weights_used")}: {bytes(status.weights_bytes)}
+            {t("music.settings.env_used")}: {bytes(status.env_bytes)} · {t("music.settings.weights_used")}: {bytes(status.weights_bytes)} · {t("music.settings.library_used")}: {bytes(status.library_bytes)}
           </span>
         </div>
       </Row>

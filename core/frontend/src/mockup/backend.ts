@@ -961,6 +961,27 @@ function mockPicture(): string {
   return c.toDataURL("image/png");
 }
 
+// Invented music jobs (no real audio: the paths point nowhere).
+const MUSIC_PEAKS = (seed: number): [number, number][] =>
+  Array.from({ length: 400 }, (_, i) => {
+    const a = 0.25 + 0.55 * Math.abs(Math.sin(i / 9 + seed)) * (0.6 + 0.4 * Math.sin(i / 37));
+    return [-a, a * 0.95];
+  });
+const MUSIC_JOB = {
+  id: "m20261211-140322-a3f9",
+  job: { job_id: "m20261211-140322-a3f9", caption: "deep house warm chilled rhodes", bpm: 122, key: "a_minor", time_signature: 4, duration_s: 60, seeds: [418230, 90211, 733012], steps: 8 },
+  mode: "text", state: "done", phase: null, progress: 1,
+  variants: [418230, 90211, 733012].map((seed, i) => ({
+    index: i, seed, state: "done", file: `v${i}.wav`, path: `/mock/music/library/m20261211-140322-a3f9/v${i}.wav`,
+    duration_s: 60, gen_ms: [49_800, 51_200, 50_400][i], peaks: MUSIC_PEAKS(i + 1),
+  })),
+  error: null, message: null, created_ms: NOW - 600_000, started_ms: NOW - 590_000, finished_ms: NOW - 420_000, load_ms: 19_400,
+};
+const MUSIC_STATUS = {
+  supported: true, setup: { state: "ready" }, free_bytes: 41 * GB, pressure: 1, reserve_bytes: 4_500_000_000,
+  env_bytes: 805_000_000, weights_bytes: 6_340_000_000, library_bytes: 31_000_000, last_slope: 0.66, last_load_s: 19.4, variant_overhead_s: 25,
+};
+
 export function handle(cmd: string, args: Record<string, unknown>): unknown {
   switch (cmd) {
     // ── screenshot editor ─────────────────────────────────────────────
@@ -1372,6 +1393,11 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
         fetched_ms: GH_NOW,
       };
     case "get_github_config": return { auto_refresh: true, interval_h: 1, private_repos: false };
+    case "music_status": return MUSIC_STATUS;
+    case "music_jobs": return { running: null, waiting: [], recent: [MUSIC_JOB] };
+    case "music_generate": return "m20261211-141000-0001";
+    case "music_cancel": return null;
+    case "music_library": return [];
     case "speedtest_running": return false;
     case "speedtest_run": return SPEED_RUNS[0];
     case "speedtest_history": return SPEED_RUNS;

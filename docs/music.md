@@ -1,13 +1,14 @@
 # `music` — licence-safe music generation
 
-`music <style>` (alias `musik`) will generate a new **instrumental** track
+`music <style>` (alias `musik`) generates new **instrumental** tracks
 locally on Apple Silicon with ACE-Step 1.5 — no cloud, no upload, no licence
 fees. Design: `docs/superpowers/specs/2026-12-11-music-design.md`; plan:
 `docs/superpowers/plans/2026-12-11-music.md`.
 
-**Status (v0.297.0, stage 1 of 5):** the engine is set up on first use and
-checked. Generating tracks (stage 2), template files and the similarity check
-(stage 3), export with loudness, loops and licence receipt (stage 4) follow.
+**Status (v0.298.0, stage 2 of 5):** the engine is set up on first use and
+checked; **text mode works** — a style text gives 2–4 variants side by side.
+Template files and the similarity check (stage 3), export with loudness,
+loops and licence receipt (stage 4) follow.
 
 ## Use
 
@@ -19,9 +20,38 @@ setup continues where it stopped on the next start (downloads resume with an
 HTTP Range request). At the end a probe confirms that PyTorch sees the Apple
 GPU (MPS) and no CUDA.
 
-Settings → Music generation shows the state and the space the environment and
-the weights use, and removes the environment again (two clicks; the weights
-stay).
+Once the engine is ready the panel shows the **form**. Typing fills it:
+
+| You type | Becomes |
+|---|---|
+| free text | the style (genre, mood, instruments) |
+| `122 bpm`, `122bpm` | tempo (40–220) |
+| `a minor`, `am`, `c#m`, `f# major`, `eb min`, `a-moll`, `es-dur`, `h-dur` | key (German `b` = B♭, `h` = B) |
+| `90s`, `2:30`, `2min`, `1,5min` | length (10–150 s) |
+| `x3` | variants (2–4) |
+| `--like <file>`, `--meta <file>`, a bare audio path | file modes — **next version**; this version uses only the style text and says so |
+| `library` / `bibliothek` first | the library view — later version |
+
+Values outside the ranges are clamped and the panel says so. The fields can be
+edited in the panel; Enter (in the search bar or a field) or **Generate**
+starts the job — **nothing runs while typing**, and one Enter is one job
+(handled once per signal, a remount repeats nothing). The estimate is
+`20 s + variants × length × RTF` with the last measured real-time factor
+(0.85 until the first job).
+
+While the job runs the panel shows the phase (loading the model, generating,
+decoding, writing) and an overall progress bar that never runs backwards;
+**Cancel** stops the helper's process group (SIGTERM, SIGKILL after 2 s) and
+removes unfinished files. The job keeps running when the popup closes — a
+toast says when it is done. Up to three jobs wait in a queue. Finished
+variants sit **side by side** (2–4 columns), each with a waveform (min/max
+pairs computed by the helper), a player (no autoplay), the seed, generation
+time and real-time factor. **Same seeds again** repeats the job with identical
+parameters.
+
+Settings → Music generation shows the state and the space the environment,
+the weights and the library use, and removes the environment again (two
+clicks; the weights stay).
 
 Apple Silicon only (`music::supported()`); on Intel Macs, Windows and Linux
 the IPCs answer `music.unsupported` and the command does not appear.
@@ -35,6 +65,8 @@ the IPCs answer `music.unsupported` and the command does not appear.
 | Environment (venv) | `…/music/env/` | ~0.85 GB |
 | ACE-Step source tarball | `…/music/src/` | 8 MB |
 | Setup log | `…/music/logs/setup-<date>.log` | small |
+| Helper logs (torch is loud) | `…/music/logs/helper-<date>.log`, newest 7 kept | small |
+| Library | `…/music/library/<job_id>/v<i>.wav` + table `music_variants` in history.db | capped at 1.5 GB |
 | Weights | `~/Library/Application Support/InspectorRust/models/music/checkpoints` | 6.34 GB (5.9 GiB) |
 
 Download on a fresh Mac: ~0.5 GB (uv, Python, wheels) plus 6.34 GB of weights.
@@ -51,7 +83,8 @@ other packages by editing its bundle:
 
 - `uv.pin` — uv 0.7.15, release tarball sha256.
 - `requirements.lock` — the environment, `uv pip compile --generate-hashes`,
-  installed with `--require-hashes` (61 packages, torch 2.10.0).
+  installed with `--require-hashes` (66 packages, torch 2.10.0, including the
+  build backends hatchling and setuptools).
   `requirements.in` is the frozen tested set it was compiled from.
 - `acestep.pin` — ACE-Step 1.5 @ `ca1e85fe…`, GitHub archive tarball sha256;
   installed with `--no-deps`.
@@ -69,9 +102,39 @@ downloaded again. A verified marker (`models/music/.ir-weights-verified`,
 path/size/mtime) spares the hash on later checks; a touched file is hashed
 again.
 
-Two build backends are fetched by uv without a hash (hatchling for the
-ACE-Step tarball, setuptools for `ir_music`); they build packages and are not
-part of the runtime environment.
+**Nothing unpinned runs during setup** (since v0.298.0): the build backends
+(hatchling for the ACE-Step tarball, setuptools for `ir_music`) are in the
+hash-locked `requirements.lock`, and both local packages are installed with
+`--no-deps --no-build-isolation --no-index`, so uv builds them with the locked
+backends from the venv and never asks an index (`local_install_args`, pinned
+by `local_installs_fetch_nothing_and_build_with_the_locked_backends`). Until
+v0.297.0 uv fetched the backends without a hash (security review finding).
+
+## How a job runs
+
+1. `music_generate` builds the `GenerateJob` (random seeds in `0..2^31` unless
+   "same seeds again" sends the old ones), validates it and checks the start
+   guards: **≥ 4.5 GB free** (`music.disk_low`), memory pressure **not
+   critical** (`music.memory_critical`; "warn" starts with a visible note),
+   **no transcription** running (`music.transcribe_busy`) and no setup. Up to
+   three jobs wait (`music.queue_full`); the worker `ir-music` checks the
+   guards again when it starts a job.
+2. The job folder `music/library/<job_id>/` becomes the helper's working
+   directory; `client::spawn_generate` starts
+   `env/bin/python -I -m ir_music --mode generate` in its own process group and
+   sends the one job line. The helper loads the model once, generates the
+   variants one after another (batch size 1, `torch.mps.empty_cache()` between
+   them), writes `v<i>.wav` (PCM 24-bit, 48 kHz, stereo, via `.part` + rename)
+   and exits — the exit frees the model.
+3. A watchdog checks every 0.5 s: free disk **under 3 GB** stops the job
+   (`music.disk_abort`), a helper phys_footprint **over 14 GB** too
+   (`music.footprint_abort`). Critical pressure during a run is expected and
+   no reason to stop.
+4. Each finished variant goes into the library table at once. At the end
+   unfinished files are removed, the library is pruned to 1.5 GB (oldest jobs
+   without a star first; never the job that just ran), the job's speed is
+   stored for the next estimate, and `music-done` fires (plus a toast when the
+   popup is closed).
 
 ## The helper protocol
 
@@ -92,14 +155,23 @@ pinned by `generate_job_has_exactly_the_allowed_fields`,
 `generate_job_rejects_audio_and_path_fields`,
 `generate_job_source_has_no_path_or_audio_types`). A `--mode generate`
 process accepts only the generate command (`music.wrong_command` otherwise).
-Stage 2 adds a source pin on `generate.py` (text2music only, no
-`reference_audio`/`src_audio`, DCW off).
+`generate.py` builds `GenerationParams` with explicit `task_type="text2music"`,
+`reference_audio=None`, `src_audio=None`, `audio_codes=""`,
+`lyrics="[Instrumental]"`, `instrumental=True`, `thinking=False`, every
+`use_cot_*=False` and `dcw_enabled=False`, then `assert`s them; it reads the job
+only through the allowed field names and refuses a job with any other field
+(`music.bad_job`) or without `HF_HUB_OFFLINE=1` (`music.not_offline`). The
+Rust test `generate_py_is_text_to_music_only` reads the source and pins all of
+it (and forbids `"cover"`, `"repaint"`, `"lego"`, `"extract"`, `"complete"`,
+`use_mlx_dit=True`, `dcw_enabled=True`). The app starts a generation process
+only through `client::spawn_generate(layout, &GenerateJob, out_dir, control)`
+(pinned: nothing template-like in its signature, one command sent).
 
 **DCW:** ACE-Step turns DCW (wavelet correction, needs `pytorch-wavelets`) on
 by default for turbo models (`dcw_enabled=None` resolves to `is_turbo`). The
-environment does not install `pytorch-wavelets`, and stage 2's `generate.py`
-must pass `dcw_enabled=False` explicitly (the spike ran with DCW on, so stage 2
-listens again).
+environment does not install `pytorch-wavelets`, and `generate.py` passes
+`dcw_enabled=False` explicitly. The spike ran with DCW on, so the DCW-off sound
+is new — part of the listening check.
 
 **Note in the app:** AI-generated music is most likely not protected by
 copyright in Germany/the EU under current law. You may use it, also
@@ -199,6 +271,25 @@ CC0-1.0, HPND, LGPL only as an unmodified library), and `audiocraft`,
 | Peak phys_footprint | ≈ 11.5 GB |
 | Memory pressure | critical in every run, no crash |
 
+## Measured (stage 2, M1 Pro 16 GB, live test)
+
+`music_live_generate`: one job of 2 × 10 s ("deep house, warm, chilled, rhodes
+chords, soft kick", 122 BPM, A minor), then seed 1 again in a second process.
+
+| | |
+|---|---|
+| Model load | ≈ 20–33 s per job |
+| One 10-s variant | 22.8–36.6 s generation (RTF 2.3–3.7 — short tracks are dominated by a fixed cost) |
+| Job of 2 × 10 s | 75–108 s end to end |
+| Peak phys_footprint | 10.3 GB |
+| Same seed, second process | correlation **1.0000** (identical RMS to four decimals) — here the result was reproducible; MPS does not guarantee it |
+| Output | 48 kHz, stereo, 24-bit, RMS 0.077–0.083, no NaN |
+
+The estimate is therefore `load + variants × (25 s + length × slope)` with
+the last measured load time and slope (start: 20 s and 0.66, from the
+spike's 150-s variants at ~124 s) instead of a single real-time factor, which
+would make a 150-s estimate four times too long after a 10-s job.
+
 ## Non-goals
 
 No cloud, no upload, no vocals, no DAW editor, no stem separation, no
@@ -209,6 +300,11 @@ a new measurement, no Windows/Linux/Intel.
 
 - Helper protocol by hand: `IR_MUSIC_HELPER_DIR=$PWD/music-helper` points the
   app at the repo copy; `IR_MUSIC_UV` at another uv.
+- Live generation (one live test at a time, never next to a build; needs
+  normal memory pressure and 8 GB free):
+  `IR_MUSIC_TEST_ROOT=<root> IR_MUSIC_LIVE_OUT=<dir> cargo test -p inspector-rust-core --lib music_live_generate -- --ignored --nocapture --test-threads=1`
+  (`IR_MUSIC_LIVE_ONCE=1` skips the same-seed rerun). Also runs
+  `music_live_generate_refuses_analyze`.
 - Probe against an existing environment:
   `cargo test -p inspector-rust-core --lib music_live_setup_probe -- --ignored --nocapture`.
 - Re-audit after a lock change: install the lock into a scratch env, then

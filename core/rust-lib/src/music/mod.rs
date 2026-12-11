@@ -16,7 +16,12 @@
 //! embedded here with `include_str!`, so an installed app can't be pointed at
 //! other packages by editing files in its bundle.
 
+pub mod client;
+pub mod guards;
 pub mod ipc;
+pub mod job;
+pub mod library;
+pub mod queue;
 /// Only tests read it (the audit is checked, not shown).
 #[cfg(test)]
 pub mod licences;
@@ -128,6 +133,109 @@ mod tests {
     const PROTOCOL_PY: &str = include_str!("../../../../music-helper/ir_music/protocol.py");
     const MAIN_PY: &str = include_str!("../../../../music-helper/ir_music/__main__.py");
     const PROBE_PY: &str = include_str!("../../../../music-helper/ir_music/probe.py");
+    const GENERATE_PY: &str = include_str!("../../../../music-helper/ir_music/generate.py");
+
+    /// Code lines only (comments and the docstring would otherwise satisfy or
+    /// trip the pins with prose).
+    fn code(src: &str) -> String {
+        let mut out = String::new();
+        let mut in_doc = false;
+        for line in src.lines() {
+            let t = line.trim();
+            if t.starts_with("\"\"\"") {
+                let closes = t.len() > 3 && t.ends_with("\"\"\"");
+                if !closes {
+                    in_doc = !in_doc;
+                }
+                continue;
+            }
+            if in_doc || t.starts_with('#') {
+                continue;
+            }
+            out.push_str(line.split(" #").next().unwrap_or(""));
+            out.push('\n');
+        }
+        out
+    }
+
+    /// The legal core on the Python side: text to music only, no reference or
+    /// source audio, no audio codes, no language model, DCW off, offline.
+    #[test]
+    fn generate_py_is_text_to_music_only() {
+        let c = code(GENERATE_PY);
+        for line in [
+            "task_type=\"text2music\",",
+            "reference_audio=None,",
+            "src_audio=None,",
+            "audio_codes=\"\",",
+            "lyrics=\"[Instrumental]\",",
+            "instrumental=True,",
+            "thinking=False,",
+            "use_cot_metas=False,",
+            "use_cot_caption=False,",
+            "use_cot_language=False,",
+            "dcw_enabled=False,",
+            "assert p.task_type == \"text2music\" and p.reference_audio is None and p.src_audio is None and not p.audio_codes",
+            "assert p.dcw_enabled is False",
+            "use_mlx_dit=False",
+            "save_dir=None",
+            "HF_HUB_OFFLINE",
+        ] {
+            assert!(c.contains(line), "generate.py lacks `{line}`");
+        }
+        for field in ["reference_audio=", "src_audio="] {
+            for (i, _) in c.match_indices(field) {
+                assert!(c[i + field.len()..].starts_with("None"), "generate.py passes a non-None {field}");
+            }
+        }
+        for bad in [
+            "\"cover\"",
+            "\"repaint\"",
+            "\"lego\"",
+            "\"extract\"",
+            "\"complete\"",
+            "use_mlx_dit=True",
+            "dcw_enabled=True",
+            "dcw_enabled=None",
+            "audio_cover_strength",
+            "thinking=True",
+        ] {
+            assert!(!c.contains(bad), "generate.py contains `{bad}`");
+        }
+        assert_eq!(c.matches("task_type=").count(), 1, "one task_type assignment");
+        // The job is read only through the allowed field names.
+        let allowed = ["job_id", "caption", "bpm", "key", "time_signature", "duration_s", "seeds", "steps"];
+        for (i, _) in c.match_indices("job[\"") {
+            let rest = &c[i + 5..];
+            let name = &rest[..rest.find('"').unwrap()];
+            assert!(allowed.contains(&name), "generate.py reads job field `{name}`");
+        }
+        assert!(c.contains("protocol.GENERATE_JOB_FIELDS"), "the job must be checked against the allowed set");
+    }
+
+    /// `Key::as_acestep` and the helper's KEYS table agree for all 24 keys,
+    /// and every spelling is one ACE-Step accepts (`VALID_KEYSCALES`).
+    #[test]
+    fn keys_match_the_helper_table_and_acestep_spelling() {
+        let mut seen = 0;
+        for k in music_protocol::Key::ALL {
+            let name = serde_json::to_value(k).unwrap().as_str().unwrap().to_string();
+            let spelled = k.as_acestep();
+            assert!(
+                GENERATE_PY.contains(&format!("\"{name}\": \"{spelled}\"")),
+                "generate.py KEYS lacks {name} -> {spelled}"
+            );
+            let (note, mode) = spelled.split_once(' ').unwrap();
+            assert!(["major", "minor"].contains(&mode));
+            let mut ch = note.chars();
+            assert!("ABCDEFG".contains(ch.next().unwrap()));
+            assert!(matches!(ch.as_str(), "" | "#"), "{spelled}");
+            seen += 1;
+        }
+        assert_eq!(seen, 24);
+        assert_eq!(music_protocol::Key::FSharpMinor.as_acestep(), "F# minor");
+        assert_eq!(music_protocol::Key::ASharpMajor.as_acestep(), "A# major");
+    }
     const EN: &str = include_str!("../../../frontend/src/locales/en.json");
     const DE: &str = include_str!("../../../frontend/src/locales/de.json");
 
@@ -216,8 +324,14 @@ mod tests {
             include_str!("ipc.rs"),
             include_str!("licences.rs"),
             include_str!("../../../../music-protocol/src/lib.rs"),
+            include_str!("client.rs"),
+            include_str!("guards.rs"),
+            include_str!("job.rs"),
+            include_str!("library.rs"),
+            include_str!("queue.rs"),
             MAIN_PY,
             PROBE_PY,
+            GENERATE_PY,
         ] {
             names.extend(sentinels(src));
         }

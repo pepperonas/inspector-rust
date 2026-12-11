@@ -195,7 +195,17 @@ pub fn smart_stem(meta: &MediaMeta) -> Option<String> {
         }
     }
 
-    let (artist, track) = if !meta.artist.trim().is_empty() && !meta.track.trim().is_empty() {
+    // ⚠️ SoundCloud's "music metadata" is no metadata: yt-dlp fills `artist`
+    // with the uploader and `track` with the title. Taking it would name a
+    // label's upload `Label - Artist - Track`; the title split below is the
+    // real source there. Real music metadata (YouTube Music, a Topic channel)
+    // differs from uploader + title and keeps winning.
+    let mirrored = meta.artist.trim().eq_ignore_ascii_case(meta.uploader.trim())
+        && meta.track.trim() == meta.title.trim();
+    let (artist, track) = if !mirrored
+        && !meta.artist.trim().is_empty()
+        && !meta.track.trim().is_empty()
+    {
         // Music metadata is the cleanest source; editions still come from the
         // title, but skip any already contained in the track name.
         let track = meta.track.trim().to_string();
@@ -375,6 +385,24 @@ mod tests {
         assert_eq!(strip_id_suffix("Song [not an id!]"), "Song [not an id!]");
         assert_eq!(strip_id_suffix("Song [ab]"), "Song [ab]"); // too short
         assert_eq!(strip_id_suffix("Song"), "Song");
+    }
+
+    #[test]
+    fn soundcloud_metadata_that_only_mirrors_the_upload_is_ignored() {
+        // What yt-dlp reports for the user's SoundCloud link (2026-12-11):
+        // artist = uploader, track = title.
+        let t = "RAWAX-S016.1 -  Saktu - Carretera de las Aguas EP";
+        let m = meta("DBH-Music", t, t, "DBH-Music", "");
+        assert_eq!(
+            smart_stem(&m).as_deref(),
+            Some("RAWAX-S016.1 - Saktu - Carretera de las Aguas EP")
+        );
+        // A plain title without a separator → uploader becomes the artist.
+        let m2 = meta("Some Artist", "Night Drive", "Night Drive", "Some Artist", "");
+        assert_eq!(smart_stem(&m2).as_deref(), Some("Some Artist - Night Drive"));
+        // Real music metadata (differs from uploader/title) still wins.
+        let m3 = meta("Rick Astley", "Never Gonna Give You Up", "Never Gonna Give You Up", "Rick Astley - Topic", "");
+        assert_eq!(smart_stem(&m3).as_deref(), Some("Rick Astley - Never Gonna Give You Up"));
     }
 
     #[test]

@@ -1,6 +1,6 @@
 /**
  * Detect a downloadable social-media URL (YouTube / Instagram / TikTok /
- * Facebook / Dailymotion / X / ZDF) in a string — a clip's text or the search query. Pure; mirrors the
+ * Facebook / Dailymotion / X / ZDF / SoundCloud) in a string — a clip's text or the search query. Pure; mirrors the
  * Rust `social_dl::detect_platform`. Used to surface a download suggestion in
  * the preview.
  */
@@ -12,7 +12,8 @@ export type SocialPlatform =
   | "facebook"
   | "dailymotion"
   | "x"
-  | "zdf";
+  | "zdf"
+  | "soundcloud";
 
 export interface SocialTarget {
   platform: SocialPlatform;
@@ -27,6 +28,7 @@ const LABELS: Record<SocialPlatform, string> = {
   dailymotion: "Dailymotion",
   x: "X",
   zdf: "ZDF",
+  soundcloud: "SoundCloud",
 };
 
 export function platformLabel(p: SocialPlatform): string {
@@ -56,7 +58,43 @@ export function detectSocial(text: string): SocialTarget | null {
   if (matchesHost("x.com") || matchesHost("twitter.com")) return { platform: "x", url };
   // ZDF Mediathek + zdfheute articles with an embedded player.
   if (matchesHost("zdf.de") || matchesHost("zdfheute.de")) return { platform: "zdf", url };
+  // www./m. and the `on.soundcloud.com` share links. The share sheet appends
+  // `?si=…&utm_…`; it is dropped so the same track is the same URL (cache key).
+  if (matchesHost("soundcloud.com")) return { platform: "soundcloud", url: cleanSoundcloudUrl(url) };
   return null;
+}
+
+/**
+ * Drop SoundCloud's share tracking (`si`, `utm_*`), keep every other
+ * parameter. Mirrors Rust `social_dl::clean_url` (which cleans again anyway).
+ */
+export function cleanSoundcloudUrl(url: string): string {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return url;
+  }
+  const keys = [...u.searchParams.keys()];
+  for (const k of keys) if (k === "si" || k.startsWith("utm_")) u.searchParams.delete(k);
+  if ([...u.searchParams.keys()].length === 0) u.search = "";
+  return u.toString();
+}
+
+/** Sites with no video at all — only "Download audio" is offered. */
+export function isAudioOnly(p: SocialPlatform): boolean {
+  return p === "soundcloud";
+}
+
+/** Platforms the UI offers an audio download for. */
+export function offersAudio(p: SocialPlatform): boolean {
+  return p === "youtube" || isAudioOnly(p);
+}
+
+/** What a platform is actually downloaded as, given the chosen mode: an
+ *  audio-only site is always audio, everything else follows the choice. */
+export function downloadMode(p: SocialPlatform, chosen: "video" | "audio"): "video" | "audio" {
+  return isAudioOnly(p) ? "audio" : chosen;
 }
 
 /**
@@ -77,12 +115,14 @@ export function extractSocialLinks(text: string): SocialTarget[] {
   const seen = new Set<string>();
   for (const m of text.matchAll(/https?:\/\/[^\s<>"'`]+/gi)) {
     const url = trimUrlTail(m[0]);
-    if (!url || seen.has(url)) continue;
+    if (!url) continue;
     const hit = detectSocial(url);
     // `detectSocial` scans for the FIRST url in its input; here the input is
     // already exactly one, so a hit classifies this link and nothing else.
-    if (!hit) continue;
-    seen.add(url);
+    // ⚠️ Deduplicate on the CLASSIFIED url: a SoundCloud link shared twice
+    // carries two different `?si=` tokens and is still one track.
+    if (!hit || seen.has(hit.url)) continue;
+    seen.add(hit.url);
     out.push(hit);
   }
   return out;
@@ -113,9 +153,14 @@ function trimUrlTail(raw: string): string {
   }
 }
 
-/** True when every target is YouTube — the only platform the UI offers audio for. */
-export function allYouTube(targets: readonly SocialTarget[]): boolean {
-  return targets.length > 0 && targets.every((t) => t.platform === "youtube");
+/**
+ * True when the audio switch makes sense for a whole batch: every link can be
+ * downloaded as audio (YouTube, SoundCloud). A mixed list with a video-only
+ * site gets no switch — its SoundCloud links still come back as audio
+ * (`downloadMode`), because SoundCloud has nothing else.
+ */
+export function allAudioCapable(targets: readonly SocialTarget[]): boolean {
+  return targets.length > 0 && targets.every((t) => offersAudio(t.platform));
 }
 
 /**

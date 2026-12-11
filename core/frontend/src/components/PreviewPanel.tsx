@@ -19,11 +19,11 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { writeText as clipboardWriteText } from "@tauri-apps/plugin-clipboard-manager";
 import type { ClipEntry, ListEntry } from "../lib/types";
 import { detectSmartActions, type SmartActionKind } from "../lib/smart-actions";
-import { MetaCard, useMeta } from "./SocialMeta";
+import { MetaCard, ensureMeta, useMeta } from "./SocialMeta";
 import { ExportRow } from "./ExportRow";
 import { TrimBar } from "./TrimBar";
 import { fmtClock, fullRange, isFullRange, sectionFor, type Range } from "../lib/trim-range";
-import { detectSocial, isZdfheute, platformLabel, type SocialTarget } from "../lib/social";
+import { detectSocial, downloadMode, isAudioOnly, isZdfheute, offersAudio, platformLabel, type SocialTarget } from "../lib/social";
 import { findRepoUrl } from "../lib/repo-url";
 import { needsFullText } from "../lib/clip-text";
 import { TotpSecondsLeft } from "./TotpSecondsLeft";
@@ -1595,8 +1595,9 @@ function ImagePreview({ entryId, inline }: { entryId: number; inline: string }) 
   );
 }
 
-/** Download buttons for a detected social-media URL — video (all platforms) +
- *  audio (YouTube only). Used by the `social` preview and by clip URLs. */
+/** Download buttons for a detected social-media URL — video (all but the
+ *  audio-only sites) + audio (YouTube, SoundCloud). Used by the `social`
+ *  preview and by clip URLs. */
 /** A "schöne Animation" shown while a social-media download runs: bobbing
  *  download glyph inside two expanding MD3 accent rings, over a scrolling
  *  wavy indeterminate-progress line. Respects prefers-reduced-motion (CSS). */
@@ -1651,7 +1652,11 @@ function SocialDownloadBar({
   // undefined and the download is exactly what it was before this existed.
   const [trimOpen, setTrimOpen] = useState(false);
   const meta = useMeta(target.url);
-  const durationS = meta?.state === "ok" ? (meta.meta.duration_s ?? 0) : 0;
+  // A SoundCloud set (or track page) lists its tracks — downloaded one by one
+  // into their own folder by the lazy set component, never as one file.
+  const setMeta = meta?.state === "ok" && meta.meta.entries.length > 0 ? meta.meta : null;
+  const audioOnly = isAudioOnly(target.platform);
+  const durationS = meta?.state === "ok" && !setMeta ? (meta.meta.duration_s ?? 0) : 0;
   const [range, setRange] = useState<Range>({ start: 0, end: 0 });
   useEffect(() => {
     setRange(fullRange(durationS));
@@ -1662,13 +1667,26 @@ function SocialDownloadBar({
   const [busy, setBusy] = useState<null | "video" | "audio">(null);
   const [done, setDone] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Enter on a SoundCloud row before its metadata is known: "track or set?"
+  // decides what a download even is, so the run waits for the answer
+  // (`ensureMeta`) and then goes to the right place.
+  const [setStart, setSetStart] = useState(false);
 
   useEffect(() => {
     void socialYtdlpAvailable().then(setAvailable).catch(() => setAvailable(false));
   }, []);
 
-  const run = async (m: "video" | "audio") => {
+  const run = async (chosen: "video" | "audio") => {
     if (busy) return;
+    // SoundCloud has no video: whatever was asked for, it is audio.
+    const m = downloadMode(target.platform, chosen);
+    if (audioOnly) {
+      const known = await ensureMeta(target.url);
+      if (known.state === "ok" && known.meta.entries.length > 0) {
+        setSetStart(true);
+        return;
+      }
+    }
     setBusy(m);
     setError(null);
     setDone(null);
@@ -1682,7 +1700,13 @@ function SocialDownloadBar({
       setDone(out.split(/[/\\]/).pop() || out);
     } catch (e) {
       const msg = String(e);
-      setError(msg.includes("no_ytdlp") ? t("social.no_ytdlp") : t("common.failed_detail", { detail: msg }));
+      setError(
+        msg.includes("no_ytdlp")
+          ? t("social.no_ytdlp")
+          : msg.includes("social.set_of_sets")
+            ? t("social.set_of_sets")
+            : t("common.failed_detail", { detail: msg }),
+      );
     } finally {
       setBusy(null);
     }
@@ -1707,6 +1731,18 @@ function SocialDownloadBar({
     );
   }
   const isYt = target.platform === "youtube";
+  if (setMeta) {
+    return (
+      <Suspense fallback={null}>
+        <SocialSetDownloadLazy
+          key={setMeta.url}
+          meta={setMeta}
+          autoStart={setStart}
+          onAutoStarted={() => setSetStart(false)}
+        />
+      </Suspense>
+    );
+  }
   if (busy) {
     return (
       <DownloadAnimation
@@ -1718,7 +1754,8 @@ function SocialDownloadBar({
   // keeps the standalone "primary" look.
   const controlled = mode !== undefined;
   const videoActive = controlled ? mode === "video" : true;
-  const audioActive = controlled ? mode === "audio" : false;
+  // An audio-only site's one button is always the primary one.
+  const audioActive = audioOnly || (controlled ? mode === "audio" : false);
   const accentBtn =
     "md3-press flex flex-1 items-center justify-center gap-1.5 rounded bg-[var(--color-accent)] px-3 py-2 text-[12px] font-medium text-[var(--color-accent-fg)]";
   const outlineBtn =
@@ -1726,17 +1763,19 @@ function SocialDownloadBar({
   return (
     <div className="mt-3 flex flex-col gap-2">
       <div className="flex gap-2">
-        <button
-          onClick={() => {
-            onModeChange?.("video");
-            void run("video");
-          }}
-          className={videoActive ? accentBtn : outlineBtn}
-        >
-          <Download size={13} />
-          {t("social.download_video")}
-        </button>
-        {isYt && (
+        {!audioOnly && (
+          <button
+            onClick={() => {
+              onModeChange?.("video");
+              void run("video");
+            }}
+            className={videoActive ? accentBtn : outlineBtn}
+          >
+            <Download size={13} />
+            {t("social.download_video")}
+          </button>
+        )}
+        {offersAudio(target.platform) && (
           <button
             onClick={() => {
               onModeChange?.("audio");
@@ -1752,6 +1791,11 @@ function SocialDownloadBar({
       {isYt && controlled && (
         <div className="font-[var(--font-mono)] text-[11px] text-[var(--color-muted)]">
           {t("social.tab_hint")}
+        </div>
+      )}
+      {audioOnly && (
+        <div className="text-[11px] text-[var(--color-muted)]">
+          {t("social.audio_only_hint", { platform: platformLabel(target.platform) })}
         </div>
       )}
 
@@ -2358,6 +2402,9 @@ function RecolorToolbar({ entryId }: { entryId: number }) {
 }
 
 // Lazy: only the social-download preview shows it, and PreviewPanel ships at start-up.
+const SocialSetDownloadLazy = lazy(() =>
+  import("./SocialSetDownload").then((m) => ({ default: m.SocialSetDownload })),
+);
 const LinkGrabberLazy = lazy(() => import("./LinkGrabber").then((m) => ({ default: m.LinkGrabber })));
 
 // Lazy: only a zdfheute link ever needs it, and PreviewPanel ships at start-up.

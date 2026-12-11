@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { extractSocialLinks, allYouTube } from "./social";
+import { extractSocialLinks, allAudioCapable } from "./social";
 
 describe("extractSocialLinks", () => {
   it("includes X and legacy Twitter videos in a mixed batch, once each", () => {
@@ -11,7 +11,17 @@ describe("extractSocialLinks", () => {
       { platform: "youtube", url: "https://youtu.be/aaa" },
       { platform: "x", url: legacy },
     ]);
-    expect(allYouTube(targets)).toBe(false);
+    expect(allAudioCapable(targets)).toBe(false);
+  });
+  it("picks SoundCloud links out of a paste, tracking stripped, deduplicated", () => {
+    const text =
+      "neu: https://soundcloud.com/a/b?si=1&utm_source=clipboard, nochmal https://soundcloud.com/a/b?si=2. " +
+      "Set: https://soundcloud.com/a/sets/c und https://on.soundcloud.com/XyZ";
+    expect(extractSocialLinks(text)).toEqual([
+      { platform: "soundcloud", url: "https://soundcloud.com/a/b" },
+      { platform: "soundcloud", url: "https://soundcloud.com/a/sets/c" },
+      { platform: "soundcloud", url: "https://on.soundcloud.com/XyZ" },
+    ]);
   });
   it("finds several links across mixed separators", () => {
     const text = `
@@ -64,14 +74,19 @@ describe("extractSocialLinks", () => {
   });
 });
 
-describe("allYouTube", () => {
+describe("allAudioCapable", () => {
   it("is false for an empty list — nothing to offer audio for", () => {
-    expect(allYouTube([])).toBe(false);
+    expect(allAudioCapable([])).toBe(false);
   });
-  it("is false as soon as one link is not YouTube", () => {
-    expect(allYouTube(extractSocialLinks("https://youtu.be/a https://vm.tiktok.com/x"))).toBe(false);
+  it("is true for SoundCloud — audio is all it has", () => {
+    expect(
+      allAudioCapable(extractSocialLinks("https://youtu.be/a https://soundcloud.com/x/y")),
+    ).toBe(true);
+  });
+  it("is false as soon as one link is video-only", () => {
+    expect(allAudioCapable(extractSocialLinks("https://youtu.be/a https://vm.tiktok.com/x"))).toBe(false);
   });
   it("is true when every link is YouTube", () => {
-    expect(allYouTube(extractSocialLinks("https://youtu.be/a https://youtube.com/watch?v=b"))).toBe(true);
+    expect(allAudioCapable(extractSocialLinks("https://youtu.be/a https://youtube.com/watch?v=b"))).toBe(true);
   });
 });

@@ -22,6 +22,12 @@ export function useMeta(url: string | null) {
   return state;
 }
 
+/** Wait until one URL's metadata is known (ok or failed), fetching it once.
+ *  A SoundCloud download must know "track or set?" before it starts. */
+export function ensureMeta(url: string) {
+  return loader.ensure(url);
+}
+
 /** Queue a whole list at once (the grabber). */
 export function requestMeta(urls: readonly string[]) {
   loader.request(urls);

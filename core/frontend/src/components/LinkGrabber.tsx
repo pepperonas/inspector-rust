@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Download, ListPlus, Loader2, Music, Trash2, X } from "lucide-react";
-import { extractSocialLinks, allYouTube, platformLabel, type SocialTarget } from "../lib/social";
+import { extractSocialLinks, allAudioCapable, downloadMode, isAudioOnly, platformLabel, type SocialTarget } from "../lib/social";
+import { runSequential } from "../lib/social-batch";
 import { revealPath, setSuppressHide, socialDownload } from "../lib/ipc";
-import { MetaRow, requestMeta } from "./SocialMeta";
+import { MetaRow, ensureMeta, requestMeta } from "./SocialMeta";
 import { t, tn, useT } from "../lib/i18n";
 
 type ItemState = "pending" | "running" | "done" | "failed";
@@ -43,10 +44,10 @@ export function LinkGrabber({ seedUrl }: { seedUrl?: string }) {
   const stopRef = useRef(false);
 
   const found = useMemo(() => extractSocialLinks(text), [text]);
-  // Audio only when EVERY link is YouTube — the same promise the single-link
-  // bar above makes. yt-dlp would extract audio elsewhere too, but offering it
-  // here and not there would be two different answers to one question.
-  const audioOffered = allYouTube(found);
+  // The audio switch only when EVERY link can be audio (YouTube, SoundCloud) —
+  // the same promise the single-link bar above makes. A SoundCloud link in a
+  // mixed list still downloads as audio (`downloadMode`): it has nothing else.
+  const audioOffered = allAudioCapable(found);
   useEffect(() => {
     if (!audioOffered && mode === "audio") setMode("video");
   }, [audioOffered, mode]);
@@ -78,7 +79,30 @@ export function LinkGrabber({ seedUrl }: { seedUrl?: string }) {
       if (stopRef.current) break;
       setQueue((q) => q && q.map((it, j) => (j === i ? { ...it, state: "running" } : it)));
       try {
-        const out = await socialDownload(items[i].url, mode, false);
+        const target = items[i].target;
+        // A SoundCloud SET is many tracks: each one into the set's own folder
+        // (same rules as the preview's set download). "Track or set?" is only
+        // known from the metadata, so wait for it.
+        const known = isAudioOnly(target.platform) ? await ensureMeta(items[i].url) : null;
+        if (known?.state === "ok" && known.meta.entries.length > 0) {
+          const set = known.meta;
+          const res = await runSequential(
+            set.entries,
+            (u) => socialDownload(u, "audio", false, undefined, undefined, set.title),
+            (k, st) => {
+              if (st !== "running") return;
+              const note = t("lg.set_running", { title: set.title, i: k + 1, n: set.entries.length });
+              setQueue((q) => q && q.map((it, j) => (j === i ? { ...it, note } : it)));
+            },
+            () => stopRef.current,
+          );
+          if (res.lastOk) lastOk = res.lastOk;
+          const note = t("lg.set_note", { title: set.title, ok: res.done, n: set.entries.length });
+          const state: ItemState = res.done > 0 ? "done" : "failed";
+          setQueue((q) => q && q.map((it, j) => (j === i ? { ...it, state, note } : it)));
+          continue;
+        }
+        const out = await socialDownload(items[i].url, downloadMode(target.platform, mode), false);
         lastOk = out;
         const name = out.split(/[/\\]/).pop() || out;
         setQueue((q) => q && q.map((it, j) => (j === i ? { ...it, state: "done", note: name } : it)));

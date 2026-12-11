@@ -4145,6 +4145,11 @@ export interface SocialMeta {
   duration_s: number | null;
   thumbnail: string | null;
   description: string;
+  /** A playlist (SoundCloud set / track page): its size as the site reports
+   *  it; null for a single item. */
+  track_count: number | null;
+  /** A playlist's track URLs in order (bounded); empty for a single item. */
+  entries: string[];
 }
 
 /** Title/channel/duration/thumbnail/description for one link (yt-dlp, ~4 s). */
@@ -4258,8 +4263,10 @@ export function socialDownload(
   section?: [number, number],
   /** File name to use instead of yt-dlp's metadata (ZDF page videos). */
   title?: string,
+  /** Sub-folder of Downloads (a SoundCloud set's name). Absent = Downloads. */
+  folder?: string,
 ): Promise<string> {
-  return invoke("social_download", { url, mode, reveal, section, title });
+  return invoke("social_download", { url, mode, reveal, section, title, folder });
 }
 
 /** One video embedded on a zdfheute article. */

@@ -6,6 +6,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.296.0] — 2026-12-11
+
+### Added
+- SoundCloud downloads: a `soundcloud.com` link (also `www.`, `m.` and `on.soundcloud.com` share links) gets the download row and preview like the other platforms. SoundCloud has no video, so only "Download audio" is offered and Enter downloads the audio as M4A (SoundCloud streams AAC, so it is a remux, not a re-encode). The share tracking (`?si=…&utm_…`) is removed from the link; other parameters stay. The optional trim works for a single track.
+- SoundCloud sets: the preview shows the set's title, track count and total length and offers "Download set (N tracks)" — every track as M4A, one after another, into `~/Downloads/<Set name>/`, with "Track 3 of 12" progress. A failed track does not stop the rest, "Retry failed" re-runs only those, the popup stays open while the set runs and Finder opens once at the end. A user's track page works the same way; a page that lists playlists asks you to open one set.
+- The link grabber picks up SoundCloud links and expands sets into their tracks. The audio switch is offered when every link can be audio (YouTube, SoundCloud); SoundCloud always comes back as audio, also in a video batch.
+
+### Fixed
+- A SoundCloud upload was named `Uploader - Artist - Track`: yt-dlp reports the uploader as artist and the title as track there. When those fields only mirror the upload, the name now comes from the title.
+- The link grabber deduplicated links before cleaning them, so one SoundCloud track shared twice (two different `?si=` tokens) was listed twice.
+
 ## [0.295.0] — 2026-12-11
 
 ### Added

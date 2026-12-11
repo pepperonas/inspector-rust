@@ -9,6 +9,8 @@ const meta = (url: string): SocialMeta => ({
   duration_s: 1,
   thumbnail: null,
   description: "",
+  track_count: null,
+  entries: [],
 });
 
 /** A fetcher whose promises resolve only when the test says so. */
@@ -91,5 +93,29 @@ describe("createMetaLoader", () => {
     const l = createMetaLoader(fn, 1);
     l.request(["a"]);
     expect(l.get("a")).toEqual({ state: "loading" });
+  });
+});
+
+describe("ensure", () => {
+  it("resolves once the metadata is known, fetching only once", async () => {
+    const f = deferredFetcher();
+    const loader = createMetaLoader(f.fn, 3);
+    const a = loader.ensure("u1");
+    const b = loader.ensure("u1");
+    expect(f.fn).toHaveBeenCalledTimes(1);
+    f.pending[0].resolve();
+    const [ra, rb] = await Promise.all([a, b]);
+    expect(ra.state).toBe("ok");
+    expect(rb.state).toBe("ok");
+    // Cached afterwards: no second fetch.
+    expect((await loader.ensure("u1")).state).toBe("ok");
+    expect(f.fn).toHaveBeenCalledTimes(1);
+  });
+  it("resolves on a failure too, so a caller never waits forever", async () => {
+    const f = deferredFetcher();
+    const loader = createMetaLoader(f.fn, 3);
+    const p = loader.ensure("bad");
+    f.pending[0].reject(new Error("x"));
+    expect((await p).state).toBe("failed");
   });
 });

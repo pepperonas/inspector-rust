@@ -1,7 +1,8 @@
-//! Download social-media content (YouTube / Instagram / TikTok / Facebook / Dailymotion / X / ZDF) via
-//! `yt-dlp`. IR auto-detects a social URL (in a clip or the search bar) and the
-//! preview offers a download — **video or audio** for YouTube, **video** for the
-//! rest. Output lands in `~/Downloads` and is revealed in Finder.
+//! Download social-media content (YouTube / Instagram / TikTok / Facebook / Dailymotion / X / ZDF /
+//! SoundCloud) via `yt-dlp`. IR auto-detects a social URL (in a clip or the search bar) and the
+//! preview offers a download — **video or audio** for YouTube, **audio only** for SoundCloud
+//! (tracks and whole sets), **video** for the rest. Output lands in `~/Downloads` (a set in its own
+//! folder) and is revealed in Finder.
 //!
 //! Engine: `yt-dlp` (+ our ffmpeg for muxing/extraction), the same tool the
 //! audio-swap feature already uses. The platform detector + the argv builders
@@ -21,6 +22,7 @@ pub enum Platform {
     Dailymotion,
     X,
     Zdf,
+    SoundCloud,
 }
 
 impl Platform {
@@ -33,7 +35,14 @@ impl Platform {
             Platform::Dailymotion => "Dailymotion",
             Platform::X => "X",
             Platform::Zdf => "ZDF",
+            Platform::SoundCloud => "SoundCloud",
         }
+    }
+
+    /// Sites with no video at all. A video request for one of them is turned
+    /// into an audio download instead of failing (the UI never offers it).
+    pub fn audio_only(self) -> bool {
+        matches!(self, Platform::SoundCloud)
     }
 }
 
@@ -64,10 +73,92 @@ pub fn detect_platform(url: &str) -> Option<Platform> {
         // ZDF Mediathek + zdfheute articles with an embedded player — yt-dlp's
         // `zdf` extractor resolves both to the video.
         Some(Platform::Zdf)
+    } else if matches_host("soundcloud.com") {
+        // Covers www./m. and the `on.soundcloud.com` share links (yt-dlp
+        // resolves those to the track or set they point at).
+        Some(Platform::SoundCloud)
     } else {
         None
     }
 }
+
+/// Drop the share-sheet tracking from a SoundCloud link (`?si=…&utm_…`).
+/// The link works without it, and one track pasted twice from two shares must
+/// be the same URL (cache key, dedup). Every other URL is returned trimmed but
+/// otherwise untouched. Pure.
+pub fn clean_url(url: &str) -> String {
+    let u = url.trim();
+    if detect_platform(u) != Some(Platform::SoundCloud) {
+        return u.to_string();
+    }
+    let Ok(mut parsed) = tauri::Url::parse(u) else { return u.to_string() };
+    let kept: Vec<(String, String)> = parsed
+        .query_pairs()
+        .filter(|(k, _)| k != "si" && !k.starts_with("utm_"))
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
+    if kept.is_empty() {
+        parsed.set_query(None);
+    } else {
+        parsed.query_pairs_mut().clear().extend_pairs(kept);
+    }
+    parsed.to_string()
+}
+
+/// Path segments of a SoundCloud URL (`None` for any other host).
+fn soundcloud_segments(url: &str) -> Option<Vec<String>> {
+    if detect_platform(url) != Some(Platform::SoundCloud) {
+        return None;
+    }
+    let parsed = tauri::Url::parse(url.trim()).ok()?;
+    Some(
+        parsed
+            .path_segments()
+            .map(|s| s.filter(|p| !p.is_empty()).map(str::to_string).collect())
+            .unwrap_or_default(),
+    )
+}
+
+/// A SoundCloud set (`/<user>/sets/<name>`) or a user's list of sets
+/// (`/<user>/sets`) — a playlist, not a track. Pure.
+pub fn is_soundcloud_set(url: &str) -> bool {
+    soundcloud_segments(url).is_some_and(|s| s.len() >= 2 && s[1] == "sets")
+}
+
+/// One SoundCloud track page (`/<user>/<track>`, also private `/…/s-token`).
+/// What a set's entries must be before they are downloaded one by one. Pure.
+pub fn is_soundcloud_track(url: &str) -> bool {
+    const NOT_TRACKS: &[&str] = &[
+        "sets", "likes", "reposts", "tracks", "albums", "popular-tracks", "followers",
+        "following", "comments", "spotlight",
+    ];
+    let Some(s) = soundcloud_segments(url) else { return false };
+    // `on.soundcloud.com/<code>` is a share link, not a track page.
+    let short = tauri::Url::parse(url.trim())
+        .ok()
+        .and_then(|u| u.host_str().map(|h| h == "on.soundcloud.com"))
+        .unwrap_or(false);
+    !short && s.len() >= 2 && !NOT_TRACKS.contains(&s[1].as_str())
+}
+
+/// Where a set's tracks go: `~/Downloads/<Set name>/`. The name is foreign
+/// text, so it is made a single safe path component (`..`, slashes → gone).
+pub fn set_folder(downloads: &Path, name: &str) -> PathBuf {
+    let s = crate::media_name::sanitize_stem(name);
+    downloads.join(if s.is_empty() { "SoundCloud" } else { s.as_str() })
+}
+
+/// The most tracks of one set the preview lists (and a set download fetches).
+/// A user's whole track page can be thousands long; the flat listing stays
+/// bounded and the UI says how many were left out.
+pub const MAX_SET_TRACKS: usize = 500;
+
+/// A set URL handed to the single-file downloader. yt-dlp would pour every
+/// track straight into Downloads; sets go through `metadata` → one download
+/// per track into their own folder instead.
+pub const ERR_SET_URL: &str = "social.set_url";
+/// The page lists playlists (e.g. `/<user>/sets`), not tracks.
+pub const ERR_SET_OF_SETS: &str = "social.set_of_sets";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -375,6 +466,12 @@ pub struct SocialMeta {
     pub duration_s: Option<u64>,
     pub thumbnail: Option<String>,
     pub description: String,
+    /// A playlist (SoundCloud set / track page): its size as the site reports
+    /// it. `None` for a single item.
+    pub track_count: Option<u64>,
+    /// A playlist's track URLs in order (at most [`MAX_SET_TRACKS`]); empty for
+    /// a single item. These are what a set download fetches one by one.
+    pub entries: Vec<String>,
 }
 
 /// yt-dlp argv for metadata only — no download, no playlist expansion.
@@ -391,6 +488,27 @@ pub fn build_meta_args(url: &str) -> Vec<String> {
         "--dump-single-json".into(),
         "--skip-download".into(),
         "--no-playlist".into(),
+        "--no-warnings".into(),
+        "--".into(),
+        url.into(),
+    ]
+}
+
+/// Metadata argv per platform. SoundCloud gets a FLAT playlist listing instead
+/// of `--no-playlist`: a set's preview needs its title, track count and track
+/// URLs, and `--flat-playlist` lists them without resolving each track
+/// (measured: 0.9 s for an 8-track set). `--playlist-end` keeps a user's
+/// thousand-track page bounded. A single track is unaffected by both flags.
+pub fn build_meta_args_for(url: &str, platform: Platform) -> Vec<String> {
+    if platform != Platform::SoundCloud {
+        return build_meta_args(url);
+    }
+    vec![
+        "--dump-single-json".into(),
+        "--skip-download".into(),
+        "--flat-playlist".into(),
+        "--playlist-end".into(),
+        MAX_SET_TRACKS.to_string(),
         "--no-warnings".into(),
         "--".into(),
         url.into(),
@@ -435,6 +553,41 @@ pub fn parse_meta(json: &str, url: &str) -> Result<SocialMeta, String> {
         .map(|k| s(k))
         .find(|x| !x.is_empty())
         .unwrap_or_default();
+    let is_playlist = v.get("_type").and_then(|t| t.as_str()) == Some("playlist");
+    let (track_count, entries) = if is_playlist {
+        let raw: Vec<String> = v
+            .get("entries")
+            .and_then(|e| e.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|e| e.get("url").and_then(|u| u.as_str()).map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default();
+        // Only tracks are downloadable one by one. A page that lists PLAYLISTS
+        // (a user's `/sets`) would otherwise download whole sets per "track".
+        let tracks: Vec<String> = raw
+            .iter()
+            .filter(|u| match detect_platform(u) {
+                Some(Platform::SoundCloud) => is_soundcloud_track(u),
+                Some(_) => true,
+                None => false,
+            })
+            .take(MAX_SET_TRACKS)
+            .cloned()
+            .collect();
+        if !raw.is_empty() && tracks.is_empty() {
+            return Err(ERR_SET_OF_SETS.into());
+        }
+        let count = v
+            .get("playlist_count")
+            .and_then(|c| c.as_u64())
+            .unwrap_or(tracks.len() as u64)
+            .max(tracks.len() as u64);
+        (Some(count), tracks)
+    } else {
+        (None, Vec::new())
+    };
     Ok(SocialMeta {
         url: url.to_string(),
         title,
@@ -442,18 +595,21 @@ pub fn parse_meta(json: &str, url: &str) -> Result<SocialMeta, String> {
         duration_s: v.get("duration").and_then(|d| d.as_f64()).map(|d| d.max(0.0) as u64),
         thumbnail: pick_thumbnail(&v, 160),
         description: s("description"),
+        track_count,
+        entries,
     })
 }
 
 /// Fetch metadata for one URL. Impure shell; the parsing above is tested.
 pub fn metadata(url: &str) -> Result<SocialMeta, String> {
     let u = url.trim();
-    if detect_platform(u).is_none() {
+    let Some(platform) = detect_platform(u) else {
         return Err("not a supported social-media URL".into());
-    }
+    };
+    let clean = clean_url(u);
     let yt = yt_dlp_path().ok_or_else(|| ERR_NO_YTDLP.to_string())?;
     let out = Command::new(&yt)
-        .args(build_meta_args(u))
+        .args(build_meta_args_for(&clean, platform))
         .output()
         .map_err(|e| format!("yt-dlp: {e}"))?;
     if !out.status.success() {
@@ -487,11 +643,19 @@ pub fn download(
         Some(t) => rename_to_stem(p, &t),
         None => smart_rename(p, meta.as_ref()),
     };
-    let u = url.trim();
-    let platform_name = match detect_platform(u) {
-        Some(p) => p.display_name(),
-        None => return Err("not a supported social-media URL".into()),
+    let cleaned = clean_url(url);
+    let u = cleaned.as_str();
+    let Some(platform) = detect_platform(u) else {
+        return Err("not a supported social-media URL".into());
     };
+    let platform_name = platform.display_name();
+    // A set goes through `metadata` → one download per track into its own
+    // folder; yt-dlp on the set URL would pour every track into Downloads.
+    if platform == Platform::SoundCloud && is_soundcloud_set(u) {
+        return Err(ERR_SET_URL.into());
+    }
+    // SoundCloud has no video: a video request becomes the audio download.
+    let mode = if platform.audio_only() { DlMode::Audio } else { mode };
     let yt = yt_dlp_path().ok_or_else(|| ERR_NO_YTDLP.to_string())?;
     let ffmpeg = crate::ffmpeg_util::ffmpeg_path().ok_or_else(|| ERR_NO_FFMPEG.to_string())?;
     let ffmpeg_dir = ffmpeg.parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
@@ -1050,6 +1214,214 @@ mod tests {
         let dashdash = a.iter().position(|s| s == "--").expect("terminator");
         assert!(i + 1 < dashdash);
         assert_eq!(a.last().unwrap(), "https://youtu.be/x");
+    }
+
+    /// The user's link, exactly as SoundCloud's share sheet copies it.
+    const SC_USER_LINK: &str = "https://soundcloud.com/dbh-music/rawax-s016-1-saktu-carretera-de-las-aguas-ep?si=b2fc7fda264a49cd88e4deef49f1af17&utm_source=clipboard&utm_medium=text&utm_campaign=social_sharing";
+
+    #[test]
+    fn detects_soundcloud_on_every_host_it_uses() {
+        for url in [
+            SC_USER_LINK,
+            "https://soundcloud.com/dbh-music/sets/ausblick",
+            "https://www.soundcloud.com/dbh-music/x",
+            "https://m.soundcloud.com/dbh-music/x",
+            "https://on.soundcloud.com/AbCdEf123",
+            "HTTPS://SOUNDCLOUD.COM/dbh-music/x",
+        ] {
+            assert_eq!(detect_platform(url), Some(Platform::SoundCloud), "{url}");
+        }
+        assert_eq!(Platform::SoundCloud.display_name(), "SoundCloud");
+        assert!(Platform::SoundCloud.audio_only());
+        assert!(!Platform::YouTube.audio_only());
+    }
+
+    #[test]
+    fn soundcloud_lookalikes_and_mentions_are_not_soundcloud() {
+        for url in [
+            "https://soundcloud.com.evil.com/dbh-music/x",
+            "https://notsoundcloud.com/dbh-music/x",
+            "https://example.org/soundcloud.com/dbh-music/x",
+            "https://example.org/?u=https://soundcloud.com/dbh-music/x",
+            "https://soundcloud.com@example.org/x",
+            "https://evil-soundcloud.com/x",
+        ] {
+            assert_eq!(detect_platform(url), None, "{url}");
+        }
+    }
+
+    #[test]
+    fn soundcloud_share_tracking_is_stripped_and_nothing_else() {
+        assert_eq!(
+            clean_url(SC_USER_LINK),
+            "https://soundcloud.com/dbh-music/rawax-s016-1-saktu-carretera-de-las-aguas-ep"
+        );
+        // A real parameter survives, only the tracking goes.
+        assert_eq!(
+            clean_url("https://soundcloud.com/a/b?in=a/sets/c&si=x&utm_medium=y"),
+            "https://soundcloud.com/a/b?in=a%2Fsets%2Fc"
+        );
+        // Other platforms are never rewritten.
+        let yt = "https://www.youtube.com/watch?v=x&si=abc";
+        assert_eq!(clean_url(yt), yt);
+        assert_eq!(clean_url("  https://soundcloud.com/a/b  "), "https://soundcloud.com/a/b");
+    }
+
+    #[test]
+    fn soundcloud_sets_and_tracks_are_told_apart_by_path() {
+        assert!(is_soundcloud_set("https://soundcloud.com/dbh-music/sets/ausblick"));
+        assert!(is_soundcloud_set("https://soundcloud.com/dbh-music/sets/ausblick?si=1"));
+        assert!(is_soundcloud_set("https://soundcloud.com/dbh-music/sets"));
+        assert!(!is_soundcloud_set(SC_USER_LINK));
+        assert!(!is_soundcloud_set("https://example.org/a/sets/b"));
+        assert!(is_soundcloud_track(SC_USER_LINK));
+        assert!(is_soundcloud_track("https://soundcloud.com/a/track/s-SECRET"));
+        assert!(!is_soundcloud_track("https://soundcloud.com/a/sets/b"));
+        assert!(!is_soundcloud_track("https://soundcloud.com/a/likes"));
+        assert!(!is_soundcloud_track("https://soundcloud.com/a"));
+        assert!(!is_soundcloud_track("https://on.soundcloud.com/AbC"));
+        assert!(!is_soundcloud_track("https://www.youtube.com/watch?v=x"));
+    }
+
+    #[test]
+    fn a_set_folder_is_one_safe_path_component() {
+        let d = Path::new("/Users/u/Downloads");
+        assert_eq!(set_folder(d, "Ausblick"), d.join("Ausblick"));
+        assert_eq!(set_folder(d, "MAINRECORDS / C-LEKTRO"), d.join("MAINRECORDS - C-LEKTRO"));
+        // Foreign text must never climb out of Downloads.
+        assert_eq!(set_folder(d, ".."), d.join("SoundCloud"));
+        assert_eq!(set_folder(d, "../../etc"), d.join("etc"));
+        assert!(set_folder(d, "../../etc").starts_with(d));
+        assert_eq!(set_folder(d, "   "), d.join("SoundCloud"));
+    }
+
+    #[test]
+    fn soundcloud_metadata_lists_a_set_flat_and_bounded() {
+        let a = build_meta_args_for("https://soundcloud.com/a/sets/b", Platform::SoundCloud);
+        assert!(a.contains(&"--flat-playlist".to_string()));
+        assert!(!a.contains(&"--no-playlist".to_string()));
+        let i = a.iter().position(|x| x == "--playlist-end").expect("bounded");
+        assert_eq!(a[i + 1], MAX_SET_TRACKS.to_string());
+        assert_eq!(a[a.len() - 2], "--");
+        // Every other platform keeps the single-item argv untouched.
+        assert_eq!(
+            build_meta_args_for("https://youtu.be/x", Platform::YouTube),
+            build_meta_args("https://youtu.be/x")
+        );
+    }
+
+    /// Shaped like yt-dlp's flat `--dump-single-json` for a real set (2026-12-11).
+    fn set_json(entries: &[&str]) -> String {
+        serde_json::json!({
+            "_type": "playlist",
+            "title": "Ausblick",
+            "uploader": "DBH-Music",
+            "playlist_count": 8,
+            "duration": 2800.797,
+            "thumbnails": [{ "url": "https://i1.sndcdn.com/a-t300x300.jpg", "width": 300 }],
+            "entries": entries.iter().map(|u| serde_json::json!({
+                "_type": "url_transparent", "url": u, "title": null
+            })).collect::<Vec<_>>()
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn a_set_reports_title_count_length_and_its_track_urls() {
+        let json = set_json(&[
+            "https://soundcloud.com/dbh-music/ablk03-va-arts-sciences-vol1-ausblick",
+            "https://soundcloud.com/dbh-music/ablk004-anthony-georges",
+        ]);
+        let m = parse_meta(&json, "https://soundcloud.com/dbh-music/sets/ausblick").unwrap();
+        assert_eq!(m.title, "Ausblick");
+        assert_eq!(m.uploader, "DBH-Music");
+        assert_eq!(m.duration_s, Some(2800));
+        assert_eq!(m.track_count, Some(8));
+        assert_eq!(m.entries.len(), 2);
+        assert_eq!(m.thumbnail.as_deref(), Some("https://i1.sndcdn.com/a-t300x300.jpg"));
+    }
+
+    #[test]
+    fn a_single_track_has_no_entries() {
+        let m = parse_meta(&meta_json(), "https://youtu.be/x").unwrap();
+        assert_eq!(m.track_count, None);
+        assert!(m.entries.is_empty());
+    }
+
+    #[test]
+    fn a_page_of_playlists_is_refused_and_foreign_entries_dropped() {
+        let sets = set_json(&["https://soundcloud.com/dbh-music/sets/stardub"]);
+        assert_eq!(parse_meta(&sets, "u").unwrap_err(), ERR_SET_OF_SETS);
+        let mixed = set_json(&[
+            "https://soundcloud.com/dbh-music/sets/stardub",
+            "https://evil.example/x",
+            "https://soundcloud.com/dbh-music/track",
+        ]);
+        assert_eq!(parse_meta(&mixed, "u").unwrap().entries, ["https://soundcloud.com/dbh-music/track"]);
+    }
+
+    #[test]
+    fn soundcloud_downloads_as_m4a_audio() {
+        // Same audio argv as YouTube audio: SoundCloud serves AAC in HLS, so
+        // `-x --audio-format m4a` is a remux, not a re-encode (measured).
+        let a = build_dl_args(SC_USER_LINK, DlMode::Audio, "/d", "/d/o.%(ext)s", None);
+        assert!(a.windows(2).any(|w| w[0] == "--audio-format" && w[1] == "m4a"));
+        assert!(!a.iter().any(|x| x == "--merge-output-format"));
+    }
+
+    #[test]
+    fn a_set_url_never_reaches_the_single_file_downloader() {
+        let e = download(
+            "https://soundcloud.com/dbh-music/sets/ausblick?si=x",
+            DlMode::Audio,
+            Path::new("/tmp/ir-never-created"),
+            None,
+            None,
+        )
+        .unwrap_err();
+        assert_eq!(e, ERR_SET_URL);
+    }
+
+    /// Live: metadata for the user's link and a public set. Needs yt-dlp +
+    /// network. `cargo test -p inspector-rust-core --lib soundcloud_live -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn soundcloud_live_metadata() {
+        if yt_dlp_path().is_none() {
+            eprintln!("no yt-dlp — skipped");
+            return;
+        }
+        let m = metadata(SC_USER_LINK).expect("track metadata");
+        eprintln!("track: {m:?}");
+        assert!(m.entries.is_empty());
+        assert!(m.duration_s.unwrap_or(0) > 500);
+        let s = metadata("https://soundcloud.com/dbh-music/sets/ausblick").expect("set metadata");
+        eprintln!("set: {} · {:?} tracks · {:?}s", s.title, s.track_count, s.duration_s);
+        assert!(!s.entries.is_empty());
+        assert!(s.entries.iter().all(|u| is_soundcloud_track(u)), "{:?}", s.entries);
+    }
+
+    /// Live: download the user's track (as audio) into `$IR_SC_DL_DIR`, then
+    /// check the file by hand (`afinfo`). Skipped without the env var / yt-dlp.
+    #[test]
+    #[ignore]
+    fn soundcloud_live_download() {
+        let Ok(dir) = std::env::var("IR_SC_DL_DIR") else {
+            eprintln!("IR_SC_DL_DIR unset — skipped");
+            return;
+        };
+        if yt_dlp_path().is_none() {
+            eprintln!("no yt-dlp — skipped");
+            return;
+        }
+        // Asked for VIDEO on purpose: SoundCloud must still come back as m4a audio.
+        let p = download(SC_USER_LINK, DlMode::Video, Path::new(&dir), None, None).expect("download");
+        eprintln!("saved: {}", p.display());
+        assert_eq!(p.extension().and_then(|e| e.to_str()), Some("m4a"));
+        assert_eq!(
+            p.file_stem().and_then(|s| s.to_str()),
+            Some("RAWAX-S016.1 - Saktu - Carretera de las Aguas EP")
+        );
     }
 
     #[test]

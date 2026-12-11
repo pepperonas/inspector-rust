@@ -61,7 +61,7 @@ export function createMetaLoader(
     }
   };
 
-  return {
+  const api = {
     get(url: string): MetaState | undefined {
       return cache.get(url);
     },
@@ -83,9 +83,29 @@ export function createMetaLoader(
       listeners.add(fn);
       return () => listeners.delete(fn);
     },
+    /** Resolves once the URL's metadata is known (ok or failed) — queues the
+     *  fetch when needed. A download that must know "track or set?" first
+     *  waits on this instead of guessing. */
+    ensure(url: string): Promise<MetaState> {
+      const now = cache.get(url);
+      if (now && now.state !== "loading") return Promise.resolve(now);
+      return new Promise((resolve) => {
+        const check = () => {
+          const s = cache.get(url);
+          if (s && s.state !== "loading") {
+            listeners.delete(check);
+            resolve(s);
+          }
+        };
+        listeners.add(check);
+        api.request([url]);
+        check();
+      });
+    },
     /** Test/diagnostic view: how many fetches are in flight right now. */
     inFlight() {
       return running;
     },
   };
+  return api;
 }

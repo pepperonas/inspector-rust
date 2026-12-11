@@ -8644,8 +8644,16 @@ pub async fn social_download(
     section: Option<(f64, f64)>,
     // Optional file name (the ZDF page videos). Absent = yt-dlp's metadata.
     title: Option<String>,
+    // Optional sub-folder of Downloads — a SoundCloud set's name, so its
+    // tracks land together. Foreign text: `set_folder` makes it one safe path
+    // component. Absent = Downloads itself (unchanged).
+    folder: Option<String>,
 ) -> Result<String, String> {
-    let dir = dirs::download_dir().ok_or("no Downloads folder")?;
+    let downloads = dirs::download_dir().ok_or("no Downloads folder")?;
+    let dir = match folder.as_deref() {
+        Some(name) => crate::social_dl::set_folder(&downloads, name),
+        None => downloads,
+    };
     let out = crate::social_dl::download(&url, mode, &dir, section, title.as_deref())?;
     if reveal.unwrap_or(true) {
         reveal_in_file_manager(&out);

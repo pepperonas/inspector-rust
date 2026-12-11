@@ -67,7 +67,7 @@ Counted from the source code, updated with every change:
 - **Clean-up** — Caches, logs and build leftovers by folder — tick what goes; nothing is deleted before you confirm. ([image](https://inspector-rust.celox.io/assets/gallery/clean.jpg))
 - **Bluetooth** — Paired devices with live status — connect, disconnect or forget one without opening System Settings. ([image](https://inspector-rust.celox.io/assets/gallery/bluetooth.jpg))
 - **Process killer** — Every running process sorted by memory — filter by name and end the one that hangs. ([image](https://inspector-rust.celox.io/assets/gallery/kill.jpg))
-- **Video download** — Paste a YouTube, Instagram, TikTok or Dailymotion link: preview, then save video or audio. ([image](https://inspector-rust.celox.io/assets/gallery/social.jpg))
+- **Video download** — Paste a YouTube, Instagram, TikTok, Dailymotion or SoundCloud link: preview, then save video or audio — a SoundCloud set track by track. ([image](https://inspector-rust.celox.io/assets/gallery/social.jpg))
 - **Command help** — Add ? to any command for its syntax, arguments, examples and tips. ([image](https://inspector-rust.celox.io/assets/gallery/help.jpg))
 - **Sound level** — How loud it is right now, in decibels, from the microphone — an estimate, not a calibrated meter. ([image](https://inspector-rust.celox.io/assets/gallery/dezibel.jpg))
 - **CPU benchmark** — Seven workloads, single- and multi-core, compared with your earlier runs. ([image](https://inspector-rust.celox.io/assets/gallery/benchmark.jpg))

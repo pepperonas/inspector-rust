@@ -1036,11 +1036,11 @@
      "fr": "Téléchargement de vidéos"
     },
     "p": {
-     "en": "Paste a YouTube, Instagram, TikTok or Dailymotion link: preview, then save video or audio.",
-     "de": "YouTube-, Instagram-, TikTok- oder Dailymotion-Link einfügen: Vorschau, dann Video oder Audio speichern.",
-     "es": "Pega un enlace de YouTube, Instagram, TikTok o Dailymotion: vista previa y luego guarda vídeo o audio.",
-     "it": "Incolla un link di YouTube, Instagram, TikTok o Dailymotion: anteprima, poi salva video o audio.",
-     "fr": "Collez un lien YouTube, Instagram, TikTok ou Dailymotion : aperçu, puis enregistrez la vidéo ou l'audio."
+     "en": "Paste a YouTube, Instagram, TikTok, Dailymotion or SoundCloud link: preview, then save video or audio — a SoundCloud set track by track.",
+     "de": "YouTube-, Instagram-, TikTok-, Dailymotion- oder SoundCloud-Link einfügen: Vorschau, dann Video oder Audio speichern — ein SoundCloud-Set Track für Track.",
+     "es": "Pega un enlace de YouTube, Instagram, TikTok, Dailymotion o SoundCloud: vista previa y luego guarda vídeo o audio; una lista de SoundCloud, pista a pista.",
+     "it": "Incolla un link di YouTube, Instagram, TikTok, Dailymotion o SoundCloud: anteprima, poi salva video o audio; un set di SoundCloud traccia per traccia.",
+     "fr": "Collez un lien YouTube, Instagram, TikTok, Dailymotion ou SoundCloud : aperçu, puis enregistrez la vidéo ou l'audio ; une playlist SoundCloud piste par piste."
     }
    },
    {

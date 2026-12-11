@@ -352,7 +352,16 @@ const PROCS = [
 ].map(([name, mb], i) => ({ pid: 3100 + i * 37, name, memory_mb: mb, exe: `/Applications/${name}.app` }));
 const SOCIAL = { url: "", title: "Building a clipboard manager in Rust — full walkthrough",
   uploader: "Northwind Dev", duration_s: 1_847, thumbnail: cover("#6366f1", "#0ea5e9"),
-  description: "From the global hotkey to encrypted history: a tour through a Tauri app, with the parts that took longest to get right." };
+  description: "From the global hotkey to encrypted history: a tour through a Tauri app, with the parts that took longest to get right.",
+  track_count: null as number | null, entries: [] as string[] };
+// Invented SoundCloud data: a single track and an 8-track set.
+const SC_TRACK = { ...SOCIAL, title: "Harbour Lights - Night Ferry (Original Mix)", uploader: "Northwind Records",
+  duration_s: 412, thumbnail: cover("#f97316", "#7c3aed"), description: "Second release on Northwind Records." };
+const SC_SET_TRACKS = ["harbour-lights-night-ferry", "ana-lima-tidal", "porto-loop-a1", "porto-loop-b2",
+  "mira-sol-afterglow", "harbour-lights-quay", "ana-lima-lanterns", "outro-fog"]
+  .map((s) => `https://soundcloud.com/northwind-records/${s}`);
+const SC_SET = { ...SC_TRACK, title: "Northwind Sampler Vol. 1", duration_s: 2_812, description: "",
+  track_count: SC_SET_TRACKS.length, entries: SC_SET_TRACKS };
 const MACHINE = { os_name: "macOS", os_version: "26.1", kernel: "25.1.0", arch: "arm64", device_model: "MacBook Pro",
   host_name: "northwind-mbp", cpu_brand: "Apple M3 Pro", physical_cores: 12, logical_cores: 12, mem_total_bytes: 36 * GB };
 const WL = [["sort", "Integer-Sortierung", "Melem/s"], ["sha256", "SHA-256", "MB/s"], ["matmul", "Matrixmultiplikation", "MFLOP/s"],
@@ -1151,7 +1160,20 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
     }
     case "logi_request_access": return true;
     case "list_processes": return PROCS;
-    case "social_metadata": return { ...SOCIAL, url: String(args.url ?? "") };
+    case "social_metadata": {
+      const url = String(args.url ?? "");
+      if (url.includes("soundcloud.com")) return { ...(url.includes("/sets/") ? SC_SET : SC_TRACK), url };
+      return { ...SOCIAL, url };
+    }
+    case "social_download": {
+      const url = String(args.url ?? "");
+      const name = url.split("/").pop() ?? "track";
+      return new Promise((resolve, reject) => setTimeout(() => {
+        if (url.endsWith("porto-loop-b2")) reject("download failed: This track is not available in your country");
+        else resolve(`/Users/ana/Downloads/${args.folder ? `${String(args.folder)}/` : ""}${name}.m4a`);
+      }, 700));
+    }
+    case "reveal_path": return null;
     case "social_ytdlp_available": return true;
     case "set_suppress_hide": return null;
     case "bench_plan": return { workloads: WL.map((w) => w[1]), estimated_seconds: 9, threads: 12, baseline_machine: "Apple M3 Pro", machine: MACHINE };

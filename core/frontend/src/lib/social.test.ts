@@ -1,5 +1,70 @@
 import { describe, it, expect } from "vitest";
-import { detectSocial, isZdfheute, platformLabel } from "./social";
+import {
+  cleanSoundcloudUrl,
+  detectSocial,
+  downloadMode,
+  isAudioOnly,
+  isZdfheute,
+  offersAudio,
+  platformLabel,
+  type SocialPlatform,
+} from "./social";
+
+/** The user's link, exactly as SoundCloud's share sheet copies it. */
+const SC =
+  "https://soundcloud.com/dbh-music/rawax-s016-1-saktu-carretera-de-las-aguas-ep?si=b2fc7fda264a49cd88e4deef49f1af17&utm_source=clipboard&utm_medium=text&utm_campaign=social_sharing";
+
+describe("SoundCloud", () => {
+  it("detects the user's link and drops the share tracking", () => {
+    expect(detectSocial(SC)).toEqual({
+      platform: "soundcloud",
+      url: "https://soundcloud.com/dbh-music/rawax-s016-1-saktu-carretera-de-las-aguas-ep",
+    });
+  });
+  it("detects every host SoundCloud links come from", () => {
+    for (const u of [
+      "https://www.soundcloud.com/a/b",
+      "https://m.soundcloud.com/a/b",
+      "https://on.soundcloud.com/AbC123",
+      "https://soundcloud.com/a/sets/c",
+    ]) {
+      expect(detectSocial(u)?.platform, u).toBe("soundcloud");
+    }
+  });
+  it("never matches a lookalike host or a mention in path / query", () => {
+    for (const u of [
+      "https://soundcloud.com.evil.com/a/b",
+      "https://notsoundcloud.com/a/b",
+      "https://evil-soundcloud.com/a",
+      "https://example.org/soundcloud.com/a/b",
+      "https://example.org/?u=https://soundcloud.com/a/b",
+      "https://soundcloud.com@example.org/a",
+    ]) {
+      expect(detectSocial(u), u).toBeNull();
+    }
+  });
+  it("keeps real parameters, drops only tracking", () => {
+    expect(cleanSoundcloudUrl("https://soundcloud.com/a/b?in=a/sets/c&si=x&utm_medium=y")).toBe(
+      "https://soundcloud.com/a/b?in=a%2Fsets%2Fc",
+    );
+    expect(cleanSoundcloudUrl("not a url")).toBe("not a url");
+  });
+  it("is audio-only: never offered as video", () => {
+    expect(isAudioOnly("soundcloud")).toBe(true);
+    expect(offersAudio("soundcloud")).toBe(true);
+    expect(downloadMode("soundcloud", "video")).toBe("audio");
+    expect(downloadMode("youtube", "video")).toBe("video");
+    expect(downloadMode("youtube", "audio")).toBe("audio");
+    // Only YouTube and SoundCloud offer audio; nothing else is audio-only.
+    const all: SocialPlatform[] = ["youtube", "instagram", "tiktok", "facebook", "dailymotion", "x", "zdf", "soundcloud"];
+    expect(all.filter(offersAudio)).toEqual(["youtube", "soundcloud"]);
+    expect(all.filter(isAudioOnly)).toEqual(["soundcloud"]);
+  });
+  it("is labelled from the registry", () => {
+    expect(platformLabel("soundcloud")).toBe("SoundCloud");
+  });
+});
+
 
 describe("detectSocial", () => {
   it("classifies each platform", () => {

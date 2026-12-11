@@ -207,8 +207,17 @@ pub enum Command {
     Probe,
     /// Only accepted by a `--mode generate` process.
     Generate(GenerateJob),
-    /// Only accepted by a `--mode analyze` process.
-    Analyze { path: PathBuf, want_features: bool },
+    /// Only accepted by a `--mode analyze` process. `tempo_hint` (the
+    /// template's tempo when a variant is checked against it) keeps the beat
+    /// tracker within ±12 % of it, so a copy and its template land on the same
+    /// beat grid even when a tracker would lock onto half or two thirds of the
+    /// tempo.
+    Analyze {
+        path: PathBuf,
+        want_features: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tempo_hint: Option<f32>,
+    },
     Shutdown,
 }
 

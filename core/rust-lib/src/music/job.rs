@@ -5,8 +5,11 @@
 //! `Variant` with an unknown index is ignored, and after `finish` no variant is
 //! left `running` or `pending`.
 
+use super::similarity::Similarity;
+use super::template::Template;
 use music_protocol::{Event, GenerateJob, Phase};
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 
 /// Fixed cost of one variant on top of its length (text encoding, the eight
 /// diffusion steps' constant part, VAE setup). Live: a 10-s variant took
@@ -45,6 +48,18 @@ pub struct VariantRow {
     pub duration_s: f32,
     pub gen_ms: u64,
     pub peaks: Vec<[f32; 2]>,
+    /// The similarity check against the template (file modes, after the
+    /// variant was written). `None` = not checked (export refused).
+    #[serde(default)]
+    pub similarity: Option<Similarity>,
+}
+
+/// What the panel may know about a job's template: name and hash, never the
+/// path.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TemplateInfo {
+    pub file_name: String,
+    pub sha256: String,
 }
 
 /// How the helper process ended.
@@ -64,8 +79,18 @@ pub enum Exit {
 pub struct Job {
     pub id: String,
     pub job: GenerateJob,
-    /// `text` in stage 2 (`like`/`meta` later).
+    /// `text`, `like` or `meta`.
     pub mode: String,
+    /// The template of a file-mode job (name + hash only).
+    #[serde(default)]
+    pub template: Option<TemplateInfo>,
+    /// The analysed template, kept for the similarity check — never sent to
+    /// the panel and never to the generate process.
+    #[serde(skip)]
+    pub check: Option<Arc<Template>>,
+    /// The similarity check of the finished variants is running.
+    #[serde(default)]
+    pub checking: bool,
     pub state: JobState,
     pub phase: Option<Phase>,
     /// 0..1 over all variants, monotonic.
@@ -96,12 +121,16 @@ impl Job {
                 duration_s: 0.0,
                 gen_ms: 0,
                 peaks: Vec::new(),
+                similarity: None,
             })
             .collect();
         Job {
             id: job.job_id.clone(),
             job,
             mode: mode.to_string(),
+            template: None,
+            check: None,
+            checking: false,
             state: JobState::Queued,
             phase: None,
             progress: 0.0,
@@ -113,6 +142,13 @@ impl Job {
             finished_ms: None,
             load_ms: None,
         }
+    }
+
+    /// Attaches the analysed template of a file-mode job.
+    pub fn with_template(mut self, t: Arc<Template>) -> Job {
+        self.template = Some(TemplateInfo { file_name: t.file_name.clone(), sha256: t.sha256.clone() });
+        self.check = Some(t);
+        self
     }
 
     pub fn start(&mut self, now_ms: i64) {

@@ -977,6 +977,37 @@ const MUSIC_JOB = {
   })),
   error: null, message: null, created_ms: NOW - 600_000, started_ms: NOW - 590_000, finished_ms: NOW - 420_000, load_ms: 19_400,
 };
+/** A "like" job with invented template numbers and similarity results. */
+const MUSIC_LIKE_JOB = {
+  ...MUSIC_JOB,
+  id: "m20261211-150010-b7c2",
+  job: { ...MUSIC_JOB.job, job_id: "m20261211-150010-b7c2", caption: "melodic techno, instrumental, 124 bpm, F minor, high energy, driving, warm", bpm: 124, key: "f_minor", seeds: [5521, 90877] },
+  mode: "like",
+  template: { file_name: "reference-track.wav", sha256: "0".repeat(64) },
+  checking: false,
+  variants: [5521, 90877].map((seed, i) => ({
+    index: i, seed, state: "done", file: `v${i}.wav`, path: `/mock/music/library/m20261211-150010-b7c2/v${i}.wav`,
+    duration_s: 60, gen_ms: 50_100, peaks: MUSIC_PEAKS(i + 4),
+    similarity: i === 0
+      ? { score: 1.18, threshold: 1, melody: 0.535, harmony: 0.41, window_beat: 24, verdict: "too_close", calibrated: false }
+      : { score: 0.62, threshold: 1, melody: 0.28, harmony: 0.44, window_beat: 8, verdict: "unverified", calibrated: false },
+  })),
+};
+const MUSIC_TEMPLATE = {
+  token: "t0000000000000001", file_name: "reference-track.wav", duration_s: 192, bpm: 123.9, bpm_confidence: 0.82,
+  key: "f_minor", key_confidence: 0.54, lufs: -8.7, energy: -10.9, brightness_hz: 2240,
+  sections: [
+    { start_s: 0, end_s: 31, label: "intro", bars: 16 },
+    { start_s: 31, end_s: 46.5, label: "build", bars: 8 },
+    { start_s: 46.5, end_s: 108, label: "drop", bars: 32 },
+    { start_s: 108, end_s: 139, label: "breakdown", bars: 16 },
+    { start_s: 139, end_s: 170, label: "main", bars: 16 },
+    { start_s: 170, end_s: 192, label: "outro", bars: 11 },
+  ],
+  caption_like: "melodic techno, instrumental, 124 bpm, F minor, high energy, driving, warm, structure: intro 16 bars, build 8 bars, drop 32 bars, breakdown 16 bars, main 16 bars, outro 11 bars",
+  caption_meta: "melodic techno, instrumental, 124 bpm, F minor, high energy, driving, warm",
+  checkable: true,
+};
 const MUSIC_STATUS = {
   supported: true, setup: { state: "ready" }, free_bytes: 41 * GB, pressure: 1, reserve_bytes: 4_500_000_000,
   env_bytes: 805_000_000, weights_bytes: 6_340_000_000, library_bytes: 31_000_000, last_slope: 0.66, last_load_s: 19.4, variant_overhead_s: 25,
@@ -1394,7 +1425,9 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
       };
     case "get_github_config": return { auto_refresh: true, interval_h: 1, private_repos: false };
     case "music_status": return MUSIC_STATUS;
-    case "music_jobs": return { running: null, waiting: [], recent: [MUSIC_JOB] };
+    case "music_jobs": return { running: null, waiting: [], recent: [MUSIC_LIKE_JOB, MUSIC_JOB] };
+    case "music_analyze": return MUSIC_TEMPLATE;
+    case "music_analyze_cancel": return null;
     case "music_generate": return "m20261211-141000-0001";
     case "music_cancel": return null;
     case "music_library": return [];

@@ -22,7 +22,14 @@ import {
   keyLabel,
   parseMusicArg,
   waveformPath,
+  exportBlock,
+  formFromTemplate,
+  isAudioPath,
+  sectionSpans,
+  similarityBadge,
   type MusicJob,
+  type Similarity,
+  type TemplateView,
 } from "./music";
 import en from "../locales/en.json";
 import de from "../locales/de.json";
@@ -91,7 +98,9 @@ beforeAll(async () => {
   };
   const cwd = (globalThis as unknown as { process: { cwd(): string } }).process.cwd();
   PROTOCOL = readFileSync(`${cwd}/../../music-protocol/src/lib.rs`, "utf8");
+  EXPORT_RS = readFileSync(`${cwd}/../rust-lib/src/music/export.rs`, "utf8");
 });
+let EXPORT_RS = "";
 
 describe("limits follow the Rust protocol", () => {
   const rust = (name: string) => {
@@ -190,5 +199,58 @@ describe("estimate, waveform, job events", () => {
     expect(generateBlock({ ...ready, pressure: 4 }, "lofi")).toBe("music.err.memory_critical");
     expect(generateBlock({ ...ready, free_bytes: 1 }, "lofi")).toBe("music.err.disk_low");
     expect(generateBlock(st(), "lofi")).toBe("music.form.not_ready");
+  });
+});
+
+function simOf(verdict: Similarity["verdict"]): Similarity {
+  return { score: 0.8, threshold: 1, melody: 0.3, harmony: 0.4, window_beat: 0, verdict, calibrated: false };
+}
+
+describe("file modes", () => {
+  it("explains the export gate like export::export_allowed", () => {
+    expect(exportBlock("text", null)).toBeNull();
+    expect(exportBlock("like", null)).toBe("music.err.not_checked");
+    expect(exportBlock("meta", undefined)).toBe("music.err.not_checked");
+    expect(exportBlock("like", simOf("too_close"))).toBe("music.err.too_close");
+    expect(exportBlock("like", simOf("unverified"))).toBe("music.err.not_checked");
+    expect(exportBlock("like", simOf("clear"))).toBeNull();
+    expect(exportBlock("whatever", null)).toBe("music.err.not_checked");
+    // The sentinels are the Rust gate's own.
+    for (const s of ["music.too_close", "music.not_checked"]) expect(EXPORT_RS).toContain(`"${s}"`);
+  });
+
+  it("badges name the verdict with its score", () => {
+    expect(similarityBadge(null).kind).toBe("none");
+    expect(similarityBadge(simOf("too_close"))).toEqual({ kind: "too_close", text: "too close · 0.80" });
+    expect(similarityBadge(simOf("unverified")).kind).toBe("unverified");
+    expect(similarityBadge(simOf("clear")).text).toContain("0.80");
+  });
+
+  it("an analysis fills prompt, tempo and key", () => {
+    const tv = {
+      token: "t", file_name: "a.wav", duration_s: 60, bpm: 121.6, bpm_confidence: 1, key: "a_minor", key_confidence: 1,
+      lufs: -9, energy: -11, brightness_hz: 2000, sections: [], caption_like: "L", caption_meta: "M", checkable: true,
+    } as TemplateView;
+    expect(formFromTemplate(tv, "like")).toEqual({ style: "L", bpm: "122", key: "a_minor" });
+    expect(formFromTemplate(tv, "meta").style).toBe("M");
+    expect(formFromTemplate({ ...tv, bpm: 300, key: null }, "like")).toEqual({ style: "L", bpm: "", key: "" });
+  });
+
+  it("section widths add up to the template's length", () => {
+    const spans = sectionSpans(
+      [
+        { start_s: 0, end_s: 30, label: "intro", bars: 16 },
+        { start_s: 30, end_s: 90, label: "drop", bars: 32 },
+        { start_s: 90, end_s: 120, label: "outro", bars: 16 },
+      ],
+      120,
+    );
+    expect(spans.map((s) => s.pct)).toEqual([25, 50, 25]);
+    expect(sectionSpans([], 0)).toEqual([]);
+  });
+
+  it("recognises audio paths by extension", () => {
+    for (const p of ["/a/b.wav", "x.FLAC", "~/s.m4a", "t.aiff"]) expect(isAudioPath(p)).toBe(true);
+    for (const p of ["/a/b.txt", "x.wav.zip", ""]) expect(isAudioPath(p)).toBe(false);
   });
 });

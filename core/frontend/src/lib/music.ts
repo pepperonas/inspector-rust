@@ -316,6 +316,19 @@ export interface GenerateJob {
   steps: number;
 }
 
+export type Verdict = "clear" | "too_close" | "unverified";
+
+/** `similarity::Similarity` — `score` 1.0 = threshold. */
+export interface Similarity {
+  score: number;
+  threshold: number;
+  melody: number;
+  harmony: number;
+  window_beat: number;
+  verdict: Verdict;
+  calibrated: boolean;
+}
+
 export interface VariantRow {
   index: number;
   seed: number;
@@ -325,12 +338,18 @@ export interface VariantRow {
   duration_s: number;
   gen_ms: number;
   peaks: [number, number][];
+  /** File modes: the check against the template (`null` = not checked). */
+  similarity?: Similarity | null;
 }
 
 export interface MusicJob {
   id: string;
   job: GenerateJob;
   mode: string;
+  /** File modes: the template's name and hash (never its path). */
+  template?: { file_name: string; sha256: string } | null;
+  /** The similarity check of the finished variants runs. */
+  checking?: boolean;
   state: JobState;
   phase: MusicPhase | null;
   progress: number;
@@ -357,11 +376,92 @@ export interface GenerateRequest {
   duration_s: number;
   variants: number | null;
   seeds: number[] | null;
+  /** `text` (default), `like`, `meta`. */
+  mode?: MusicMode;
+  /** The token of `musicAnalyze` (file modes). */
+  template?: string | null;
 }
 
 export const musicGenerate = (req: GenerateRequest) => invoke<string>("music_generate", { req });
 export const musicCancel = (jobId: string) => invoke<void>("music_cancel", { jobId });
 export const musicJobs = () => invoke<JobsView>("music_jobs");
+
+export type SectionLabel = "intro" | "build" | "drop" | "main" | "breakdown" | "outro";
+
+export interface Section {
+  start_s: number;
+  end_s: number;
+  label: SectionLabel;
+  bars: number;
+}
+
+/** `template::TemplateView` — numbers only, no path, no features. */
+export interface TemplateView {
+  token: string;
+  file_name: string;
+  duration_s: number;
+  bpm: number;
+  bpm_confidence: number;
+  key: MusicKey | null;
+  key_confidence: number;
+  lufs: number;
+  energy: number;
+  brightness_hz: number;
+  sections: Section[];
+  caption_like: string;
+  caption_meta: string;
+  checkable: boolean;
+}
+
+export const musicAnalyze = (path: string, style: string) =>
+  invoke<TemplateView>("music_analyze", { path, style });
+export const musicAnalyzeCancel = () => invoke<void>("music_analyze_cancel");
+
+const AUDIO_PATH = /\.(wav|aiff?|mp3|m4a|aac|flac|ogg|opus|caf|mp4|alac)$/i;
+
+/** Is this a path the analysis can read (by its extension)? */
+export function isAudioPath(p: string): boolean {
+  return AUDIO_PATH.test(p.trim());
+}
+
+/** The form after an analysis: the caption of the mode, tempo and key. */
+export function formFromTemplate(t: TemplateView, mode: MusicMode): { style: string; bpm: string; key: MusicKey | "" } {
+  const b = Math.round(t.bpm);
+  return {
+    style: mode === "meta" ? t.caption_meta : t.caption_like,
+    bpm: Number.isFinite(b) && b >= MIN_BPM && b <= MAX_BPM ? String(b) : "",
+    key: t.key ?? "",
+  };
+}
+
+/** Why a variant cannot be exported. Mirrors `export::export_allowed` (the
+ *  Rust gate decides; this only explains). `null` = allowed. */
+export function exportBlock(mode: string, sim: Similarity | null | undefined): MessageKey | null {
+  if (mode === "text") return null;
+  if (!sim) return "music.err.not_checked";
+  if (sim.verdict === "too_close") return "music.err.too_close";
+  if (sim.verdict === "unverified") return "music.err.not_checked";
+  return null;
+}
+
+/** The badge of a variant's check. */
+export function similarityBadge(sim: Similarity | null | undefined): { kind: Verdict | "none"; text: string } {
+  if (!sim) return { kind: "none", text: t("music.sim.none") };
+  const score = sim.score.toFixed(2);
+  if (sim.verdict === "too_close") return { kind: "too_close", text: t("music.sim.too_close", { score }) };
+  if (sim.verdict === "clear") return { kind: "clear", text: t("music.sim.clear", { score }) };
+  return { kind: "unverified", text: t("music.sim.unverified", { score }) };
+}
+
+/** Section widths in percent of the template's length. */
+export function sectionSpans(sections: Section[], duration: number): { label: SectionLabel; bars: number; pct: number }[] {
+  if (!(duration > 0)) return [];
+  return sections.map((s) => ({
+    label: s.label,
+    bars: s.bars,
+    pct: Math.max(0, Math.min(100, ((s.end_s - s.start_s) / duration) * 100)),
+  }));
+}
 
 /** The request that repeats a job with the same seeds and parameters. */
 export function sameSeedsRequest(j: MusicJob): GenerateRequest {
@@ -373,6 +473,7 @@ export function sameSeedsRequest(j: MusicJob): GenerateRequest {
     duration_s: j.job.duration_s,
     variants: j.job.seeds.length,
     seeds: [...j.job.seeds],
+    mode: (j.mode as MusicMode) ?? "text",
   };
 }
 

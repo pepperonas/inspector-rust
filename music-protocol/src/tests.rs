@@ -68,7 +68,8 @@ fn every_command_roundtrips_on_one_line() {
     let cmds = vec![
         Command::Probe,
         Command::Generate(job()),
-        Command::Analyze { path: PathBuf::from("/a/b c.wav"), want_features: true },
+        Command::Analyze { path: PathBuf::from("/a/b c.wav"), want_features: true, tempo_hint: None },
+        Command::Analyze { path: PathBuf::from("/x.flac"), want_features: false, tempo_hint: Some(122.5) },
         Command::Shutdown,
     ];
     for c in cmds {

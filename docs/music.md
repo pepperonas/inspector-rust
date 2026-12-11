@@ -5,10 +5,14 @@ locally on Apple Silicon with ACE-Step 1.5 — no cloud, no upload, no licence
 fees. Design: `docs/superpowers/specs/2026-12-11-music-design.md`; plan:
 `docs/superpowers/plans/2026-12-11-music.md`.
 
-**Status (v0.298.0, stage 2 of 5):** the engine is set up on first use and
+**Status (v0.299.0, stage 3 of 5):** the engine is set up on first use and
 checked; **text mode works** — a style text gives 2–4 variants side by side.
-Template files and the similarity check (stage 3), export with loudness,
-loops and licence receipt (stage 4) follow.
+**File modes** (`--like`, `--meta`, a dropped file, the Finder selection) analyse
+a template locally and build the prompt from its numbers; every variant is then
+compared with the template. The melody part of that check is **not calibrated
+yet**, so no file-mode variant is cleared and their export stays blocked
+(fail closed, see *Similarity check*). Export with loudness, loops and licence
+receipt (stage 4) follows.
 
 ## Use
 
@@ -29,7 +33,7 @@ Once the engine is ready the panel shows the **form**. Typing fills it:
 | `a minor`, `am`, `c#m`, `f# major`, `eb min`, `a-moll`, `es-dur`, `h-dur` | key (German `b` = B♭, `h` = B) |
 | `90s`, `2:30`, `2min`, `1,5min` | length (10–150 s) |
 | `x3` | variants (2–4) |
-| `--like <file>`, `--meta <file>`, a bare audio path | file modes — **next version**; this version uses only the style text and says so |
+| `--like <file>`, `--meta <file>`, a bare audio path | file modes: the file is analysed on Enter, then Enter generates |
 | `library` / `bibliothek` first | the library view — later version |
 
 Values outside the ranges are clamped and the panel says so. The fields can be
@@ -55,6 +59,83 @@ clicks; the weights stay).
 
 Apple Silicon only (`music::supported()`); on Intel Macs, Windows and Linux
 the IPCs answer `music.unsupported` and the command does not appear.
+
+## File modes
+
+Mode chips **Text · Like · Meta**. In a file mode the template comes from the
+path after `--like`/`--meta`, **Use Finder selection** (first audio file), or a
+file dropped on the popup (the popup stays pinned while dragging). The first
+Enter (or **Analyse**) runs `music_analyze`: a separate helper process
+(`--mode analyze`, librosa only — no torch, no ACE-Step) measures tempo
+(beat tracker + confidence), key (Krumhansl–Schmuckler), loudness (BS.1770
+LUFS, display only), energy (RMS dBFS), brightness (spectral centroid) and
+sections (agglomerative segmentation, labelled intro/build/drop/main/
+breakdown/outro by energy in Rust, `sections.rs`). Formats libsndfile cannot
+read (m4a, aac, mp4, alac, caf) are converted with `/usr/bin/afconvert` into a
+private 0700 scratch folder that is removed afterwards. The file is only read,
+never copied elsewhere and never sent anywhere.
+
+The panel shows the numbers and, in **Like**, the sections as a timeline; the
+style field gets a prompt built from them (`prompt.rs`: genre text + tempo,
+key, energy and brightness words, and in Like a `structure:` line). **Meta**
+takes over only tempo, key, energy and brightness. The prompt stays editable.
+The second Enter generates with the template's **token** — the generation
+process never sees the path, the file name or the analysis.
+
+## Similarity check
+
+After a file-mode job, each finished variant is analysed (same analyze
+process, the template's tempo as a prior) and compared with the template
+(`similarity.rs`, pure Rust):
+
+- beat-synchronous features: chroma (from C2, so kick leakage stays out),
+  a skyline top-line melody (highest strong pitch ≥ C4 per beat) and a
+  4-steps-per-beat onset pattern;
+- windows of 32 beats, hop 8; each variant window is matched against the
+  whole template with subsequence DTW (one missed or doubled beat is absorbed,
+  a shuffle is not);
+- **harmony** = squared Pearson correlation of the chroma, best of 12
+  transpositions, gated by rhythm (`h × (0.7 + 0.3 × rhythm)` — matching drums
+  alone never make a copy);
+- **melody** = pitch-class agreement of note pairs (note and previous note),
+  best of 12 transpositions;
+- each arm has its own threshold; `score = max(melody / T_m, harmony / T_h)`,
+  **1.0 = too close**.
+
+The verdict is **too close** (score ≥ 1), **clear**, or **unverified**
+(template under 16 beats, or the check not calibrated). Export is gated in
+Rust by `export::export_allowed`: text mode passes; a file-mode variant passes
+only when it is **clear** — too close gives `music.too_close`, unverified or
+missing gives `music.not_checked`.
+
+### Calibration
+
+`music-helper/tools/make_calibration.py` synthesises deterministic tracks
+(chords, bass, top line, drums) and analyses them with the real `analyze.py`:
+copies (identical, transposed +3/−2, tempo ±5 %, an 8-bar hook copied into
+foreign material) and foreign pieces (other progressions sharing at most two
+bars, other tempi, hard negatives with the template's drums and sound).
+Set **a** sets the thresholds (midpoints between the highest foreign and the
+lowest copy score), set **b** (other tempi, keys, seeds) is held out. The
+feature fixtures live in `core/rust-lib/src/music/fixtures/calibration/{a,b}/`
+and the tests read them.
+
+| | copies (lowest) | foreign (highest) | gap |
+|---|---|---|---|
+| harmony, set a | 0.881 | 0.554 | 0.327 |
+| harmony, set b | 0.860 | 0.570 | 0.290 |
+| melody (hook), set a | 0.519 | 0.388 | 0.131 |
+| melody (hook), set b | 0.503 | 0.416 | **0.087** |
+
+Thresholds: harmony **0.718**, melody **0.454**; required margin 0.05 on each
+side (gap ≥ 0.1). Harmony separates clearly on both sets; the melody arm misses
+the margin on the held-out set (0.087 < 0.100). Per the plan, a threshold
+that does not hold on unseen material is not shipped: `CALIBRATED = false`,
+every verdict is at best **unverified**, and file-mode exports stay blocked.
+The copies are still flagged **too close** (every copy pair scores ≥ 1, the
+hook copy too), and every foreign pair stays under 1 — the tests pin both.
+Better melody extraction (a real pitch tracker instead of the CQT skyline) is
+the open item before the flag can turn on.
 
 ## Where things live
 
@@ -172,6 +253,14 @@ by default for turbo models (`dcw_enabled=None` resolves to `is_turbo`). The
 environment does not install `pytorch-wavelets`, and `generate.py` passes
 `dcw_enabled=False` explicitly. The spike ran with DCW on, so the DCW-off sound
 is new — part of the listening check.
+
+**File modes:** the template path reaches a helper in exactly one place,
+`client::spawn_analyze` (an analyze process, `Command::Analyze`), called only
+from `template.rs`; the only generate start is the queue's
+`spawn_generate(&l, &job.job, &dir, &CONTROL)`. `analyze.py` imports neither
+torch nor ACE-Step. Pinned by `template_paths_reach_only_the_analyzer` and
+`analyze_py_never_loads_the_model`; the template's file name never reaches the
+caption (`the_template_name_never_reaches_the_caption`).
 
 **Note in the app:** AI-generated music is most likely not protected by
 copyright in Germany/the EU under current law. You may use it, also
@@ -305,6 +394,10 @@ a new measurement, no Windows/Linux/Intel.
   `IR_MUSIC_TEST_ROOT=<root> IR_MUSIC_LIVE_OUT=<dir> cargo test -p inspector-rust-core --lib music_live_generate -- --ignored --nocapture --test-threads=1`
   (`IR_MUSIC_LIVE_ONCE=1` skips the same-seed rerun). Also runs
   `music_live_generate_refuses_analyze`.
+- Re-make the calibration fixtures (needs an env with librosa):
+  `<env>/bin/python music-helper/tools/make_calibration.py --set a --out core/rust-lib/src/music/fixtures/calibration/a`
+  (same for `b`), then `cargo test -p inspector-rust-core --lib music::similarity -- --nocapture`
+  prints the bounds and gaps.
 - Probe against an existing environment:
   `cargo test -p inspector-rust-core --lib music_live_setup_probe -- --ignored --nocapture`.
 - Re-audit after a lock change: install the lock into a scratch env, then

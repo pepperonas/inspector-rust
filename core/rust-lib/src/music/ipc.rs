@@ -248,6 +248,23 @@ pub struct GenerateRequest {
     pub variants: Option<u8>,
     /// Fixed seeds ("same seeds again"); random otherwise.
     pub seeds: Option<Vec<u32>>,
+    /// `text` (default), `like` or `meta`.
+    #[serde(default)]
+    pub mode: Option<String>,
+    /// The token `music_analyze` returned (file modes only). The template
+    /// itself stays in the app — the generate process gets only the job.
+    #[serde(default)]
+    pub template: Option<String>,
+}
+
+/// `text`, `like` or `meta` — anything else is refused.
+pub fn request_mode(req: &GenerateRequest) -> Result<&'static str, &'static str> {
+    match req.mode.as_deref().unwrap_or("text") {
+        "text" => Ok("text"),
+        "like" => Ok("like"),
+        "meta" => Ok("meta"),
+        _ => Err("music.bad_mode"),
+    }
 }
 
 /// The job for a request (validated). `seed` supplies random seeds.
@@ -290,6 +307,13 @@ pub async fn music_generate(app: AppHandle, req: GenerateRequest) -> Result<Stri
         if !setup_ready(&l) {
             return Err("music.not_set_up".into());
         }
+        let mode = request_mode(&req).map_err(str::to_string)?;
+        let template = match (mode, req.template.as_deref()) {
+            ("text", None) => None,
+            ("text", Some(_)) => return Err("music.bad_mode".into()),
+            (_, Some(token)) => Some(super::template::get(token).ok_or_else(|| "music.no_template".to_string())?),
+            (_, None) => return Err("music.no_template".into()),
+        };
         let job = build_job(&req, new_job_id(chrono::Local::now(), rand::random::<u16>()), random_seed)
             .map_err(str::to_string)?;
         let check = super::guards::may_start(
@@ -298,7 +322,7 @@ pub async fn music_generate(app: AppHandle, req: GenerateRequest) -> Result<Stri
             crate::transcribe_client::is_busy(),
             setup_running(),
         );
-        queue::enqueue(&app, job, "text", check)
+        queue::enqueue(&app, job, mode, template, check)
     })
     .await
 }
@@ -315,6 +339,52 @@ pub async fn music_cancel(job_id: String) -> Result<(), String> {
 #[tauri::command]
 pub async fn music_jobs() -> Result<queue::JobsView, String> {
     blocking(|| Ok(queue::snapshot())).await
+}
+
+static ANALYZE: Control = Control::new();
+static ANALYZING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Measures a template (file modes) and keeps it for `music_generate`.
+/// Returns what the panel may see: numbers, sections and the captions built
+/// from them — never the path back, never the features. One analysis at a
+/// time; refused while a generation runs (it would compete for memory).
+#[tauri::command]
+pub async fn music_analyze(path: String, style: Option<String>) -> Result<super::template::TemplateView, String> {
+    blocking(move || {
+        if !super::supported() {
+            return Err("music.unsupported".into());
+        }
+        let l = layout()?;
+        if !setup_ready(&l) {
+            return Err("music.not_set_up".into());
+        }
+        if queue::is_running() {
+            return Err("music.busy".into());
+        }
+        let p = crate::path_arg::expand_user(path.trim(), dirs::home_dir().as_deref());
+        if !p.is_absolute() || !p.is_file() {
+            return Err("music.template_unreadable".into());
+        }
+        if ANALYZING.swap(true, Ordering::SeqCst) {
+            return Err("music.busy".into());
+        }
+        ANALYZE.cancel.store(false, Ordering::SeqCst);
+        let r = super::template::load(&l, &p, &ANALYZE);
+        ANALYZING.store(false, Ordering::SeqCst);
+        let t = r?;
+        Ok(super::template::view(&t, style.as_deref().unwrap_or("")))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn music_analyze_cancel() -> Result<(), String> {
+    blocking(|| {
+        ANALYZE.cancel.store(true, Ordering::SeqCst);
+        ANALYZE.stop_child_now();
+        Ok(())
+    })
+    .await
 }
 
 fn db_of(app: &AppHandle) -> Result<DbHandle, String> {
@@ -380,7 +450,21 @@ mod tests {
             duration_s: 30.0,
             variants: Some(3),
             seeds: None,
+            mode: None,
+            template: None,
         }
+    }
+
+    #[test]
+    fn only_three_modes_exist() {
+        let mut r = req();
+        assert_eq!(request_mode(&r), Ok("text"));
+        for m in ["like", "meta", "text"] {
+            r.mode = Some(m.into());
+            assert_eq!(request_mode(&r), Ok(m));
+        }
+        r.mode = Some("cover".into());
+        assert_eq!(request_mode(&r), Err("music.bad_mode"));
     }
 
     #[test]

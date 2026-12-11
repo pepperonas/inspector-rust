@@ -2387,17 +2387,18 @@ export const COMMAND_DOCS: CommandDoc[] = [
     tagline_de: "Lizenzsichere Instrumentalmusik lokal mit ACE-Step 1.5 erzeugen (Apple Silicon) — aus einem Stil-Text, 2–4 Varianten nebeneinander.",
     synopsis: "music [style] [--like <file>] [--meta <file>] | music library",
     description:
-      "Generates new instrumental tracks locally on the Apple GPU with ACE-Step 1.5 (MIT code and weights) — no cloud, no upload. Typing fills the form (style, tempo, key, length 10–150 s, 2–4 variants, random or fixed seed); Enter or Generate starts the job. The model loads once per job (about 20 s), the variants run one after another and appear side by side with a waveform, playback, generation time and real-time factor; the job keeps running when the popup closes (a toast says when it is done) and can be cancelled. Up to three jobs wait in a queue; a job only starts with 4.5 GB free disk, without critical memory pressure and while no transcription runs. On first use Enter sets up the engine (a private Python 3.12 environment with hash-pinned packages plus the 6.3 GB weights unless already present). Template files (--like/--meta, only measured tempo, key and structure — never their audio) and export with a licence receipt arrive in the next versions.",
+      "Generates new instrumental tracks locally on the Apple GPU with ACE-Step 1.5 (MIT code and weights) — no cloud, no upload. Typing fills the form (style, tempo, key, length 10–150 s, 2–4 variants, random or fixed seed); Enter or Generate starts the job. The model loads once per job (about 20 s), the variants run one after another and appear side by side with a waveform, playback, generation time and real-time factor; the job keeps running when the popup closes (a toast says when it is done) and can be cancelled. Up to three jobs wait in a queue; a job only starts with 4.5 GB free disk, without critical memory pressure and while no transcription runs. On first use Enter sets up the engine (a private Python 3.12 environment with hash-pinned packages plus the 6.3 GB weights unless already present). File modes (--like/--meta, a dropped file or the Finder selection) first analyse a template on this Mac — tempo, key, loudness, energy, brightness and sections — and build an editable prompt from those numbers; the template's audio never reaches the generator. Every variant of a file-mode job is then compared with the template (melody and harmony, all transpositions); a variant that is too close is marked, and export is blocked unless the check clears it. Export with a licence receipt arrives in the next version.",
     arguments: [{ name: "style", required: false, description: "Genre, mood and instruments in plain words; `122 bpm`, a key (`a minor`, `am`, `a-moll`, `es-dur`), a length (`90s`, `2:30`, `2min`) and `x3` (variants 2–4) are picked out." }],
     flags: [
-      { flag: "--like <file>", description: "Use a template's tempo, key and structure (next versions; its audio never reaches the generator)." },
-      { flag: "--meta <file>", description: "Take only tempo, key, energy and brightness from a file (next versions)." },
+      { flag: "--like <file>", description: "Analyse a template and use its tempo, key, energy, brightness and section structure in the prompt (its audio never reaches the generator)." },
+      { flag: "--meta <file>", description: "Take only tempo, key, energy and brightness from a file — no structure line." },
     ],
     examples: [
       { input: "music", result: "Shows the setup card on first use (Enter sets the engine up), afterwards the empty form." },
       { input: "music deep house 122 bpm warm x3", result: "Fills style, tempo and 3 variants; Enter generates three deep-house tracks side by side." },
       { input: "music lofi hip hop am 90s", result: "One-and-a-half-minute lo-fi in A minor, two variants." },
-      { input: "music --like ~/Desktop/ref.wav", result: "From a later version: a new track with the template's tempo, key and structure, checked against it for similarity." },
+      { input: "music melodic techno --like ~/Desktop/ref.wav", result: "Enter analyses ref.wav (tempo, key, sections as a timeline), the second Enter generates new tracks from that prompt and checks each one against the template." },
+      { input: "music --meta ~/Music/song.m4a", result: "Fills tempo and key from the song and adds energy and brightness words — no structure." },
       { input: "music library", result: "From a later version: earlier jobs with prompt, seed and receipt." },
       { input: "musik", note: "German alias", result: "Same as music." },
     ],
@@ -2405,6 +2406,7 @@ export const COMMAND_DOCS: CommandDoc[] = [
       "\"Same seeds again\" repeats a finished job with identical parameters — on the Apple GPU the result is close to, not bit-identical with, the first run.",
       "Weights that are already in ~/Library/Application Support/InspectorRust/models/music/checkpoints are hashed and reused — no second 6 GB download.",
       "Settings → Music generation shows the used space and removes the environment again (the weights stay).",
+      "Drop an audio file on the popup or press \"Use Finder selection\" to pick a template without typing its path.",
     ],
     caveats: [
       "Apple Silicon only (M1 or newer); Intel Macs, Windows and Linux are not supported.",
@@ -2412,6 +2414,7 @@ export const COMMAND_DOCS: CommandDoc[] = [
       "First use downloads about 6.8 GB (packages and weights) and needs that much free disk plus 4.5 GB reserve.",
       "AI-generated music is most likely not protected by copyright in the EU: you may use it commercially, but cannot stop others from using it.",
       "With a style text there is no copy check — a residual risk that a result resembles an existing piece remains.",
+      "The melody part of the similarity check is not calibrated yet, so file-mode variants are never cleared and their export stays blocked for now.",
     ],
     related: ["vorlesen", "record", "shazam"],
     see_also: "docs/music.md",

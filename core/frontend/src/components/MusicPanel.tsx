@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { AlertTriangle, Circle, Loader2, Music } from "lucide-react";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { AlertTriangle, Circle, FileAudio, Loader2, Music } from "lucide-react";
+import { getFinderSelection, setSuppressHide } from "../lib/ipc";
 import { t, useT, type MessageKey } from "../lib/i18n";
 import {
   MUSIC_SETUP_EVENT,
@@ -31,6 +33,12 @@ import {
   MUSIC_KEYS,
   MUSIC_PROGRESS_EVENT,
   applyJobEvent,
+  exportBlock,
+  formFromTemplate,
+  isAudioPath,
+  musicAnalyze,
+  sectionSpans,
+  similarityBadge,
   estimateSeconds,
   formatDuration,
   generateBlock,
@@ -48,6 +56,8 @@ import {
   type MusicArg,
   type MusicJob,
   type MusicKey,
+  type MusicMode,
+  type TemplateView,
   type VariantRow,
 } from "../lib/music";
 
@@ -71,6 +81,7 @@ export function MusicPanel({ arg, runSignal }: { arg: string; runSignal: number 
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [cancelling, setCancelling] = useState(false);
+  const [formMode, setFormMode] = useState<MusicMode>("text");
   const statusRef = useRef<MusicStatus | null>(null);
 
   const refresh = useCallback(() => {
@@ -222,7 +233,7 @@ export function MusicPanel({ arg, runSignal }: { arg: string; runSignal: number 
       )}
 
       {view === "ready" && status && (
-        <MusicForm arg={arg} status={status} runSignal={runSignal} onError={setError} />
+        <MusicForm arg={arg} status={status} runSignal={runSignal} onError={setError} onMode={setFormMode} />
       )}
 
       {error && <div className="text-red-500" data-testid="music-error">{error}</div>}
@@ -231,8 +242,10 @@ export function MusicPanel({ arg, runSignal }: { arg: string; runSignal: number 
       {view !== "unsupported" && (
         <div className="mt-auto flex flex-col gap-1 text-[11px] text-[var(--color-muted)]" data-testid="music-notices">
           <div>{t("music.memory_note")}</div>
-          {view === "ready" && <div data-testid="music-text-risk">{t("music.notice.text_risk")}</div>}
-          <div>{t("music.notice.copyright")}</div>
+          {view === "ready" && formMode === "text" && (
+            <div data-testid="music-text-risk">{t("music.notice.text_risk")}</div>
+          )}
+          <div data-testid="music-copyright">{t("music.notice.copyright")}</div>
         </div>
       )}
     </div>
@@ -306,30 +319,113 @@ function MusicForm({
   status,
   runSignal,
   onError,
+  onMode,
 }: {
   arg: string;
   status: MusicStatus;
   runSignal: number;
   onError: (e: string) => void;
+  onMode: (m: MusicMode) => void;
 }) {
   const parsed = useMemo(() => parseMusicArg(arg), [arg]);
   const [form, setForm] = useState<FormState>(() => formFrom(parsed));
+  const [mode, setMode] = useState<MusicMode>(parsed.mode);
+  const [path, setPath] = useState<string>(parsed.path ?? "");
+  const [template, setTemplate] = useState<TemplateView | null>(null);
+  const [analyzing, setAnalyzing] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
   const [jobs, setJobs] = useState<JobsView | null>(null);
   const [cancelling, setCancelling] = useState<string | null>(null);
   const formRef = useRef(form);
   const statusRef = useRef(status);
+  const fileRef = useRef({ mode, path, template, analyzing });
   // Effects run in order: the refs are current before the Enter effect below.
   useEffect(() => {
     formRef.current = form;
     statusRef.current = status;
+    fileRef.current = { mode, path, template, analyzing };
   });
+  useEffect(() => onMode(mode), [mode, onMode]);
 
   // The argument drives the form; editing a field keeps it until the argument changes.
   const [lastArg, setLastArg] = useState(arg);
   if (arg !== lastArg) {
     setLastArg(arg);
     setForm(formFrom(parsed));
+    setMode(parsed.mode);
+    if (parsed.path && parsed.path !== path) {
+      setPath(parsed.path);
+      setTemplate(null);
+    }
   }
+
+  const choosePath = useCallback((p: string) => {
+    setPath(p);
+    setTemplate(null);
+    setMode((m) => (m === "text" ? "like" : m));
+  }, []);
+
+  const analyze = useCallback(() => {
+    const { path: p, mode: m, analyzing: busy } = fileRef.current;
+    if (busy || !p.trim()) {
+      if (!p.trim()) onError(t("music.file.none"));
+      return;
+    }
+    setAnalyzing(true);
+    onError("");
+    musicAnalyze(p, formRef.current.style)
+      .then((tv) => {
+        setTemplate(tv);
+        const f = formFromTemplate(tv, m);
+        setForm((old) => ({ ...old, ...f }));
+      })
+      .catch((e) => onError(musicErrorText(String(e))))
+      .finally(() => setAnalyzing(false));
+  }, [onError]);
+
+  // A dropped audio file becomes the template (the popup stays pinned while
+  // dragging from Finder, like the Snippets tab).
+  useEffect(() => {
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    void getCurrentWebviewWindow()
+      .onDragDropEvent((event) => {
+        const p = event.payload;
+        if (p.type === "enter" || p.type === "over") {
+          void setSuppressHide(true).catch(() => {});
+          setDragOver(true);
+        } else if (p.type === "leave") {
+          setDragOver(false);
+          void setSuppressHide(false).catch(() => {});
+        } else if (p.type === "drop") {
+          setDragOver(false);
+          void setSuppressHide(false).catch(() => {});
+          const file = p.paths.find(isAudioPath);
+          if (file) choosePath(file);
+          else onError(t("music.file.no_audio"));
+        }
+      })
+      .then((un) => {
+        if (cancelled) un();
+        else unlisten = un;
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+      unlisten?.();
+      void setSuppressHide(false).catch(() => {});
+    };
+  }, [choosePath, onError]);
+
+  const fromFinder = () => {
+    getFinderSelection()
+      .then((items) => {
+        const file = items.map((i) => i.path).find(isAudioPath);
+        if (file) choosePath(file);
+        else onError(t("music.file.no_audio"));
+      })
+      .catch((e) => onError(String(e)));
+  };
 
   useEffect(() => {
     musicJobs().then(setJobs).catch(() => undefined);
@@ -363,7 +459,13 @@ function MusicForm({
     [onError],
   );
 
-  const generate = useCallback(() => submit(requestOf(formRef.current)), [submit]);
+  const generate = useCallback(() => {
+    const { mode: m, template: tv } = fileRef.current;
+    const req = requestOf(formRef.current);
+    if (m === "text") return submit(req);
+    if (!tv) return analyze();
+    submit(req ? { ...req, mode: m, template: tv.token } : null);
+  }, [submit, analyze]);
 
   useEffect(() => {
     if (runSignal <= lastHandledRun) return;
@@ -380,6 +482,8 @@ function MusicForm({
   };
   const req = requestOf(form);
   const block = generateBlock(status, form.style);
+  const fileMode = mode !== "text";
+  const needsAnalysis = fileMode && !template;
   const dur = Number(form.duration);
   const estimate = Number.isFinite(dur) ? estimateSeconds(form.variants, dur, status) : null;
   const shown = shownJob(jobs);
@@ -393,31 +497,68 @@ function MusicForm({
 
   return (
     <div className="flex flex-col gap-3" data-testid="music-ready">
-      <div className="flex flex-wrap gap-1.5" data-testid="music-modes">
+      <div className="flex flex-wrap gap-1.5" role="radiogroup" data-testid="music-modes">
         {(["text", "like", "meta"] as const).map((m) => (
-          <span
+          <button
             key={m}
+            type="button"
+            role="radio"
+            aria-checked={mode === m}
             className={
               "rounded-full border px-2 py-0.5 text-[11px] " +
-              (m === "text"
+              (mode === m
                 ? "border-[var(--color-accent)] text-[var(--color-accent)]"
-                : "border-[var(--color-border)] text-[var(--color-muted)] opacity-60")
+                : "border-[var(--color-border)] text-[var(--color-muted)]")
             }
-            aria-disabled={m !== "text"}
+            onClick={() => setMode(m)}
+            data-testid={`music-mode-${m}`}
           >
             {t(`music.mode.${m}` as MessageKey)}
-          </span>
+          </button>
         ))}
       </div>
-      {parsed.mode !== "text" && (
-        <div className="text-[11px] text-amber-600" data-testid="music-mode-later">
-          {t("music.mode.later")}
+
+      {fileMode && (
+        <div
+          className={
+            "flex flex-col gap-2 rounded-lg border p-3 " +
+            (dragOver ? "border-[var(--color-accent)]" : "border-[var(--color-border)]")
+          }
+          data-testid="music-file"
+        >
+          <div className="flex items-center gap-2">
+            <FileAudio size={14} className="shrink-0 text-[var(--color-accent)]" />
+            <span className="min-w-0 flex-1 truncate" title={path} data-testid="music-file-path">
+              {path ? path.split("/").pop() : t("music.file.drop")}
+            </span>
+            <button type="button" className="rounded-md border border-[var(--color-border)] px-2 py-0.5 text-[11px]" onClick={fromFinder} data-testid="music-file-finder">
+              {t("music.file.pick")}
+            </button>
+            <button
+              type="button"
+              className="rounded-md border border-[var(--color-border)] px-2 py-0.5 text-[11px] disabled:opacity-50"
+              disabled={!path || analyzing}
+              onClick={analyze}
+              data-testid="music-file-analyze"
+            >
+              {t("music.file.analyze")}
+            </button>
+          </div>
+          {!path && <div className="text-[11px] text-[var(--color-muted)]">{t("music.file.none")}</div>}
+          {analyzing && (
+            <div className="flex items-center gap-1.5 text-[11px]" data-testid="music-analyzing">
+              <Loader2 size={12} className="animate-spin text-[var(--color-accent)]" />
+              {t("music.file.analyzing")}
+            </div>
+          )}
+          <div className="text-[11px] text-[var(--color-muted)]">{t("music.file.local")}</div>
+          {template && <TemplateCard tv={template} mode={mode} />}
         </div>
       )}
 
       <div className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-2">
         <label className="text-[var(--color-muted)]" htmlFor="music-style">
-          {t("music.form.style")}
+          {fileMode && template ? t("music.analysis.prompt") : t("music.form.style")}
         </label>
         <input
           id="music-style"
@@ -528,11 +669,11 @@ function MusicForm({
         <button
           type="button"
           className="rounded-md bg-[var(--color-accent)] px-3 py-1 text-[var(--color-accent-fg)] disabled:opacity-50"
-          disabled={!!block || !req}
+          disabled={needsAnalysis ? !path || analyzing : !!block || !req}
           onClick={generate}
           data-testid="music-generate"
         >
-          {t("music.form.generate")}
+          {needsAnalysis ? t("music.file.analyze") : t("music.form.generate")}
         </button>
         {estimate != null && (
           <span className="text-[11px] text-[var(--color-muted)]" data-testid="music-estimate">
@@ -540,7 +681,7 @@ function MusicForm({
           </span>
         )}
         <span className="text-[11px] text-[var(--color-muted)]">
-          {block ? t(block as MessageKey) : t("music.form.enter_hint")}
+          {needsAnalysis ? t("music.file.enter_hint") : block ? t(block as MessageKey) : t("music.form.enter_hint")}
         </span>
       </div>
 
@@ -563,7 +704,10 @@ function MusicForm({
           job={shown}
           cancelling={cancelling === shown.id}
           onCancel={() => cancel(shown.id)}
-          onAgain={() => submit(sameSeedsRequest(shown))}
+          onAgain={() => {
+            const again = sameSeedsRequest(shown);
+            submit(again.mode && again.mode !== "text" ? { ...again, template: template?.token ?? null } : again);
+          }}
         />
       )}
     </div>
@@ -615,6 +759,17 @@ function JobCard({
           </button>
         </>
       )}
+      {job.checking && (
+        <div className="flex items-center gap-1.5 text-[11px]" data-testid="music-checking">
+          <Loader2 size={12} className="animate-spin text-[var(--color-accent)]" />
+          {t("music.sim.checking")}
+        </div>
+      )}
+      {job.mode !== "text" && !job.checking && job.variants.some((v) => v.similarity && !v.similarity.calibrated) && (
+        <div className="text-[11px] text-amber-600" data-testid="music-uncalibrated">
+          {t("music.sim.uncalibrated")}
+        </div>
+      )}
       {job.state === "failed" && job.message && (
         <div className="flex items-start gap-1.5 text-red-500" data-testid="music-job-error">
           <AlertTriangle size={13} className="mt-0.5 shrink-0" />
@@ -627,7 +782,7 @@ function JobCard({
         data-testid="music-variants"
       >
         {job.variants.map((v) => (
-          <VariantCell key={v.index} v={v} />
+          <VariantCell key={v.index} v={v} mode={job.mode} />
         ))}
       </div>
       {!active && job.variants.some((v) => v.state === "done") && (
@@ -644,8 +799,11 @@ function JobCard({
   );
 }
 
-function VariantCell({ v }: { v: VariantRow }) {
+function VariantCell({ v, mode }: { v: VariantRow; mode: string }) {
   const rtf = variantRtf(v);
+  const done = v.state === "done";
+  const badge = mode !== "text" && done ? similarityBadge(v.similarity) : null;
+  const block = exportBlock(mode, v.similarity);
   return (
     <div className="flex min-w-0 flex-col gap-1 rounded-md border border-[var(--color-border)] p-1.5" data-testid="music-variant">
       <div className="flex items-center justify-between text-[11px]">
@@ -659,13 +817,101 @@ function VariantCell({ v }: { v: VariantRow }) {
           <line x1="0" y1="20" x2="200" y2="20" stroke="var(--color-border)" />
         )}
       </svg>
-      {v.state === "done" && v.path && (
+      {done && v.path && (
         <audio controls preload="none" className="h-7 w-full" src={convertFileSrc(v.path)} data-testid="music-audio" />
+      )}
+      {badge && (
+        <div
+          className={
+            "self-start rounded-full px-1.5 py-0.5 text-[10px] " +
+            (badge.kind === "too_close"
+              ? "bg-red-500/15 text-red-600"
+              : badge.kind === "clear"
+                ? "bg-emerald-500/15 text-emerald-700"
+                : "bg-amber-500/15 text-amber-700")
+          }
+          title={
+            v.similarity
+              ? t("music.sim.tooltip", { melody: v.similarity.melody.toFixed(2), harmony: v.similarity.harmony.toFixed(2) })
+              : undefined
+          }
+          data-testid="music-sim"
+          data-kind={badge.kind}
+        >
+          {badge.text}
+        </div>
+      )}
+      {done && (
+        <button
+          type="button"
+          className="self-start rounded-md border border-[var(--color-border)] px-2 py-0.5 text-[11px] disabled:opacity-50"
+          disabled
+          title={block ? t(block) : t("music.export.later")}
+          data-testid="music-export"
+        >
+          {t("music.export.button")}
+        </button>
+      )}
+      {done && block && (
+        <div className="text-[10px] text-[var(--color-muted)]" data-testid="music-export-reason">
+          {t(block)}
+        </div>
       )}
       <div className="truncate text-[10px] text-[var(--color-muted)]">
         {t("music.job.seed", { seed: v.seed })}
         {rtf != null && ` · ${t("music.job.stats", { gen: formatDuration(v.gen_ms / 1000), rtf: rtf.toFixed(2) })}`}
       </div>
+    </div>
+  );
+}
+
+const SECTION_TONE: Record<string, string> = {
+  intro: "bg-sky-500/40",
+  build: "bg-amber-500/50",
+  drop: "bg-red-500/50",
+  main: "bg-[var(--color-accent)]/40",
+  breakdown: "bg-violet-500/40",
+  outro: "bg-sky-500/30",
+};
+
+/** What the analysis measured, and the template's sections as a timeline. */
+function TemplateCard({ tv, mode }: { tv: TemplateView; mode: MusicMode }) {
+  const spans = sectionSpans(tv.sections, tv.duration_s);
+  return (
+    <div className="flex flex-col gap-2" data-testid="music-analysis">
+      <dl className="grid grid-cols-[auto_1fr_auto_1fr] gap-x-3 gap-y-0.5 text-[11px]">
+        <dt className="text-[var(--color-muted)]">{t("music.analysis.tempo")}</dt>
+        <dd data-testid="music-analysis-bpm">{Math.round(tv.bpm)} BPM</dd>
+        <dt className="text-[var(--color-muted)]">{t("music.analysis.key")}</dt>
+        <dd>{tv.key ? keyLabel(tv.key) : "—"}</dd>
+        <dt className="text-[var(--color-muted)]">{t("music.analysis.loudness")}</dt>
+        <dd>{tv.lufs.toFixed(1)} LUFS</dd>
+        <dt className="text-[var(--color-muted)]">{t("music.analysis.energy")}</dt>
+        <dd>{tv.energy.toFixed(1)} dBFS</dd>
+        <dt className="text-[var(--color-muted)]">{t("music.analysis.brightness")}</dt>
+        <dd>{Math.round(tv.brightness_hz)} Hz</dd>
+        <dt className="text-[var(--color-muted)]">{t("music.analysis.length")}</dt>
+        <dd>{formatDuration(tv.duration_s)}</dd>
+      </dl>
+      {mode === "like" && spans.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <div className="text-[11px] text-[var(--color-muted)]">{t("music.analysis.sections")}</div>
+          <div className="flex h-5 overflow-hidden rounded" data-testid="music-sections">
+            {spans.map((sp, i) => (
+              <div
+                key={i}
+                className={"flex min-w-0 items-center justify-center truncate text-[9px] " + (SECTION_TONE[sp.label] ?? "")}
+                style={{ width: `${sp.pct}%` }}
+                title={`${t(`music.section.${sp.label}` as MessageKey)} · ${sp.bars}`}
+              >
+                {t(`music.section.${sp.label}` as MessageKey)}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      {mode === "meta" && <div className="text-[11px] text-[var(--color-muted)]">{t("music.analysis.meta_note")}</div>}
+      {!tv.checkable && <div className="text-[11px] text-amber-600">{t("music.analysis.short")}</div>}
     </div>
   );
 }

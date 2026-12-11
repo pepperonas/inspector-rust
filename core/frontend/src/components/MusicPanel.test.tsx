@@ -1,12 +1,15 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, cleanup, screen, fireEvent, act } from "@testing-library/react";
-import type { JobsView, MusicJob, MusicStatus } from "../lib/music";
+import type { JobsView, MusicJob, MusicStatus, Similarity, TemplateView } from "../lib/music";
 
 const calls: string[] = [];
 const args: Record<string, unknown[]> = {};
 let status: MusicStatus;
 let jobs: JobsView;
 const handlers: Record<string, (e: { payload: unknown }) => void> = {};
+let template: TemplateView;
+let finder: { path: string; name: string; size_bytes: number | null; is_image: boolean }[] = [];
+let dropHandler: ((e: { payload: unknown }) => void) | null = null;
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: (cmd: string, a?: unknown) => {
@@ -15,6 +18,8 @@ vi.mock("@tauri-apps/api/core", () => ({
     if (cmd === "music_status") return Promise.resolve(status);
     if (cmd === "music_jobs") return Promise.resolve(jobs);
     if (cmd === "music_generate") return Promise.resolve("m1");
+    if (cmd === "music_analyze") return Promise.resolve(template);
+    if (cmd === "get_finder_selection") return Promise.resolve(finder);
     return Promise.resolve(null);
   },
   convertFileSrc: (p: string) => `asset://${p}`,
@@ -24,6 +29,15 @@ vi.mock("@tauri-apps/api/event", () => ({
     handlers[name] = h;
     return Promise.resolve(() => undefined);
   },
+}));
+
+vi.mock("@tauri-apps/api/webviewWindow", () => ({
+  getCurrentWebviewWindow: () => ({
+    onDragDropEvent: (h: (e: { payload: unknown }) => void) => {
+      dropHandler = h;
+      return Promise.resolve(() => undefined);
+    },
+  }),
 }));
 
 import { MusicPanel, resetMusicRunForTests } from "./MusicPanel";
@@ -268,7 +282,131 @@ describe("MusicPanel — generation", () => {
     fireEvent.click(screen.getByTestId("music-again"));
     await flush();
     expect(args.music_generate?.[0]).toEqual({
-      req: { caption: "deep house warm", bpm: 122, key: "a_minor", time_signature: 4, duration_s: 10, variants: 2, seeds: [11, 12] },
+      req: { caption: "deep house warm", bpm: 122, key: "a_minor", time_signature: 4, duration_s: 10, variants: 2, seeds: [11, 12], mode: "text" },
     });
+  });
+});
+
+function tview(): TemplateView {
+  return {
+    token: "tok1",
+    file_name: "ref.wav",
+    duration_s: 120,
+    bpm: 121.6,
+    bpm_confidence: 0.8,
+    key: "a_minor",
+    key_confidence: 0.6,
+    lufs: -9.2,
+    energy: -11.5,
+    brightness_hz: 2100,
+    sections: [
+      { start_s: 0, end_s: 32, label: "intro", bars: 16 },
+      { start_s: 32, end_s: 112, label: "drop", bars: 40 },
+      { start_s: 112, end_s: 120, label: "outro", bars: 4 },
+    ],
+    caption_like: "deep house, instrumental, 122 bpm, A minor, high energy, driving, warm, structure: intro 16 bars, drop 40 bars, outro 4 bars",
+    caption_meta: "deep house, instrumental, 122 bpm, A minor, high energy, driving, warm",
+    checkable: true,
+  };
+}
+
+function sim(verdict: Similarity["verdict"], score: number): Similarity {
+  return { score, threshold: 1, melody: 0.5, harmony: 0.4, window_beat: 8, verdict, calibrated: false };
+}
+
+describe("MusicPanel — file modes", () => {
+  beforeEach(() => {
+    calls.length = 0;
+    for (const k of Object.keys(args)) delete args[k];
+    status = { ...missing(), setup: { state: "ready" } };
+    jobs = { running: null, waiting: [], recent: [] };
+    template = tview();
+    finder = [];
+    dropHandler = null;
+    resetMusicRunForTests();
+  });
+  afterEach(cleanup);
+
+  it("Enter analyses the template first, then generates with its token — never its path", async () => {
+    const { rerender } = render(<MusicPanel arg="deep house --like ~/ref.wav" runSignal={0} />);
+    await flush();
+    expect(count("music_analyze")).toBe(0);
+    rerender(<MusicPanel arg="deep house --like ~/ref.wav" runSignal={1} />);
+    await flush();
+    expect(count("music_analyze")).toBe(1);
+    expect(count("music_generate")).toBe(0);
+    expect(args.music_analyze[0]).toEqual({ path: "~/ref.wav", style: "deep house" });
+    expect(screen.getByTestId("music-analysis-bpm").textContent).toContain("122");
+    expect(screen.getByTestId("music-sections").children).toHaveLength(3);
+    expect((screen.getByTestId("music-style") as HTMLInputElement).value).toContain("structure: intro 16 bars");
+    rerender(<MusicPanel arg="deep house --like ~/ref.wav" runSignal={2} />);
+    await flush();
+    expect(count("music_generate")).toBe(1);
+    const req = (args.music_generate[0] as { req: Record<string, unknown> }).req;
+    expect(req.mode).toBe("like");
+    expect(req.template).toBe("tok1");
+    expect(req.bpm).toBe(122);
+    expect(JSON.stringify(req)).not.toContain("ref.wav");
+  });
+
+  it("meta mode fills the fields without a structure line", async () => {
+    const { rerender } = render(<MusicPanel arg="lofi --meta ~/ref.wav" runSignal={0} />);
+    await flush();
+    rerender(<MusicPanel arg="lofi --meta ~/ref.wav" runSignal={1} />);
+    await flush();
+    expect((screen.getByTestId("music-style") as HTMLInputElement).value).not.toContain("structure");
+    expect((screen.getByTestId("music-bpm") as HTMLInputElement).value).toBe("122");
+    expect(screen.queryByTestId("music-sections")).toBeNull();
+  });
+
+  it("a dropped audio file and the Finder selection become the template", async () => {
+    render(<MusicPanel arg="techno" runSignal={0} />);
+    await flush();
+    await act(async () => dropHandler?.({ payload: { type: "drop", paths: ["/x/notes.txt", "/x/track.flac"] } }));
+    expect(screen.getByTestId("music-mode-like").getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByTestId("music-file-path").textContent).toBe("track.flac");
+    finder = [{ path: "/y/other.m4a", name: "other.m4a", size_bytes: 1, is_image: false }];
+    fireEvent.click(screen.getByTestId("music-file-finder"));
+    await flush();
+    expect(screen.getByTestId("music-file-path").textContent).toBe("other.m4a");
+  });
+
+  it("text mode shows the residual-risk notice; file modes show only the copyright notice", async () => {
+    render(<MusicPanel arg="lofi" runSignal={0} />);
+    await flush();
+    expect(screen.getByTestId("music-text-risk")).toBeTruthy();
+    expect(screen.getByTestId("music-copyright")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("music-mode-like"));
+    await flush();
+    expect(screen.queryByTestId("music-text-risk")).toBeNull();
+    expect(screen.getByTestId("music-copyright")).toBeTruthy();
+  });
+
+  it("a too-close variant says so and its export is disabled; an unchecked one too", async () => {
+    const j = doneJob(2);
+    j.mode = "like";
+    j.template = { file_name: "ref.wav", sha256: "ab" };
+    j.variants[0].similarity = sim("too_close", 1.31);
+    j.variants[1].similarity = null;
+    jobs = { running: null, waiting: [], recent: [j] };
+    render(<MusicPanel arg="" runSignal={0} />);
+    await flush();
+    const badges = screen.getAllByTestId("music-sim");
+    expect(badges[0].getAttribute("data-kind")).toBe("too_close");
+    expect(badges[0].textContent).toContain("1.31");
+    expect(badges[1].getAttribute("data-kind")).toBe("none");
+    const exports = screen.getAllByTestId("music-export") as HTMLButtonElement[];
+    expect(exports.every((b) => b.disabled)).toBe(true);
+    const reasons = screen.getAllByTestId("music-export-reason");
+    expect(reasons[0].textContent).toMatch(/too close/i);
+    expect(reasons[1].textContent).toMatch(/not cleared|blocked/i);
+  });
+
+  it("text-mode variants carry no badge and no block reason", async () => {
+    jobs = { running: null, waiting: [], recent: [doneJob(2)] };
+    render(<MusicPanel arg="" runSignal={0} />);
+    await flush();
+    expect(screen.queryByTestId("music-sim")).toBeNull();
+    expect(screen.queryByTestId("music-export-reason")).toBeNull();
   });
 });

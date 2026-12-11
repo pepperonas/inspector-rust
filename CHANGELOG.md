@@ -6,6 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.299.0] — 2026-12-11
+
+### Added
+- `music` file modes (stage 3 of the music feature): `--like <file>`, `--meta <file>`, a file dropped on the popup or "Use Finder selection". The first Enter analyses the template on this Mac in a separate process — tempo, key, loudness, energy, brightness and, for `--like`, its sections (intro, build, drop, breakdown, main, outro) shown as a timeline — and builds an editable prompt from those numbers; the second Enter generates. The template's audio, path and name never reach the generator. M4A, AAC, MP4 and CAF files are converted to a temporary copy for the analysis, which is removed afterwards.
+- Similarity check: every variant of a file-mode job is compared with the template — melody and harmony over all transpositions, in 32-beat windows that tolerate a missed beat — and gets a badge. A variant that is too close is marked with its score. Export (next version) is allowed only for variants the check clears; the reason shows under each blocked variant.
+
+### Changed
+- The residual-risk notice ("no copy check with a style text") now shows in text mode only.
+
+### Known limitations
+- The melody part of the similarity check did not reach the required safety margin on the held-out calibration set, so it is not marked as calibrated: no file-mode variant is cleared yet and their export stays blocked. Copies are still flagged as too close.
+
 ## [0.298.0] — 2026-12-11
 
 ### Added

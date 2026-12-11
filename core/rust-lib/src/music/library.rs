@@ -59,6 +59,9 @@ pub struct LibraryRow {
     pub starred: bool,
     /// Absolute path of the WAV (filled by the IPC, not stored).
     pub path: Option<String>,
+    /// File-mode jobs: the template's name (never its path) and the check.
+    pub template_name: Option<String>,
+    pub similarity: Option<super::similarity::Similarity>,
 }
 
 pub struct NewVariant<'a> {
@@ -74,13 +77,18 @@ pub struct NewVariant<'a> {
     pub variant: u8,
     pub file: &'a str,
     pub gen_ms: u64,
+    pub template_name: Option<&'a str>,
+    pub template_sha256: Option<&'a str>,
+    /// The template's analysis (numbers and features — never audio).
+    pub analysis_json: Option<&'a str>,
 }
 
 pub fn insert(conn: &Connection, v: &NewVariant) -> rusqlite::Result<()> {
     conn.execute(
         "INSERT OR REPLACE INTO music_variants
-            (job_id, created_ms, mode, caption, bpm, key, duration_s, seed, steps, variant, file, gen_ms, starred)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12,
+            (job_id, created_ms, mode, caption, bpm, key, duration_s, seed, steps, variant, file, gen_ms,
+             template_name, template_sha256, analysis_json, starred)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
             COALESCE((SELECT MAX(starred) FROM music_variants WHERE job_id = ?1), 0))",
         params![
             v.job_id,
@@ -94,16 +102,28 @@ pub fn insert(conn: &Connection, v: &NewVariant) -> rusqlite::Result<()> {
             v.steps,
             v.variant,
             v.file,
-            v.gen_ms as i64
+            v.gen_ms as i64,
+            v.template_name,
+            v.template_sha256,
+            v.analysis_json
         ],
     )?;
     Ok(())
 }
 
+/// Stores a variant's similarity result.
+pub fn set_similarity(conn: &Connection, job_id: &str, variant: u8, json: &str) -> rusqlite::Result<usize> {
+    conn.execute(
+        "UPDATE music_variants SET similarity_json = ?3 WHERE job_id = ?1 AND variant = ?2",
+        params![job_id, variant, json],
+    )
+}
+
 /// Newest jobs first, variants in order; at most `limit` rows.
 pub fn list(conn: &Connection, limit: usize) -> rusqlite::Result<Vec<LibraryRow>> {
     let mut st = conn.prepare(
-        "SELECT id, job_id, created_ms, mode, caption, bpm, key, duration_s, seed, steps, variant, file, gen_ms, starred
+        "SELECT id, job_id, created_ms, mode, caption, bpm, key, duration_s, seed, steps, variant, file, gen_ms, starred,
+                template_name, similarity_json
          FROM music_variants ORDER BY created_ms DESC, job_id DESC, variant ASC LIMIT ?1",
     )?;
     let rows = st.query_map(params![limit as i64], |r| {
@@ -123,6 +143,8 @@ pub fn list(conn: &Connection, limit: usize) -> rusqlite::Result<Vec<LibraryRow>
             gen_ms: r.get::<_, i64>(12)?.max(0) as u64,
             starred: r.get::<_, i64>(13)? != 0,
             path: None,
+            template_name: r.get(14)?,
+            similarity: r.get::<_, Option<String>>(15)?.and_then(|j| serde_json::from_str(&j).ok()),
         })
     })?;
     rows.collect()
@@ -272,6 +294,9 @@ mod tests {
                     variant: i,
                     file: &format!("v{i}.wav"),
                     gen_ms: 9000,
+                    template_name: (i == 1).then_some("ref.wav"),
+                    template_sha256: None,
+                    analysis_json: None,
                 },
             )
             .unwrap();
@@ -281,6 +306,19 @@ mod tests {
         assert_eq!(rows[0].variant, 0);
         assert_eq!(rows[1].seed, 8);
         assert_eq!(rows[0].key.as_deref(), Some("a_minor"));
+        assert_eq!(rows[1].template_name.as_deref(), Some("ref.wav"));
+        assert!(rows[0].similarity.is_none());
+        let sim = crate::music::similarity::Similarity {
+            score: 1.2,
+            threshold: 1.0,
+            melody: 0.6,
+            harmony: 0.3,
+            window_beat: 8,
+            verdict: crate::music::similarity::Verdict::TooClose,
+            calibrated: false,
+        };
+        set_similarity(&conn, "j1", 1, &serde_json::to_string(&sim).unwrap()).unwrap();
+        assert_eq!(list(&conn, 10).unwrap()[1].similarity, Some(sim));
         set_starred(&conn, "j1", true).unwrap();
         assert!(list(&conn, 10).unwrap().iter().all(|r| r.starred));
         assert_eq!(delete_rows(&conn, "j1").unwrap(), 2);

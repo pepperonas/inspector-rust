@@ -55,9 +55,12 @@ def main(argv=None):
             except generate.JobError as e:
                 send(protocol.error(e.sentinel))
                 return 1
-        # analyze arrives in a later version.
-        send(protocol.error("music.not_implemented"))
-        return 2
+        from . import analyze
+        try:
+            return analyze.run(send, cmd)
+        except analyze.AnalyzeError as e:
+            send(protocol.error(e.sentinel))
+            return 1
     except Exception as e:  # noqa: BLE001 - every failure becomes a sentinel
         send(protocol.error("music.internal:" + type(e).__name__))
         return 1

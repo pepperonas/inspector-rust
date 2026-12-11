@@ -17,6 +17,7 @@
 //! other packages by editing files in its bundle.
 
 pub mod client;
+pub mod export;
 pub mod guards;
 pub mod ipc;
 pub mod job;
@@ -26,6 +27,10 @@ pub mod queue;
 #[cfg(test)]
 pub mod licences;
 pub mod setup;
+pub mod prompt;
+pub mod sections;
+pub mod similarity;
+pub mod template;
 
 use std::path::PathBuf;
 
@@ -134,6 +139,82 @@ mod tests {
     const MAIN_PY: &str = include_str!("../../../../music-helper/ir_music/__main__.py");
     const PROBE_PY: &str = include_str!("../../../../music-helper/ir_music/probe.py");
     const GENERATE_PY: &str = include_str!("../../../../music-helper/ir_music/generate.py");
+    const ANALYZE_PY: &str = include_str!("../../../../music-helper/ir_music/analyze.py");
+
+    /// A Rust source without its test module (the tests quote what they forbid).
+    fn non_test(src: &str) -> &str {
+        src.rfind("\n#[cfg(test)]\nmod tests").map(|i| &src[..i]).unwrap_or(src)
+    }
+
+    /// The music sources outside their tests, with names.
+    fn music_sources() -> Vec<(&'static str, &'static str)> {
+        vec![
+            ("mod.rs", non_test(include_str!("mod.rs"))),
+            ("client.rs", non_test(include_str!("client.rs"))),
+            ("export.rs", non_test(include_str!("export.rs"))),
+            ("guards.rs", non_test(include_str!("guards.rs"))),
+            ("ipc.rs", non_test(include_str!("ipc.rs"))),
+            ("job.rs", non_test(include_str!("job.rs"))),
+            ("library.rs", non_test(include_str!("library.rs"))),
+            ("prompt.rs", non_test(include_str!("prompt.rs"))),
+            ("queue.rs", non_test(include_str!("queue.rs"))),
+            ("sections.rs", non_test(include_str!("sections.rs"))),
+            ("setup.rs", non_test(include_str!("setup.rs"))),
+            ("similarity.rs", non_test(include_str!("similarity.rs"))),
+            ("template.rs", non_test(include_str!("template.rs"))),
+        ]
+    }
+
+    /// The legal core, app side: a template path is handed to a helper in
+    /// exactly one place (`client::spawn_analyze`, an analyze process); the
+    /// only generate start is the queue's, with the job and its library
+    /// folder — never the template, its path or its analysis.
+    #[test]
+    fn template_paths_reach_only_the_analyzer() {
+        let mut generate_calls = Vec::new();
+        let mut analyze_cmds = Vec::new();
+        let mut analyze_calls = Vec::new();
+        for (name, src) in music_sources() {
+            for (i, _) in src.match_indices("spawn_generate(") {
+                if !src[..i].ends_with("fn ") {
+                    let end = i + src[i..].find(')').unwrap();
+                    generate_calls.push((name, src[i..=end].to_string()));
+                }
+            }
+            if src.contains("HelperCommand::Analyze") {
+                analyze_cmds.push(name);
+            }
+            for (i, _) in src.match_indices("spawn_analyze(") {
+                if !src[..i].ends_with("fn ") {
+                    analyze_calls.push(name);
+                }
+            }
+        }
+        assert_eq!(
+            generate_calls,
+            [("queue.rs", "spawn_generate(&l, &job.job, &dir, &CONTROL)".to_string())],
+            "a generate process is started only by the queue, with the job"
+        );
+        assert_eq!(analyze_cmds, ["client.rs"], "only spawn_analyze builds an Analyze command");
+        assert_eq!(analyze_calls, ["template.rs"], "templates and variants are measured through template.rs only");
+        // The client's analyze entry runs the analyze mode, the generate entry the generate mode.
+        let client = non_test(include_str!("client.rs"));
+        let a = client.find("pub fn spawn_analyze(").unwrap();
+        let body = &client[a..a + client[a..].find("\n}\n").unwrap()];
+        assert!(body.contains("Mode::Analyze") && !body.contains("Mode::Generate"));
+    }
+
+    /// An analysis process only measures: no torch, no ACE-Step.
+    #[test]
+    fn analyze_py_never_loads_the_model() {
+        let c = code(ANALYZE_PY);
+        for bad in ["import torch", "from torch", "acestep", "generate", "GenerationParams"] {
+            assert!(!c.contains(bad), "analyze.py contains `{bad}`");
+        }
+        assert!(c.contains("music.template_unreadable"));
+        // ...and an analyze process accepts only the analyze command.
+        assert!(MAIN_PY.contains("\"analyze\": protocol.CMD_ANALYZE"));
+    }
 
     /// Code lines only (comments and the docstring would otherwise satisfy or
     /// trip the pins with prose).
@@ -280,6 +361,17 @@ mod tests {
         for tag in ["ready", "progress", "variant", "analysis", "done", "error"] {
             assert!(PROTOCOL_PY.contains(&format!("\"{tag}\"")), "protocol.py lacks event `{tag}`");
         }
+        let analyze = music_protocol::encode(&music_protocol::Command::Analyze {
+            path: "/x.wav".into(),
+            want_features: true,
+            tempo_hint: Some(120.0),
+        });
+        let v: serde_json::Value = serde_json::from_str(&analyze).unwrap();
+        let start = PROTOCOL_PY.find("ANALYZE_FIELDS = (").expect("analyze field tuple");
+        let tuple = &PROTOCOL_PY[start..start + PROTOCOL_PY[start..].find(')').unwrap()];
+        for k in v.as_object().unwrap().keys().filter(|k| *k != "cmd") {
+            assert!(tuple.contains(&format!("\"{k}\"")), "protocol.py lacks analyze field `{k}`");
+        }
         for f in ["phase", "variant", "of", "done", "total", "index", "seed", "file_name", "duration_s", "gen_ms", "peaks"] {
             assert!(PROTOCOL_PY.contains(&format!("\"{f}\"")), "protocol.py lacks field `{f}`");
         }
@@ -329,9 +421,15 @@ mod tests {
             include_str!("job.rs"),
             include_str!("library.rs"),
             include_str!("queue.rs"),
+            include_str!("export.rs"),
+            include_str!("prompt.rs"),
+            include_str!("sections.rs"),
+            include_str!("similarity.rs"),
+            include_str!("template.rs"),
             MAIN_PY,
             PROBE_PY,
             GENERATE_PY,
+            ANALYZE_PY,
         ] {
             names.extend(sentinels(src));
         }

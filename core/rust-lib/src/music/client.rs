@@ -61,21 +61,55 @@ pub fn logs_to_delete(names: &mut [String], keep: usize) -> Vec<String> {
 /// returns the event stream. The stream always ends with `Done` or `Error`
 /// (a synthetic `music.helper_died` when stdout closes without one).
 pub fn spawn_generate(l: &Layout, job: &GenerateJob, dir: &Path, ctl: &Control) -> Result<Running, String> {
+    let line = music_protocol::encode(&HelperCommand::Generate(job.clone()));
+    start(l, Mode::Generate, dir, &line, ctl)
+}
+
+/// Starts `python -I -m ir_music --mode analyze` in the private folder `dir`
+/// and asks it to measure `file` (a template, or a variant for the
+/// similarity check). **The only place a template path is handed to a
+/// helper** — and an analyze process never loads the model and a generate
+/// process refuses `Analyze` (pinned by `template_paths_reach_only_the_analyzer`).
+pub fn spawn_analyze(
+    l: &Layout,
+    file: &Path,
+    want_features: bool,
+    tempo_hint: Option<f32>,
+    dir: &Path,
+    ctl: &Control,
+) -> Result<Running, String> {
+    let cmd = HelperCommand::Analyze { path: file.to_path_buf(), want_features, tempo_hint };
+    start(l, Mode::Analyze, dir, &music_protocol::encode(&cmd), ctl)
+}
+
+/// The two helper modes the app starts per job.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Mode {
+    Generate,
+    Analyze,
+}
+
+/// Starts the helper in `mode` with `dir` as its working directory, writes the
+/// one command line and pumps its events. The command travels on stdin only —
+/// never as an argument or in the environment.
+fn start(l: &Layout, mode: Mode, dir: &Path, line: &str, ctl: &Control) -> Result<Running, String> {
     if !l.python().is_file() {
         return Err("music.not_set_up".into());
     }
     let mut cmd = Command::new(l.python());
-    cmd.args(["-I", "-m", "ir_music", "--mode", "generate"])
+    cmd.args(["-I", "-m", "ir_music", "--mode", if mode == Mode::Generate { "generate" } else { "analyze" }])
         .current_dir(dir)
         .env("HF_HUB_OFFLINE", "1")
         .env("TRANSFORMERS_OFFLINE", "1")
-        .env("ACESTEP_CHECKPOINTS_DIR", &l.checkpoints)
-        .env("HF_HOME", l.checkpoints.parent().unwrap_or(&l.checkpoints).join("hf"))
         .env("NUMBA_CACHE_DIR", l.root.join("cache").join("numba"))
         .env("IR_MUSIC_CACHE_DIR", l.root.join("cache"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(helper_log(l));
+    if mode == Mode::Generate {
+        cmd.env("ACESTEP_CHECKPOINTS_DIR", &l.checkpoints)
+            .env("HF_HOME", l.checkpoints.parent().unwrap_or(&l.checkpoints).join("hf"));
+    }
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -83,7 +117,6 @@ pub fn spawn_generate(l: &Layout, job: &GenerateJob, dir: &Path, ctl: &Control) 
     }
     let mut child = cmd.spawn().map_err(|_| "music.spawn_failed".to_string())?;
     ctl.child.store(child.id(), std::sync::atomic::Ordering::SeqCst);
-    let line = music_protocol::encode(&HelperCommand::Generate(job.clone()));
     if let Some(mut s) = child.stdin.take() {
         // Dropping the pipe after the one line closes the helper's stdin.
         let _ = s.write_all(line.as_bytes());
@@ -160,13 +193,15 @@ mod tests {
         let start = src.find("pub fn spawn_generate(").unwrap();
         let sig = &src[start..start + src[start..].find('{').unwrap()];
         assert!(sig.contains("job: &GenerateJob"));
-        for bad in ["template", "src_audio", "reference", "PathBuf"] {
+        for bad in ["template", "src_audio", "reference", "PathBuf", "file"] {
             assert!(!sig.contains(bad), "spawn_generate signature mentions {bad}");
         }
         let body_end = start + src[start..].find("\n}\n").unwrap();
         let body = &src[start..body_end];
         assert_eq!(body.matches("HelperCommand::").count(), 1, "one command only");
         assert!(body.contains("HelperCommand::Generate(job.clone())"));
+        assert!(body.contains("Mode::Generate"));
+        assert!(!body.contains("Mode::Analyze"));
     }
 
     // ---------------------------------------------------------------------
@@ -366,7 +401,7 @@ mod tests {
             .stderr(Stdio::null())
             .spawn()
             .unwrap();
-        let cmd = HelperCommand::Analyze { path: "/tmp/x.wav".into(), want_features: false };
+        let cmd = HelperCommand::Analyze { path: "/tmp/x.wav".into(), want_features: false, tempo_hint: None };
         child.stdin.take().unwrap().write_all(music_protocol::encode(&cmd).as_bytes()).unwrap();
         let out = child.wait_with_output().unwrap();
         let evs = read_events(&out.stdout[..]);

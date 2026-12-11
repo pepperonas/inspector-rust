@@ -34,6 +34,10 @@ GENERATE_JOB_FIELDS = (
     "steps",
 )
 
+# Fields of the analyze command (path = the file to measure; only an
+# analyze process ever receives one).
+ANALYZE_FIELDS = ("path", "want_features", "tempo_hint")
+
 # Phases.
 PHASES = ("load", "generate", "decode", "write", "analyze")
 

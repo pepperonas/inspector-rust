@@ -4,6 +4,12 @@
 //! per job (the process exit frees the model), watches disk and footprint
 //! every 0.5 s while it runs, stores finished variants in the library and
 //! emits `music-progress` (throttled ~8/s) and `music-done`.
+//!
+//! File modes ("like"/"meta"): after the generate process has ended, every
+//! finished variant is measured by an analyze helper (on the template's tempo
+//! grid) and compared with the template's features (`similarity.rs`). The
+//! template's path is never part of the job and never reaches the generate
+//! process — the job carries only the analysed numbers (`Job::check`).
 
 use super::guards;
 use super::job::{Exit, Job, JobState, VariantState};
@@ -77,8 +83,17 @@ fn now_ms() -> i64 {
 
 /// Queues a validated job. Refuses at once when it could not start right now
 /// (so the panel can say why) or the queue is full.
-pub fn enqueue(app: &AppHandle, job: GenerateJob, mode: &str, start_check: Result<(), &'static str>) -> Result<String, String> {
+pub fn enqueue(
+    app: &AppHandle,
+    job: GenerateJob,
+    mode: &str,
+    template: Option<Arc<super::template::Template>>,
+    start_check: Result<(), &'static str>,
+) -> Result<String, String> {
     job.validate().map_err(str::to_string)?;
+    if (mode == "text") != template.is_none() {
+        return Err("music.no_template".into());
+    }
     let _ = APP.set(app.clone());
     let mut s = STATE.lock().map_err(|_| "music.busy".to_string())?;
     let busy = s.running.is_some() || !s.waiting.is_empty();
@@ -87,7 +102,11 @@ pub fn enqueue(app: &AppHandle, job: GenerateJob, mode: &str, start_check: Resul
         start_check.map_err(str::to_string)?;
     }
     let id = job.job_id.clone();
-    s.waiting.push_back(Job::new(job, mode, now_ms()));
+    let mut queued = Job::new(job, mode, now_ms());
+    if let Some(t) = template {
+        queued = queued.with_template(t);
+    }
+    s.waiting.push_back(queued);
     if !s.worker {
         s.worker = true;
         std::thread::Builder::new()
@@ -251,6 +270,9 @@ fn run_job(job: &mut Job) {
         job.message = Some(super::user_error(e));
     }
     clean_job_dir(&dir, job);
+    if job.check.is_some() && !CONTROL.cancelled() {
+        check_variants(&l, job, &dir, db.as_ref());
+    }
     if job.variants.iter().all(|v| v.state != VariantState::Done) {
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -304,8 +326,47 @@ fn clean_job_dir(dir: &std::path::Path, job: &Job) {
     }
 }
 
+/// The similarity check of a file-mode job: each finished variant is
+/// measured on the template's tempo grid and compared with the template. A
+/// variant whose check fails keeps `similarity: None` (export refused).
+fn check_variants(l: &Layout, job: &mut Job, dir: &std::path::Path, db: Option<&DbHandle>) {
+    let Some(t) = job.check.clone() else { return };
+    let Some(template) = t.features() else { return };
+    job.checking = true;
+    job.phase = Some(music_protocol::Phase::Analyze);
+    set_running(job);
+    emit(PROGRESS_EVENT, job);
+    for i in 0..job.variants.len() {
+        if CONTROL.cancelled() {
+            break;
+        }
+        let Some(file) = job.variants[i].file.clone().filter(|_| job.variants[i].state == VariantState::Done) else {
+            continue;
+        };
+        let path = dir.join(&file);
+        match super::template::analyze_file(l, &path, true, Some(t.analysis.bpm), &CONTROL) {
+            Ok(a) => {
+                if let Some(f) = a.features.as_ref() {
+                    let sim = super::similarity::compare(template, f);
+                    if let (Some(db), Ok(json)) = (db, serde_json::to_string(&sim)) {
+                        let _ = library::set_similarity(&db.lock(), &job.id, job.variants[i].index, &json);
+                    }
+                    job.variants[i].similarity = Some(sim);
+                }
+            }
+            Err(e) => tracing::warn!("music: similarity check of v{i} failed ({e})"),
+        }
+        set_running(job);
+        emit(PROGRESS_EVENT, job);
+    }
+    CONTROL.child.store(0, Ordering::SeqCst);
+    job.checking = false;
+    job.phase = None;
+}
+
 fn store_variant(db: &DbHandle, job: &Job, v: &super::job::VariantRow) {
     let Some(file) = &v.file else { return };
+    let analysis_json = job.check.as_ref().and_then(|t| serde_json::to_string(&t.analysis).ok());
     let key = job.job.key.and_then(|k| serde_json::to_value(k).ok()).and_then(|v| v.as_str().map(str::to_string));
     let conn = db.lock();
     let _ = library::insert(
@@ -323,6 +384,9 @@ fn store_variant(db: &DbHandle, job: &Job, v: &super::job::VariantRow) {
             variant: v.index,
             file,
             gen_ms: v.gen_ms,
+            template_name: job.template.as_ref().map(|t| t.file_name.as_str()),
+            template_sha256: job.template.as_ref().map(|t| t.sha256.as_str()),
+            analysis_json: analysis_json.as_deref(),
         },
     );
 }

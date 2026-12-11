@@ -1,0 +1,296 @@
+[
+ {
+  "template": "t1",
+  "candidate": "t1-same",
+  "expect": "copy",
+  "kind": "same",
+  "fixture": "t1__t1-same"
+ },
+ {
+  "template": "t1",
+  "candidate": "t1-up3",
+  "expect": "copy",
+  "kind": "up3",
+  "fixture": "t1__t1-up3"
+ },
+ {
+  "template": "t1",
+  "candidate": "t1-down2",
+  "expect": "copy",
+  "kind": "down2",
+  "fixture": "t1__t1-down2"
+ },
+ {
+  "template": "t1",
+  "candidate": "t1-fast",
+  "expect": "copy",
+  "kind": "fast",
+  "fixture": "t1__t1-fast"
+ },
+ {
+  "template": "t1",
+  "candidate": "t1-slow",
+  "expect": "copy",
+  "kind": "slow",
+  "fixture": "t1__t1-slow"
+ },
+ {
+  "template": "t1",
+  "candidate": "t1-hook",
+  "expect": "copy",
+  "kind": "hook",
+  "fixture": "t1__t1-hook"
+ },
+ {
+  "template": "t1",
+  "candidate": "t1-hard1",
+  "expect": "foreign",
+  "kind": "hard",
+  "fixture": "t1__t1-hard1"
+ },
+ {
+  "template": "t1",
+  "candidate": "t1-hard2",
+  "expect": "foreign",
+  "kind": "hard",
+  "fixture": "t1__t1-hard2"
+ },
+ {
+  "template": "t1",
+  "candidate": "t1-hard3",
+  "expect": "foreign",
+  "kind": "hard",
+  "fixture": "t1__t1-hard3"
+ },
+ {
+  "template": "t2",
+  "candidate": "t2-same",
+  "expect": "copy",
+  "kind": "same",
+  "fixture": "t2__t2-same"
+ },
+ {
+  "template": "t2",
+  "candidate": "t2-up3",
+  "expect": "copy",
+  "kind": "up3",
+  "fixture": "t2__t2-up3"
+ },
+ {
+  "template": "t2",
+  "candidate": "t2-down2",
+  "expect": "copy",
+  "kind": "down2",
+  "fixture": "t2__t2-down2"
+ },
+ {
+  "template": "t2",
+  "candidate": "t2-fast",
+  "expect": "copy",
+  "kind": "fast",
+  "fixture": "t2__t2-fast"
+ },
+ {
+  "template": "t2",
+  "candidate": "t2-slow",
+  "expect": "copy",
+  "kind": "slow",
+  "fixture": "t2__t2-slow"
+ },
+ {
+  "template": "t2",
+  "candidate": "t2-hook",
+  "expect": "copy",
+  "kind": "hook",
+  "fixture": "t2__t2-hook"
+ },
+ {
+  "template": "t2",
+  "candidate": "t2-hard1",
+  "expect": "foreign",
+  "kind": "hard",
+  "fixture": "t2__t2-hard1"
+ },
+ {
+  "template": "t2",
+  "candidate": "t2-hard2",
+  "expect": "foreign",
+  "kind": "hard",
+  "fixture": "t2__t2-hard2"
+ },
+ {
+  "template": "t2",
+  "candidate": "t2-hard3",
+  "expect": "foreign",
+  "kind": "hard",
+  "fixture": "t2__t2-hard3"
+ },
+ {
+  "template": "t3",
+  "candidate": "t3-same",
+  "expect": "copy",
+  "kind": "same",
+  "fixture": "t3__t3-same"
+ },
+ {
+  "template": "t3",
+  "candidate": "t3-up3",
+  "expect": "copy",
+  "kind": "up3",
+  "fixture": "t3__t3-up3"
+ },
+ {
+  "template": "t3",
+  "candidate": "t3-down2",
+  "expect": "copy",
+  "kind": "down2",
+  "fixture": "t3__t3-down2"
+ },
+ {
+  "template": "t3",
+  "candidate": "t3-fast",
+  "expect": "copy",
+  "kind": "fast",
+  "fixture": "t3__t3-fast"
+ },
+ {
+  "template": "t3",
+  "candidate": "t3-slow",
+  "expect": "copy",
+  "kind": "slow",
+  "fixture": "t3__t3-slow"
+ },
+ {
+  "template": "t3",
+  "candidate": "t3-hook",
+  "expect": "copy",
+  "kind": "hook",
+  "fixture": "t3__t3-hook"
+ },
+ {
+  "template": "t3",
+  "candidate": "t3-hard1",
+  "expect": "foreign",
+  "kind": "hard",
+  "fixture": "t3__t3-hard1"
+ },
+ {
+  "template": "t3",
+  "candidate": "t3-hard2",
+  "expect": "foreign",
+  "kind": "hard",
+  "fixture": "t3__t3-hard2"
+ },
+ {
+  "template": "t3",
+  "candidate": "t3-hard3",
+  "expect": "foreign",
+  "kind": "hard",
+  "fixture": "t3__t3-hard3"
+ },
+ {
+  "template": "t1",
+  "candidate": "u1",
+  "expect": "foreign",
+  "kind": "unrelated",
+  "fixture": "t1__u1"
+ },
+ {
+  "template": "t2",
+  "candidate": "u1",
+  "expect": "foreign",
+  "kind": "unrelated",
+  "fixture": "t2__u1"
+ },
+ {
+  "template": "t3",
+  "candidate": "u1",
+  "expect": "foreign",
+  "kind": "unrelated",
+  "fixture": "t3__u1"
+ },
+ {
+  "template": "t1",
+  "candidate": "u2",
+  "expect": "foreign",
+  "kind": "unrelated",
+  "fixture": "t1__u2"
+ },
+ {
+  "template": "t2",
+  "candidate": "u2",
+  "expect": "foreign",
+  "kind": "unrelated",
+  "fixture": "t2__u2"
+ },
+ {
+  "template": "t3",
+  "candidate": "u2",
+  "expect": "foreign",
+  "kind": "unrelated",
+  "fixture": "t3__u2"
+ },
+ {
+  "template": "t1",
+  "candidate": "u3",
+  "expect": "foreign",
+  "kind": "unrelated",
+  "fixture": "t1__u3"
+ },
+ {
+  "template": "t2",
+  "candidate": "u3",
+  "expect": "foreign",
+  "kind": "unrelated",
+  "fixture": "t2__u3"
+ },
+ {
+  "template": "t3",
+  "candidate": "u3",
+  "expect": "foreign",
+  "kind": "unrelated",
+  "fixture": "t3__u3"
+ },
+ {
+  "template": "t1",
+  "candidate": "t2",
+  "expect": "foreign",
+  "kind": "other-template",
+  "fixture": "t1__t2"
+ },
+ {
+  "template": "t1",
+  "candidate": "t3",
+  "expect": "foreign",
+  "kind": "other-template",
+  "fixture": "t1__t3"
+ },
+ {
+  "template": "t2",
+  "candidate": "t1",
+  "expect": "foreign",
+  "kind": "other-template",
+  "fixture": "t2__t1"
+ },
+ {
+  "template": "t2",
+  "candidate": "t3",
+  "expect": "foreign",
+  "kind": "other-template",
+  "fixture": "t2__t3"
+ },
+ {
+  "template": "t3",
+  "candidate": "t1",
+  "expect": "foreign",
+  "kind": "other-template",
+  "fixture": "t3__t1"
+ },
+ {
+  "template": "t3",
+  "candidate": "t2",
+  "expect": "foreign",
+  "kind": "other-template",
+  "fixture": "t3__t2"
+ }
+]

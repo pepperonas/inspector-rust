@@ -859,6 +859,8 @@ pub fn run(context: tauri::Context<Wry>) {
             music::ipc::music_generate,
             music::ipc::music_cancel,
             music::ipc::music_jobs,
+            music::ipc::music_analyze,
+            music::ipc::music_analyze_cancel,
             music::ipc::music_library,
             music::ipc::music_library_delete,
             music::ipc::music_library_star,

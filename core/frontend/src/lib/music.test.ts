@@ -30,6 +30,15 @@ import {
   type MusicJob,
   type Similarity,
   type TemplateView,
+  DEFAULT_LOOP_BARS,
+  exportRequest,
+  formatBlock,
+  groupLibrary,
+  loopSpan,
+  loopStarts,
+  type ExportInfo,
+  type LibraryRow,
+  type LoopGrid,
 } from "./music";
 import en from "../locales/en.json";
 import de from "../locales/de.json";
@@ -99,7 +108,9 @@ beforeAll(async () => {
   const cwd = (globalThis as unknown as { process: { cwd(): string } }).process.cwd();
   PROTOCOL = readFileSync(`${cwd}/../../music-protocol/src/lib.rs`, "utf8");
   EXPORT_RS = readFileSync(`${cwd}/../rust-lib/src/music/export.rs`, "utf8");
+  LOOPS_RS = readFileSync(`${cwd}/../rust-lib/src/music/loops.rs`, "utf8");
 });
+let LOOPS_RS = "";
 let EXPORT_RS = "";
 
 describe("limits follow the Rust protocol", () => {
@@ -252,5 +263,64 @@ describe("file modes", () => {
   it("recognises audio paths by extension", () => {
     for (const p of ["/a/b.wav", "x.FLAC", "~/s.m4a", "t.aiff"]) expect(isAudioPath(p)).toBe(true);
     for (const p of ["/a/b.txt", "x.wav.zip", ""]) expect(isAudioPath(p)).toBe(false);
+  });
+});
+
+describe("export helpers (stage 4)", () => {
+  const info = (over: Partial<ExportInfo> = {}): ExportInfo => ({
+    ffmpeg: true, mp3: true, loop_bars: [4, 8, 16, 32], xfade_ms: 30, target_lufs: -14, ceiling_dbtp: -1, ...over,
+  });
+
+  it("the default loop lengths are Rust's", () => {
+    const m = /pub const LOOP_BARS: \[u32; 4\] = \[([0-9, ]+)\];/.exec(LOOPS_RS);
+    expect(m).toBeTruthy();
+    expect(m![1].split(",").map((x) => Number(x.trim()))).toEqual([...DEFAULT_LOOP_BARS]);
+  });
+
+  it("formats need their tools; a loop is WAV only", () => {
+    expect(formatBlock("wav", null, true)).toBeNull();
+    expect(formatBlock("m4a", info(), true)).toBe("music.export.loop_wav_only");
+    expect(formatBlock("m4a", info({ ffmpeg: false, mp3: false }), false)).toBe("music.err.no_ffmpeg");
+    expect(formatBlock("mp3", info({ mp3: false }), false)).toBe("music.err.no_lame");
+    expect(formatBlock("m4a", info({ mp3: false }), false)).toBeNull();
+    expect(formatBlock("mp3", info(), false)).toBeNull();
+  });
+
+  it("the request forces WAV for a loop and sends Rust's field names", () => {
+    expect(exportRequest("m1", 2, "mp3", { bars: 8, startBar: 3 }, "pdf")).toEqual({
+      job_id: "m1", variant: 2, format: "wav", loop: { bars: 8, start_bar: 3 }, report: "pdf",
+    });
+    expect(exportRequest("m1", 0, "m4a", null, "none")).toEqual({ job_id: "m1", variant: 0, format: "m4a", loop: null, report: "none" });
+  });
+
+  it("start bars and the loop strip come from the Rust grid", () => {
+    const g: LoopGrid = { bpm: 120, bars_s: [0, 2, 4, 6, 8], duration_s: 20, xfade_ms: 30, starts: [[4, 3], [8, 1], [16, 0], [32, 0]] };
+    expect(loopStarts(g, 4)).toBe(3);
+    expect(loopStarts(g, 16)).toBe(0);
+    expect(loopStarts(null, 4)).toBe(0);
+    expect(loopSpan(g, 4, 1)).toEqual({ left: 10, width: 40 });
+    expect(loopSpan(g, 4, 9)).toBeNull();
+  });
+
+  it("library rows group into jobs in order, variants sorted, a star on any row marks the job", () => {
+    const row = (job: string, variant: number, starred = false): LibraryRow => ({
+      id: variant, job_id: job, created_ms: 1, mode: "text", caption: job, bpm: 120, key: null, duration_s: 30, seed: variant,
+      steps: 8, variant, file: `v${variant}.wav`, gen_ms: 1, starred, path: null, template_name: null, template_sha256: null, similarity: null,
+    });
+    const g = groupLibrary([row("b", 1), row("b", 0, true), row("a", 0)]);
+    expect(g.map((j) => j.job_id)).toEqual(["b", "a"]);
+    expect(g[0].variants.map((v) => v.variant)).toEqual([0, 1]);
+    expect(g[0].starred).toBe(true);
+    expect(g[1].starred).toBe(false);
+  });
+
+  it("every new key exists in both languages", () => {
+    for (const k of [
+      "music.export.loop_wav_only", "music.err.no_lame", "music.err.no_ffmpeg", "music.export.report_none",
+      "music.export.report_html", "music.export.report_pdf", "music.library.again", "music.receipt.title",
+    ]) {
+      expect((en as Record<string, string>)[k], k).toBeTruthy();
+      expect((de as Record<string, string>)[k], k).toBeTruthy();
+    }
   });
 });

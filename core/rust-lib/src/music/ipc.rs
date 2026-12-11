@@ -3,7 +3,7 @@
 //! every platform and answer `music.unsupported` off Apple Silicon.
 
 use super::setup::{self, Control, Layout, SetupProgress, Step};
-use super::{library, queue};
+use super::{export, library, queue};
 use music_protocol::{GenerateJob, Key};
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::Ordering;
@@ -433,6 +433,225 @@ pub async fn music_library_star(app: AppHandle, job_id: String, on: bool) -> Res
         }
         let conn = db.lock();
         library::set_starred(&conn, &job_id, on).map(|_| ()).map_err(|_| "music.library_failed".to_string())
+    })
+    .await
+}
+
+// ---------------------------------------------------------------------------
+// Export (stage 4)
+// ---------------------------------------------------------------------------
+
+/// What the export menu may offer on this Mac.
+#[derive(Debug, Clone, Serialize)]
+pub struct ExportInfo {
+    pub ffmpeg: bool,
+    pub mp3: bool,
+    pub loop_bars: Vec<u32>,
+    pub xfade_ms: u32,
+    pub target_lufs: f64,
+    pub ceiling_dbtp: f64,
+}
+
+/// ffmpeg and whether it has `libmp3lame` (asked once per run).
+fn tools() -> export::Tools {
+    static MP3: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let ffmpeg = crate::ffmpeg_util::ffmpeg_path();
+    let mp3 = ffmpeg.as_ref().is_some_and(|f| {
+        *MP3.get_or_init(|| {
+            std::process::Command::new(f)
+                .args(["-hide_banner", "-encoders"])
+                .stdin(std::process::Stdio::null())
+                .output()
+                .map(|o| export::has_encoder(&String::from_utf8_lossy(&o.stdout), "libmp3lame"))
+                .unwrap_or(false)
+        })
+    });
+    export::Tools { ffmpeg, mp3 }
+}
+
+#[tauri::command]
+pub async fn music_export_info() -> Result<ExportInfo, String> {
+    blocking(|| {
+        let t = tools();
+        Ok(ExportInfo {
+            ffmpeg: t.ffmpeg.is_some(),
+            mp3: t.mp3,
+            loop_bars: super::loops::LOOP_BARS.to_vec(),
+            xfade_ms: super::loops::XFADE_MS,
+            target_lufs: super::loudness::TARGET_LUFS,
+            ceiling_dbtp: super::loudness::CEILING_DBTP,
+        })
+    })
+    .await
+}
+
+/// A stored variant and its WAV.
+fn variant_of(db: &DbHandle, l: &Layout, job_id: &str, variant: u8) -> Result<(library::LibraryRow, std::path::PathBuf), String> {
+    let dir = library::job_dir(&l.root.join("library"), job_id).ok_or_else(|| "music.bad_job_id".to_string())?;
+    let row = {
+        let conn = db.lock();
+        library::get(&conn, job_id, variant).map_err(|_| "music.library_failed".to_string())?
+    }
+    .ok_or_else(|| "music.no_variant".to_string())?;
+    let wav = dir.join(&row.file);
+    if row.file.contains('/') || !wav.is_file() {
+        return Err("music.no_variant".into());
+    }
+    Ok((row, wav))
+}
+
+static GRID: Control = Control::new();
+static GRIDDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static EXPORTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The bar grid of a variant: its own beats, measured once by an analyze
+/// helper (no model) and kept in the library row.
+fn grid_for(db: &DbHandle, l: &Layout, row: &library::LibraryRow, wav: &std::path::Path) -> Result<export::LoopGrid, String> {
+    let pcm = super::wav_io::read(wav).map_err(str::to_string)?;
+    let cached = library::beats(&db.lock(), &row.job_id, row.variant);
+    let beats = match cached {
+        Some(b) => b,
+        None => {
+            if queue::is_running() {
+                return Err("music.busy".into());
+            }
+            if GRIDDING.swap(true, Ordering::SeqCst) {
+                return Err("music.busy".into());
+            }
+            GRID.cancel.store(false, Ordering::SeqCst);
+            let r = super::template::analyze_file(l, wav, false, row.bpm.map(f32::from), &GRID);
+            GRIDDING.store(false, Ordering::SeqCst);
+            let a = r?;
+            let b = library::Beats { bpm: a.bpm, beats_s: a.beats_s, downbeat_phase: a.downbeat_phase };
+            let _ = library::set_beats(&db.lock(), &row.job_id, row.variant, &b);
+            b
+        }
+    };
+    export::grid_of(&beats, row.bpm, pcm.duration_s(), pcm.rate).map_err(str::to_string)
+}
+
+#[tauri::command]
+pub async fn music_loop_grid(app: AppHandle, job_id: String, variant: u8) -> Result<export::LoopGrid, String> {
+    let db = db_of(&app)?;
+    blocking(move || {
+        let l = layout()?;
+        let (row, wav) = variant_of(&db, &l, &job_id, variant)?;
+        grid_for(&db, &l, &row, &wav)
+    })
+    .await
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ExportResult {
+    pub file: String,
+    pub path: String,
+    pub receipt: String,
+    pub report: Option<String>,
+    /// The report could not be written (the audio and receipt were).
+    pub report_error: Option<String>,
+    pub achieved_lufs: Option<f64>,
+    pub true_peak_dbtp: f64,
+}
+
+/// Exports a variant into `~/Downloads` (never overwriting) and reveals it.
+/// Every path goes through `export::export_variant`, whose first statement
+/// is the similarity gate.
+#[tauri::command]
+pub async fn music_export(app: AppHandle, req: export::ExportRequest) -> Result<ExportResult, String> {
+    let db = db_of(&app)?;
+    let app2 = app.clone();
+    blocking(move || {
+        if EXPORTING.swap(true, Ordering::SeqCst) {
+            return Err("music.busy".into());
+        }
+        let r = (|| {
+            let l = layout()?;
+            let (row, wav) = variant_of(&db, &l, &req.job_id, req.variant)?;
+            let grid = match req.loop_ {
+                Some(_) if row.mode == "text" || export::export_allowed(&row.mode, row.similarity.as_ref()).is_ok() => {
+                    Some(grid_for(&db, &l, &row, &wav)?)
+                }
+                _ => None,
+            };
+            let out = dirs::download_dir().ok_or_else(|| "music.no_downloads".to_string())?;
+            let scratch = super::template::Scratch::named(&l, "export")?;
+            let now = chrono::Local::now().fixed_offset();
+            let w = export::export_variant(&row, &wav, &req, grid.as_ref(), &out, &scratch.0, &tools(), now)?;
+            let mut report = None;
+            let mut report_error = None;
+            if let Some((dest, html)) = w.report {
+                let ext = dest.extension().and_then(|e| e.to_str()).unwrap_or("html").to_string();
+                let tmp = scratch.0.join(format!("report.{ext}"));
+                match crate::commands::write_report(&app2, html, &tmp)
+                    .and_then(|_| crate::transcribe_out::move_new(&tmp, &dest))
+                {
+                    Ok(()) => report = Some(dest.to_string_lossy().into_owned()),
+                    Err(e) => {
+                        tracing::warn!("music receipt report failed: {e}");
+                        report_error = Some(super::user_error("music.report_failed"));
+                    }
+                }
+            }
+            crate::commands::reveal_in_file_manager(&w.audio);
+            Ok(ExportResult {
+                file: w.audio.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+                path: w.audio.to_string_lossy().into_owned(),
+                receipt: w.receipt_path.to_string_lossy().into_owned(),
+                report,
+                report_error,
+                achieved_lufs: w.receipt.loudness.achieved_lufs,
+                true_peak_dbtp: w.receipt.loudness.true_peak_dbtp,
+            })
+        })();
+        EXPORTING.store(false, Ordering::SeqCst);
+        r
+    })
+    .await
+}
+
+/// "Same seed again" from the library: the stored job's exact parameters as
+/// a new job. A file-mode job gets its template back from the stored
+/// analysis (numbers and features, never audio) so its variants are checked
+/// again.
+#[tauri::command]
+pub async fn music_again(app: AppHandle, job_id: String) -> Result<String, String> {
+    let db = db_of(&app)?;
+    blocking(move || {
+        let l = layout()?;
+        if !setup_ready(&l) {
+            return Err("music.not_set_up".into());
+        }
+        if !library::valid_job_id(&job_id) {
+            return Err("music.bad_job_id".into());
+        }
+        let (rows, stored) = {
+            let conn = db.lock();
+            let rows = library::job_rows(&conn, &job_id).map_err(|_| "music.library_failed".to_string())?;
+            let stored = library::template_of(&conn, &job_id).map_err(|_| "music.library_failed".to_string())?;
+            (rows, stored)
+        };
+        let mode: &'static str = match rows.first().map(|r| r.mode.as_str()) {
+            Some("text") => "text",
+            Some("like") => "like",
+            Some("meta") => "meta",
+            _ => return Err("music.no_job".into()),
+        };
+        let template = if mode == "text" {
+            None
+        } else {
+            let (name, sha, json) = stored.ok_or_else(|| "music.no_template".to_string())?;
+            let analysis: music_protocol::Analysis = serde_json::from_str(&json).map_err(|_| "music.no_template".to_string())?;
+            let token = format!("t{:016x}", rand::random::<u64>());
+            Some(super::template::remember(super::template::Template::new(token, name, sha, analysis)))
+        };
+        let job = library::same_seed_job(&rows, new_job_id(chrono::Local::now(), rand::random::<u16>())).map_err(str::to_string)?;
+        let check = super::guards::may_start(
+            super::free_bytes().unwrap_or(u64::MAX),
+            super::pressure(),
+            crate::transcribe_client::is_busy(),
+            setup_running(),
+        );
+        queue::enqueue(&app, job, mode, template, check)
     })
     .await
 }

@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, cleanup, screen, fireEvent, act } from "@testing-library/react";
-import type { JobsView, MusicJob, MusicStatus, Similarity, TemplateView } from "../lib/music";
+import type { ExportInfo, JobsView, LibraryRow, LoopGrid, MusicJob, MusicStatus, Similarity, TemplateView } from "../lib/music";
+import { resetExportInfoForTests } from "../lib/music";
 
 const calls: string[] = [];
 const args: Record<string, unknown[]> = {};
@@ -10,6 +11,9 @@ const handlers: Record<string, (e: { payload: unknown }) => void> = {};
 let template: TemplateView;
 let finder: { path: string; name: string; size_bytes: number | null; is_image: boolean }[] = [];
 let dropHandler: ((e: { payload: unknown }) => void) | null = null;
+let exportInfo: ExportInfo = { ffmpeg: true, mp3: false, loop_bars: [4, 8, 16, 32], xfade_ms: 30, target_lufs: -14, ceiling_dbtp: -1 };
+const grid: LoopGrid = { bpm: 122, bars_s: [0, 2, 4, 6, 8, 10], duration_s: 30, xfade_ms: 30, starts: [[4, 4], [8, 3], [16, 0], [32, 0]] };
+let libraryRows: LibraryRow[] = [];
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: (cmd: string, a?: unknown) => {
@@ -20,6 +24,15 @@ vi.mock("@tauri-apps/api/core", () => ({
     if (cmd === "music_generate") return Promise.resolve("m1");
     if (cmd === "music_analyze") return Promise.resolve(template);
     if (cmd === "get_finder_selection") return Promise.resolve(finder);
+    if (cmd === "music_export_info") return Promise.resolve(exportInfo);
+    if (cmd === "music_loop_grid") return Promise.resolve(grid);
+    if (cmd === "music_library") return Promise.resolve(libraryRows);
+    if (cmd === "music_again") return Promise.resolve("m9");
+    if (cmd === "music_export")
+      return Promise.resolve({
+        file: "deep-house-warm-11.wav", path: "/dl/deep-house-warm-11.wav", receipt: "/dl/deep-house-warm-11.license.json",
+        report: null, report_error: null, achieved_lufs: -14.02, true_peak_dbtp: -1.4,
+      });
     return Promise.resolve(null);
   },
   convertFileSrc: (p: string) => `asset://${p}`,
@@ -408,5 +421,111 @@ describe("MusicPanel — file modes", () => {
     await flush();
     expect(screen.queryByTestId("music-sim")).toBeNull();
     expect(screen.queryByTestId("music-export-reason")).toBeNull();
+  });
+});
+
+function libRow(job: string, variant: number, over: Partial<LibraryRow> = {}): LibraryRow {
+  return {
+    id: variant, job_id: job, created_ms: 1_765_000_000_000, mode: "text", caption: "lofi piano", bpm: 84, key: "c_minor",
+    duration_s: 45, seed: 100 + variant, steps: 8, variant, file: `v${variant}.wav`, gen_ms: 30_000, starred: false,
+    path: `/lib/${job}/v${variant}.wav`, template_name: null, template_sha256: null, similarity: null, ...over,
+  };
+}
+
+describe("MusicPanel — export and library", () => {
+  beforeEach(() => {
+    calls.length = 0;
+    for (const k of Object.keys(args)) delete args[k];
+    status = { ...missing(), setup: { state: "ready" } };
+    jobs = { running: null, waiting: [], recent: [doneJob(2)] };
+    exportInfo = { ffmpeg: true, mp3: false, loop_bars: [4, 8, 16, 32], xfade_ms: 30, target_lufs: -14, ceiling_dbtp: -1 };
+    libraryRows = [];
+    resetExportInfoForTests();
+    resetMusicRunForTests();
+  });
+  afterEach(cleanup);
+
+  it("a text variant exports on the button only; MP3 without libmp3lame is disabled with the reason", async () => {
+    render(<MusicPanel arg="" runSignal={0} />);
+    await flush();
+    expect(count("music_export")).toBe(0);
+    fireEvent.click(screen.getAllByTestId("music-export")[0]);
+    await flush();
+    expect(count("music_export_info")).toBe(1);
+    expect((screen.getByTestId("music-export-format-mp3") as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTestId("music-export-format-m4a") as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByTestId("music-export-mp3-note").textContent).toMatch(/libmp3lame/);
+    fireEvent.click(screen.getByTestId("music-export-format-m4a"));
+    fireEvent.change(screen.getByTestId("music-export-report"), { target: { value: "html" } });
+    fireEvent.click(screen.getByTestId("music-export-run"));
+    await flush();
+    expect(args.music_export[0]).toEqual({ req: { job_id: "m1", variant: 0, format: "m4a", loop: null, report: "html" } });
+    expect(screen.getByTestId("music-export-result").textContent).toContain("deep-house-warm-11.wav");
+  });
+
+  it("a loop measures the grid on request, forces WAV and steps the start bar within the grid", async () => {
+    render(<MusicPanel arg="" runSignal={0} />);
+    await flush();
+    fireEvent.click(screen.getAllByTestId("music-export")[0]);
+    await flush();
+    fireEvent.click(screen.getByTestId("music-loop-toggle"));
+    expect(count("music_loop_grid")).toBe(0);
+    expect((screen.getByTestId("music-export-format-m4a") as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTestId("music-export-run") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByTestId("music-loop-measure"));
+    await flush();
+    expect(args.music_loop_grid[0]).toEqual({ jobId: "m1", variant: 0 });
+    // 8 bars (default): three starts fit.
+    expect(screen.getByTestId("music-loop-start").textContent).toContain("1");
+    for (let i = 0; i < 5; i++) fireEvent.click(screen.getByTestId("music-loop-later"));
+    expect((screen.getByTestId("music-loop-later") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByTestId("music-loop-bars-16"));
+    expect(screen.getByTestId("music-loop-none")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("music-loop-bars-8"));
+    fireEvent.click(screen.getByTestId("music-export-run"));
+    await flush();
+    expect(args.music_export[0]).toEqual({
+      req: { job_id: "m1", variant: 0, format: "wav", loop: { bars: 8, start_bar: 2 }, report: "none" },
+    });
+  });
+
+  it("the library lists jobs; Enter generates nothing; star, two-stage delete and same seed again", async () => {
+    libraryRows = [libRow("j2", 1), libRow("j2", 0), libRow("j1", 0, { caption: "game loop", starred: true })];
+    const { rerender } = render(<MusicPanel arg="library" runSignal={0} />);
+    await flush();
+    expect(count("music_library")).toBe(1);
+    const cards = screen.getAllByTestId("music-library-job");
+    expect(cards).toHaveLength(2);
+    expect(screen.getAllByTestId("music-library-variant")).toHaveLength(3);
+    expect((screen.getAllByTestId("music-library-audio")[0] as HTMLAudioElement).autoplay).toBe(false);
+    rerender(<MusicPanel arg="library" runSignal={1} />);
+    await flush();
+    expect(count("music_generate")).toBe(0);
+    fireEvent.click(screen.getAllByTestId("music-library-star")[0]);
+    await flush();
+    expect(args.music_library_star[0]).toEqual({ jobId: "j2", on: true });
+    const trash = Array.from(cards[0].querySelectorAll("button")).find((b) => b.getAttribute("title") === "Delete this job")!;
+    fireEvent.click(trash);
+    await flush();
+    expect(count("music_library_delete")).toBe(0);
+    fireEvent.click(trash);
+    await flush();
+    expect(args.music_library_delete[0]).toEqual({ jobId: "j2" });
+    expect(screen.getAllByTestId("music-library-job")).toHaveLength(1);
+    fireEvent.click(screen.getByTestId("music-library-again"));
+    await flush();
+    expect(args.music_again[0]).toEqual({ jobId: "j1" });
+    // Switching back to the form does not replay the library's Enter.
+    rerender(<MusicPanel arg="lofi" runSignal={1} />);
+    await flush();
+    expect(count("music_generate")).toBe(0);
+  });
+
+  it("a blocked library variant offers no export", async () => {
+    libraryRows = [libRow("j3", 0, { mode: "like", template_name: "ref.wav", similarity: sim("unverified", 0.4) })];
+    render(<MusicPanel arg="bibliothek" runSignal={0} />);
+    await flush();
+    expect((screen.getByTestId("music-export") as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId("music-export-reason")).toBeTruthy();
   });
 });

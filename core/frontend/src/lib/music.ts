@@ -525,3 +525,181 @@ export function generateBlock(s: MusicStatus | null, style: string): string | nu
   if (s.free_bytes != null && s.free_bytes < s.reserve_bytes) return "music.err.disk_low";
   return null;
 }
+
+// ---------------------------------------------------------------------------
+// Export, loops, library (stage 4)
+// ---------------------------------------------------------------------------
+
+export type ExportFormat = "wav" | "m4a" | "mp3";
+export const EXPORT_FORMATS: readonly ExportFormat[] = ["wav", "m4a", "mp3"];
+export type ReportKind = "none" | "html" | "pdf";
+/** Loop lengths before `music_export_info` answered (Rust `loops::LOOP_BARS`,
+ *  pinned by a test that reads the Rust source). */
+export const DEFAULT_LOOP_BARS = [4, 8, 16, 32] as const;
+export const REPORT_KINDS: readonly ReportKind[] = ["none", "html", "pdf"];
+
+/** `ipc::ExportInfo` — what this Mac can export. */
+export interface ExportInfo {
+  ffmpeg: boolean;
+  mp3: boolean;
+  loop_bars: number[];
+  xfade_ms: number;
+  target_lufs: number;
+  ceiling_dbtp: number;
+}
+
+/** `export::LoopGrid` — bar starts of one variant and how many start bars
+ *  fit each loop length (computed in Rust, never here). */
+export interface LoopGrid {
+  bpm: number;
+  bars_s: number[];
+  duration_s: number;
+  xfade_ms: number;
+  starts: [number, number][];
+}
+
+export interface ExportRequest {
+  job_id: string;
+  variant: number;
+  format: ExportFormat;
+  loop: { bars: number; start_bar: number } | null;
+  report: ReportKind;
+}
+
+export interface ExportResult {
+  file: string;
+  path: string;
+  receipt: string;
+  report: string | null;
+  report_error: string | null;
+  achieved_lufs: number | null;
+  true_peak_dbtp: number;
+}
+
+/** `library::LibraryRow`. */
+export interface LibraryRow {
+  id: number;
+  job_id: string;
+  created_ms: number;
+  mode: string;
+  caption: string;
+  bpm: number | null;
+  key: MusicKey | null;
+  duration_s: number;
+  seed: number;
+  steps: number;
+  variant: number;
+  file: string;
+  gen_ms: number;
+  starred: boolean;
+  path: string | null;
+  template_name: string | null;
+  template_sha256: string | null;
+  similarity: Similarity | null;
+}
+
+let exportInfoPromise: Promise<ExportInfo> | null = null;
+/** Asked once per run (ffmpeg does not appear or vanish while the app runs). */
+export function musicExportInfo(): Promise<ExportInfo> {
+  exportInfoPromise ??= invoke<ExportInfo>("music_export_info").catch((e) => {
+    exportInfoPromise = null;
+    throw e;
+  });
+  return exportInfoPromise;
+}
+/** Test hook. */
+export function resetExportInfoForTests() {
+  exportInfoPromise = null;
+}
+export const musicLoopGrid = (jobId: string, variant: number) =>
+  invoke<LoopGrid>("music_loop_grid", { jobId, variant });
+export const musicExport = (req: ExportRequest) => invoke<ExportResult>("music_export", { req });
+export const musicLibrary = (limit = 200) => invoke<LibraryRow[]>("music_library", { limit });
+export const musicLibraryDelete = (jobId: string) => invoke<void>("music_library_delete", { jobId });
+export const musicLibraryStar = (jobId: string, on: boolean) => invoke<void>("music_library_star", { jobId, on });
+export const musicAgain = (jobId: string) => invoke<string>("music_again", { jobId });
+
+/** Why a format cannot be chosen (`null` = it can). A loop is WAV only. */
+export function formatBlock(f: ExportFormat, info: ExportInfo | null, loop: boolean): MessageKey | null {
+  if (f === "wav") return null;
+  if (loop) return "music.export.loop_wav_only";
+  if (!info) return null;
+  if (!info.ffmpeg) return "music.err.no_ffmpeg";
+  if (f === "mp3" && !info.mp3) return "music.err.no_lame";
+  return null;
+}
+
+/** How many start bars fit a loop of `bars` (from the Rust grid). */
+export function loopStarts(grid: LoopGrid | null, bars: number): number {
+  return grid?.starts.find(([b]) => b === bars)?.[1] ?? 0;
+}
+
+/** The request the export menu sends. A loop forces WAV. */
+export function exportRequest(
+  jobId: string,
+  variant: number,
+  format: ExportFormat,
+  loop: { bars: number; startBar: number } | null,
+  report: ReportKind,
+): ExportRequest {
+  return {
+    job_id: jobId,
+    variant,
+    format: loop ? "wav" : format,
+    loop: loop ? { bars: loop.bars, start_bar: loop.startBar } : null,
+    report,
+  };
+}
+
+/** The loop region in percent of the variant (for the strip over it). */
+export function loopSpan(grid: LoopGrid, bars: number, startBar: number): { left: number; width: number } | null {
+  const start = grid.bars_s[startBar];
+  if (start == null || !(grid.duration_s > 0)) return null;
+  const len = (bars * 4 * 60) / grid.bpm;
+  return {
+    left: Math.max(0, Math.min(100, (start / grid.duration_s) * 100)),
+    width: Math.max(0, Math.min(100, (len / grid.duration_s) * 100)),
+  };
+}
+
+/** One library job with its variants, in the order the rows came. */
+export interface LibraryJob {
+  job_id: string;
+  created_ms: number;
+  mode: string;
+  caption: string;
+  bpm: number | null;
+  key: MusicKey | null;
+  duration_s: number;
+  starred: boolean;
+  template_name: string | null;
+  variants: LibraryRow[];
+}
+
+export function groupLibrary(rows: LibraryRow[]): LibraryJob[] {
+  const out: LibraryJob[] = [];
+  const byId = new Map<string, LibraryJob>();
+  for (const r of rows) {
+    let j = byId.get(r.job_id);
+    if (!j) {
+      j = {
+        job_id: r.job_id,
+        created_ms: r.created_ms,
+        mode: r.mode,
+        caption: r.caption,
+        bpm: r.bpm,
+        key: r.key,
+        duration_s: r.duration_s,
+        starred: r.starred,
+        template_name: r.template_name,
+        variants: [],
+      };
+      byId.set(r.job_id, j);
+      out.push(j);
+    }
+    j.starred ||= r.starred;
+    j.variants.push(r);
+  }
+  for (const j of out) j.variants.sort((a, b) => a.variant - b.variant);
+  return out;
+}

@@ -1,3 +1,3 @@
 """Inspector Rust music helper. One process per job; see __main__.py."""
 
-__version__ = "0.299.0"
+__version__ = "0.300.0"

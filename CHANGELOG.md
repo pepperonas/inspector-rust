@@ -6,6 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.300.0] — 2026-12-11
+
+### Added
+- `music` export (stage 4 of the music feature): every finished text-mode variant can be exported as WAV (48 kHz, 24-bit, stereo), M4A (AAC 256 kbit/s) or MP3 (320 kbit/s, when the installed ffmpeg has libmp3lame) into Downloads — never overwriting an existing file. The audio is normalised to −14 LUFS (ITU-R BS.1770-4) with the true peak at most −1 dBTP; when the peak would go higher the gain is lowered instead of limiting, and the loudness actually reached is recorded.
+- Seamless loops: the export can cut 4, 8, 16 or 32 bars on the variant's own bar lines (its beats are measured once on request) with a 30 ms equal-power crossfade into the material after the loop's end, so it repeats without a click. Loops are WAV only, because AAC and MP3 leave a gap at the seam.
+- Licence receipt: every export writes `<name>.license.json` next to the audio — model and licences, prompt, seed, tempo, key, loudness, loop, the template's file name and hash for file modes (never its path or audio), and the copyright notice in English and German. Optionally also as an HTML or PDF page.
+- `music library` lists earlier jobs with prompt, date, seed and playback; each variant can be exported from there, a star keeps a job from the automatic clean-up, delete asks twice, and "Same seed again" queues the job again with exactly the same parameters.
+
+### Known limitations
+- File-mode variants stay blocked from export: the melody part of the similarity check is still not calibrated (see 0.299.0).
+- Generated tracks often end quieter than −14 LUFS (a test render: −19.3 LUFS): the model's output already peaks near −1 dBTP and the export lowers the gain rather than limiting. The receipt states the loudness reached.
+
 ## [0.299.0] — 2026-12-11
 
 ### Added

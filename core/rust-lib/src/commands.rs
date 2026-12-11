@@ -9619,7 +9619,7 @@ pub async fn auto_backup_restore(
 /// thread, so the render is dispatched there and awaited on a channel — a sync
 /// `#[tauri::command]` runs ON the main thread and would block waiting for
 /// itself. The 40 s cap keeps a wedged WebView from hanging the caller forever.
-fn write_report(app: &AppHandle, html: String, out: &std::path::Path) -> Result<(), String> {
+pub(crate) fn write_report(app: &AppHandle, html: String, out: &std::path::Path) -> Result<(), String> {
     let ext = out.extension().and_then(|e| e.to_str()).unwrap_or("html");
     if ext == "html" || ext == "csv" {
         return std::fs::write(out, &html).map_err(|e| format!("Schreiben fehlgeschlagen: {e}"));

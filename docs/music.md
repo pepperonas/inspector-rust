@@ -5,14 +5,16 @@ locally on Apple Silicon with ACE-Step 1.5 — no cloud, no upload, no licence
 fees. Design: `docs/superpowers/specs/2026-12-11-music-design.md`; plan:
 `docs/superpowers/plans/2026-12-11-music.md`.
 
-**Status (v0.299.0, stage 3 of 5):** the engine is set up on first use and
+**Status (v0.300.0, stage 4 of 5):** the engine is set up on first use and
 checked; **text mode works** — a style text gives 2–4 variants side by side.
 **File modes** (`--like`, `--meta`, a dropped file, the Finder selection) analyse
 a template locally and build the prompt from its numbers; every variant is then
 compared with the template. The melody part of that check is **not calibrated
 yet**, so no file-mode variant is cleared and their export stays blocked
-(fail closed, see *Similarity check*). Export with loudness, loops and licence
-receipt (stage 4) follows.
+(fail closed, see *Similarity check*). **Export** works for text-mode
+variants: WAV/M4A/MP3 normalised to −14 LUFS, seamless loops on bar lines and
+a licence receipt next to every file (see *Export*); `music library` lists
+earlier jobs.
 
 ## Use
 
@@ -34,7 +36,7 @@ Once the engine is ready the panel shows the **form**. Typing fills it:
 | `90s`, `2:30`, `2min`, `1,5min` | length (10–150 s) |
 | `x3` | variants (2–4) |
 | `--like <file>`, `--meta <file>`, a bare audio path | file modes: the file is analysed on Enter, then Enter generates |
-| `library` / `bibliothek` first | the library view — later version |
+| `library` / `bibliothek` first | the library view (see *Library*) |
 
 Values outside the ranges are clamped and the panel says so. The fields can be
 edited in the panel; Enter (in the search bar or a field) or **Generate**
@@ -59,6 +61,86 @@ clicks; the weights stay).
 
 Apple Silicon only (`music::supported()`); on Intel Macs, Windows and Linux
 the IPCs answer `music.unsupported` and the command does not appear.
+
+## Export
+
+**Export** under a finished variant opens a small menu; nothing is written
+before **Export** is pressed.
+
+- **Formats:** WAV (48 kHz, stereo, PCM 24-bit), M4A (AAC 256 kbit/s) and MP3
+  (320 kbit/s). M4A and MP3 are encoded by the user's ffmpeg
+  (`ffmpeg_util::ffmpeg_path()`, not bundled) from the normalised WAV; MP3 only
+  when `ffmpeg -encoders` lists `libmp3lame` (asked once per run) — otherwise
+  the chip is disabled with the reason.
+- **Loudness:** ITU-R BS.1770-4 in Rust (`music/loudness.rs`: K-weighting
+  computed for the sample rate — at 48 kHz it equals the standard's table —,
+  400-ms blocks with 75 % overlap, gates −70 LUFS and −10 LU; true peak with a
+  4× windowed-sinc interpolator). One gain toward **−14 LUFS**; when the true
+  peak would end above **−1 dBTP** the gain is lowered instead (no limiter, no
+  colouring) and the receipt states the loudness actually reached. Tested
+  against EBU Tech 3341 (1 kHz stereo sine at −23 and −33 dBFS → ±0.1 LU, the
+  quiet-edges case for the relative gate) and an inter-sample peak.
+- **Never overwriting:** the file goes to `~/Downloads` as
+  `<style-slug>-<seed>.<ext>` (a loop: `…-loop<bars>.wav`); the stem is chosen
+  with `transcribe_out::free_stem` over **every** file of the export (audio,
+  `.license.json`, the optional report), so `x 2.wav` is taken when only
+  `x.license.json` exists. Each file is written in a private 0700 scratch folder
+  and moved with `transcribe_out::move_new`, which refuses an existing target.
+  The file is revealed in Finder.
+- **Gate:** the export's first statement is `gate(row)` →
+  `export::export_allowed(mode, similarity)` (pinned). File-mode variants stay
+  blocked until the similarity check is calibrated.
+
+### Seamless loops
+
+Only WAV — AAC and MP3 add encoder delay and padding, which leaves a gap at
+the seam. **Seamless loop** → **Measure the bars** runs the analyze helper
+(librosa, no model, a few seconds) over the **variant itself** with the job's
+tempo as hint; the beats are stored with the variant (`beats_json`) so it runs
+once. Bars are every fourth beat from the bar phase (the beat phase with the
+largest onset sum). The loop length is exact:
+`bars × 4 × 60 / BPM × 48 000` samples, rounded, where BPM is the job's tempo
+when the measured one agrees within 4 % (also at double/half tempo), otherwise
+the measured one. Choose 4/8/16/32 bars and move the start bar by bar; the
+strip shows the bar lines and the loop over the variant, and Rust says how
+many start bars fit.
+
+The cut `[s, e)` sits on sample positions; the first 30 ms are an
+equal-power crossfade with the material **after** `e`
+(`out[i] = a[s+i]·sin + a[e+i]·cos`), so the wrap `out[last] → out[0]` is the
+same transition as `a[e−1] → a[e]` in the original. The loop is normalised
+like any export. Test (`music/loops.rs`): a sine with 110.25 cycles per loop —
+the crossfaded seam measures ≤ 1.5× the median window of high-pass energy, the
+naive cut of the same signal > 3× (counter-check, so the metric is not blind).
+Music has an onset on most bar lines, so the live check compares the seam with
+the original's own transition at the same bar line (`seam_vs_original`).
+
+### Licence receipt
+
+Every export writes `<stem>.license.json` (schema `ir.music.receipt/1`): file
+name and SHA-256, time with offset, app version, model (ACE-Step code commit
+and weights revision from the pins, MIT/MIT, text encoder Apache-2.0), engine
+(torch from the lock, mps, bfloat16, 8 steps), mode, prompt, BPM, key
+(ACE-Step spelling), length, seed, template (**file name and hash only**),
+similarity (score, threshold, verdict), loudness (target, achieved, true
+peak), loop (bars, start, crossfade) and both notices in English and German
+regardless of the UI language — text mode adds the residual-risk sentence, a
+file mode says that a check ran. No value is an absolute path (pinned).
+**Receipt as JSON + HTML / JSON + PDF** renders the same receipt through
+`report_style::shell` (signature block included) and `commands::write_report`.
+
+## Library
+
+`music library` (or `bibliothek`) lists earlier jobs, newest first: prompt,
+date, mode, tempo, key, length, the template's name for file modes, and per
+variant a player (no autoplay), the seed and the export menu. **Star** keeps a
+job (the 1.5 GB pruner never removes it), the bin deletes after a second
+click, **Same seed again** queues a new job with exactly the stored
+parameters (`library::same_seed_job`: caption, tempo, key, length, steps and
+every variant's seed in order; the time signature is not stored and is 4/4 as
+the panel always sends). A file-mode job gets its template back from the
+stored analysis (numbers and features — never audio) so its variants are
+checked again. Enter does nothing in the library view.
 
 ## File modes
 
@@ -379,6 +461,25 @@ the last measured load time and slope (start: 20 s and 0.66, from the
 spike's 150-s variants at ~124 s) instead of a single real-time factor, which
 would make a 150-s estimate four times too long after a 10-s job.
 
+## Measured (stage 4, export, M1 Pro)
+
+`music_live_export` on the spike's 150-s deep-house render (ACE-Step output,
+122 BPM, 16-bit), copied first, beats measured by the analyze helper:
+
+| | |
+|---|---|
+| Beat analysis of the variant | 8.1 s (123.1 BPM measured → 122 used, bar phase 3) |
+| WAV / M4A / MP3 export | 1.1 s / 4.4 s / 2.9 s (release build) |
+| 8-bar loop export | 0.14 s, 15.74 s long = exactly 8 × 4 × 60/122 × 48 000 samples |
+| Loudness after export | **−19.3 LUFS**, true peak −1.0 dBTP (ffmpeg `ebur128` agrees) |
+| Loop seam vs the original's transition | **0.97** (naive cut of the same bars: 15.45) |
+
+ACE-Step peak-normalises its output to −1 dBFS, and this render's true peak
+already sits at −1 dBTP at −19.3 LUFS — so without a limiter (the spec rules
+one out) the export cannot be louder and stays at −19.3 LUFS; the receipt
+records that value. Reaching −14 LUFS would need a true-peak limiter (open
+decision).
+
 ## Non-goals
 
 No cloud, no upload, no vocals, no DAW editor, no stem separation, no
@@ -398,6 +499,10 @@ a new measurement, no Windows/Linux/Intel.
   `<env>/bin/python music-helper/tools/make_calibration.py --set a --out core/rust-lib/src/music/fixtures/calibration/a`
   (same for `b`), then `cargo test -p inspector-rust-core --lib music::similarity -- --nocapture`
   prints the bounds and gaps.
+- Live export (no model; needs an env with librosa for the beats, else a
+  fixed 122-BPM grid): `IR_MUSIC_TEST_ROOT=<root> IR_MUSIC_EXPORT_DIR=<dir> cargo test --release -p inspector-rust-core --lib music_live_export -- --ignored --nocapture`
+  (`IR_MUSIC_EXPORT_SOURCE=<wav>` picks the source; it is copied first, output
+  never goes to Downloads).
 - Probe against an existing environment:
   `cargo test -p inspector-rust-core --lib music_live_setup_probe -- --ignored --nocapture`.
 - Re-audit after a lock change: install the lock into a scratch env, then

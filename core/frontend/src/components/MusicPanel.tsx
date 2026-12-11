@@ -33,7 +33,6 @@ import {
   MUSIC_KEYS,
   MUSIC_PROGRESS_EVENT,
   applyJobEvent,
-  exportBlock,
   formFromTemplate,
   isAudioPath,
   musicAnalyze,
@@ -60,6 +59,8 @@ import {
   type TemplateView,
   type VariantRow,
 } from "../lib/music";
+import { MusicExport } from "./MusicExport";
+import { MusicLibrary } from "./MusicLibrary";
 
 /** Enter's run counter, handled once per value even across a remount. */
 let lastHandledRun = 0;
@@ -131,12 +132,17 @@ export function MusicPanel({ arg, runSignal }: { arg: string; runSignal: number 
   // status loaded waits for it (the effect runs again when `status` lands).
   useEffect(() => {
     if (runSignal <= lastHandledRun || !status) return;
-    if (musicView(status) === "ready") return; // the form takes this signal
+    if (musicView(status) === "ready") {
+      // The form takes this signal; the library view has nothing to start.
+      if (parseMusicArg(arg).library) lastHandledRun = runSignal;
+      return;
+    }
     lastHandledRun = runSignal;
     start();
-  }, [runSignal, status, start]);
+  }, [runSignal, status, start, arg]);
 
   const view = progress ? "running" : musicView(status);
+  const library = useMemo(() => parseMusicArg(arg).library, [arg]);
   const setup = status?.setup;
   const plan = setup && (setup.state === "missing" || setup.state === "failed") ? setup.plan : [];
   const planIds = new Set<MusicStepId>(plan.map((s) => s.step));
@@ -232,7 +238,8 @@ export function MusicPanel({ arg, runSignal }: { arg: string; runSignal: number 
         </div>
       )}
 
-      {view === "ready" && status && (
+      {view === "ready" && status && library && <MusicLibrary />}
+      {view === "ready" && status && !library && (
         <MusicForm arg={arg} status={status} runSignal={runSignal} onError={setError} onMode={setFormMode} />
       )}
 
@@ -242,7 +249,7 @@ export function MusicPanel({ arg, runSignal }: { arg: string; runSignal: number 
       {view !== "unsupported" && (
         <div className="mt-auto flex flex-col gap-1 text-[11px] text-[var(--color-muted)]" data-testid="music-notices">
           <div>{t("music.memory_note")}</div>
-          {view === "ready" && formMode === "text" && (
+          {view === "ready" && formMode === "text" && !library && (
             <div data-testid="music-text-risk">{t("music.notice.text_risk")}</div>
           )}
           <div data-testid="music-copyright">{t("music.notice.copyright")}</div>
@@ -782,7 +789,7 @@ function JobCard({
         data-testid="music-variants"
       >
         {job.variants.map((v) => (
-          <VariantCell key={v.index} v={v} mode={job.mode} />
+          <VariantCell key={v.index} v={v} mode={job.mode} jobId={job.id} />
         ))}
       </div>
       {!active && job.variants.some((v) => v.state === "done") && (
@@ -799,11 +806,10 @@ function JobCard({
   );
 }
 
-function VariantCell({ v, mode }: { v: VariantRow; mode: string }) {
+function VariantCell({ v, mode, jobId }: { v: VariantRow; mode: string; jobId: string }) {
   const rtf = variantRtf(v);
   const done = v.state === "done";
   const badge = mode !== "text" && done ? similarityBadge(v.similarity) : null;
-  const block = exportBlock(mode, v.similarity);
   return (
     <div className="flex min-w-0 flex-col gap-1 rounded-md border border-[var(--color-border)] p-1.5" data-testid="music-variant">
       <div className="flex items-center justify-between text-[11px]">
@@ -841,22 +847,7 @@ function VariantCell({ v, mode }: { v: VariantRow; mode: string }) {
           {badge.text}
         </div>
       )}
-      {done && (
-        <button
-          type="button"
-          className="self-start rounded-md border border-[var(--color-border)] px-2 py-0.5 text-[11px] disabled:opacity-50"
-          disabled
-          title={block ? t(block) : t("music.export.later")}
-          data-testid="music-export"
-        >
-          {t("music.export.button")}
-        </button>
-      )}
-      {done && block && (
-        <div className="text-[10px] text-[var(--color-muted)]" data-testid="music-export-reason">
-          {t(block)}
-        </div>
-      )}
+      {done && v.path && <MusicExport jobId={jobId} variant={v.index} mode={mode} similarity={v.similarity} />}
       <div className="truncate text-[10px] text-[var(--color-muted)]">
         {t("music.job.seed", { seed: v.seed })}
         {rtf != null && ` · ${t("music.job.stats", { gen: formatDuration(v.gen_ms / 1000), rtf: rtf.toFixed(2) })}`}

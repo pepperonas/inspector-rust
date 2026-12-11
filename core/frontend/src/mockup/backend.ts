@@ -993,6 +993,16 @@ const MUSIC_LIKE_JOB = {
       : { score: 0.62, threshold: 1, melody: 0.28, harmony: 0.44, window_beat: 8, verdict: "unverified", calibrated: false },
   })),
 };
+/** Invented library rows built from the two jobs above. */
+const MUSIC_LIBRARY = [MUSIC_LIKE_JOB, MUSIC_JOB].flatMap((j, ji) =>
+  j.variants.map((v) => ({
+    id: ji * 10 + v.index, job_id: j.id, created_ms: j.created_ms - ji * 3_600_000, mode: j.mode, caption: j.job.caption,
+    bpm: j.job.bpm, key: j.job.key, duration_s: j.job.duration_s, seed: v.seed, steps: 8, variant: v.index, file: v.file,
+    gen_ms: v.gen_ms, starred: ji === 1, path: v.path, template_name: j.mode === "text" ? null : "reference-track.wav",
+    template_sha256: j.mode === "text" ? null : "0".repeat(64),
+    similarity: "similarity" in v ? (v as { similarity: unknown }).similarity : null,
+  })),
+);
 const MUSIC_TEMPLATE = {
   token: "t0000000000000001", file_name: "reference-track.wav", duration_s: 192, bpm: 123.9, bpm_confidence: 0.82,
   key: "f_minor", key_confidence: 0.54, lufs: -8.7, energy: -10.9, brightness_hz: 2240,
@@ -1430,7 +1440,17 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
     case "music_analyze_cancel": return null;
     case "music_generate": return "m20261211-141000-0001";
     case "music_cancel": return null;
-    case "music_library": return [];
+    case "music_library": return MUSIC_LIBRARY;
+    case "music_library_star": return null;
+    case "music_library_delete": return null;
+    case "music_again": return "m20261211-160000-0002";
+    case "music_export_info": return { ffmpeg: true, mp3: false, loop_bars: [4, 8, 16, 32], xfade_ms: 30, target_lufs: -14, ceiling_dbtp: -1 };
+    case "music_loop_grid": return { bpm: 122, bars_s: Array.from({ length: 30 }, (_, i) => i * (240 / 122)), duration_s: 60, xfade_ms: 30, starts: [[4, 26], [8, 22], [16, 14], [32, 0]] };
+    case "music_export": return {
+      file: "deep-house-warm-chilled-rhodes-418230.wav", path: "/mock/Downloads/deep-house-warm-chilled-rhodes-418230.wav",
+      receipt: "/mock/Downloads/deep-house-warm-chilled-rhodes-418230.license.json", report: null, report_error: null,
+      achieved_lufs: -14.0, true_peak_dbtp: -1.6,
+    };
     case "speedtest_running": return false;
     case "speedtest_run": return SPEED_RUNS[0];
     case "speedtest_history": return SPEED_RUNS;

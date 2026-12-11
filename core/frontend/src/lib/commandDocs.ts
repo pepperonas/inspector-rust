@@ -2387,7 +2387,7 @@ export const COMMAND_DOCS: CommandDoc[] = [
     tagline_de: "Lizenzsichere Instrumentalmusik lokal mit ACE-Step 1.5 erzeugen (Apple Silicon) — aus einem Stil-Text, 2–4 Varianten nebeneinander.",
     synopsis: "music [style] [--like <file>] [--meta <file>] | music library",
     description:
-      "Generates new instrumental tracks locally on the Apple GPU with ACE-Step 1.5 (MIT code and weights) — no cloud, no upload. Typing fills the form (style, tempo, key, length 10–150 s, 2–4 variants, random or fixed seed); Enter or Generate starts the job. The model loads once per job (about 20 s), the variants run one after another and appear side by side with a waveform, playback, generation time and real-time factor; the job keeps running when the popup closes (a toast says when it is done) and can be cancelled. Up to three jobs wait in a queue; a job only starts with 4.5 GB free disk, without critical memory pressure and while no transcription runs. On first use Enter sets up the engine (a private Python 3.12 environment with hash-pinned packages plus the 6.3 GB weights unless already present). File modes (--like/--meta, a dropped file or the Finder selection) first analyse a template on this Mac — tempo, key, loudness, energy, brightness and sections — and build an editable prompt from those numbers; the template's audio never reaches the generator. Every variant of a file-mode job is then compared with the template (melody and harmony, all transpositions); a variant that is too close is marked, and export is blocked unless the check clears it. Export with a licence receipt arrives in the next version.",
+      "Generates new instrumental tracks locally on the Apple GPU with ACE-Step 1.5 (MIT code and weights) — no cloud, no upload. Typing fills the form (style, tempo, key, length 10–150 s, 2–4 variants, random or fixed seed); Enter or Generate starts the job. The model loads once per job (about 20 s), the variants run one after another and appear side by side with a waveform, playback, generation time and real-time factor; the job keeps running when the popup closes (a toast says when it is done) and can be cancelled. Up to three jobs wait in a queue; a job only starts with 4.5 GB free disk, without critical memory pressure and while no transcription runs. On first use Enter sets up the engine (a private Python 3.12 environment with hash-pinned packages plus the 6.3 GB weights unless already present). File modes (--like/--meta, a dropped file or the Finder selection) first analyse a template on this Mac — tempo, key, loudness, energy, brightness and sections — and build an editable prompt from those numbers; the template's audio never reaches the generator. Every variant of a file-mode job is then compared with the template (melody and harmony, all transpositions); a variant that is too close is marked, and export is blocked unless the check clears it. Export writes WAV (48 kHz, 24-bit), M4A or MP3 into Downloads — never overwriting — normalised to −14 LUFS with the true peak at most −1 dBTP, and a licence receipt (JSON, optionally HTML or PDF) next to it; a loop export cuts 4–32 bars on the variant's own bar lines with a 30-ms crossfade so it repeats without a click (WAV only). `music library` lists earlier jobs with playback, export, star, delete and \"same seed again\".",
     arguments: [{ name: "style", required: false, description: "Genre, mood and instruments in plain words; `122 bpm`, a key (`a minor`, `am`, `a-moll`, `es-dur`), a length (`90s`, `2:30`, `2min`) and `x3` (variants 2–4) are picked out." }],
     flags: [
       { flag: "--like <file>", description: "Analyse a template and use its tempo, key, energy, brightness and section structure in the prompt (its audio never reaches the generator)." },
@@ -2399,7 +2399,8 @@ export const COMMAND_DOCS: CommandDoc[] = [
       { input: "music lofi hip hop am 90s", result: "One-and-a-half-minute lo-fi in A minor, two variants." },
       { input: "music melodic techno --like ~/Desktop/ref.wav", result: "Enter analyses ref.wav (tempo, key, sections as a timeline), the second Enter generates new tracks from that prompt and checks each one against the template." },
       { input: "music --meta ~/Music/song.m4a", result: "Fills tempo and key from the song and adds energy and brightness words — no structure." },
-      { input: "music library", result: "From a later version: earlier jobs with prompt, seed and receipt." },
+      { input: "music library", result: "Earlier jobs with prompt, seed and playback; star keeps a job, delete asks twice, \"Same seed again\" queues it again, Export works from here too." },
+      { input: "music deep house 122 bpm", note: "then Export → Seamless loop → 8 bars", result: "Measures the variant's bars, then writes deep-house-<seed>-loop8.wav plus .license.json into Downloads — loops without a click." },
       { input: "musik", note: "German alias", result: "Same as music." },
     ],
     tips: [
@@ -2407,6 +2408,7 @@ export const COMMAND_DOCS: CommandDoc[] = [
       "Weights that are already in ~/Library/Application Support/InspectorRust/models/music/checkpoints are hashed and reused — no second 6 GB download.",
       "Settings → Music generation shows the used space and removes the environment again (the weights stay).",
       "Drop an audio file on the popup or press \"Use Finder selection\" to pick a template without typing its path.",
+      "The receipt names the model, its licences, the prompt, the seed and the loudness reached — keep it with the track.",
     ],
     caveats: [
       "Apple Silicon only (M1 or newer); Intel Macs, Windows and Linux are not supported.",
@@ -2415,6 +2417,7 @@ export const COMMAND_DOCS: CommandDoc[] = [
       "AI-generated music is most likely not protected by copyright in the EU: you may use it commercially, but cannot stop others from using it.",
       "With a style text there is no copy check — a residual risk that a result resembles an existing piece remains.",
       "The melody part of the similarity check is not calibrated yet, so file-mode variants are never cleared and their export stays blocked for now.",
+      "M4A and MP3 need ffmpeg (brew install ffmpeg); MP3 only when that ffmpeg has libmp3lame. Loops are WAV only — AAC and MP3 add a gap at the seam.",
     ],
     related: ["vorlesen", "record", "shazam"],
     see_also: "docs/music.md",

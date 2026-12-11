@@ -5,6 +5,7 @@
 //! that just ran, never anything outside `music/library` (exports are never
 //! touched).
 
+use music_protocol::{GenerateJob, Key};
 use rusqlite::{params, Connection};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -36,7 +37,15 @@ pub fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
             UNIQUE(job_id, variant)
         );
         CREATE INDEX IF NOT EXISTS idx_music_variants_job ON music_variants(job_id);",
-    )
+    )?;
+    // Stage 4: the variant's own beats (loop export), measured on demand.
+    let has_beats = conn
+        .prepare("SELECT 1 FROM pragma_table_info('music_variants') WHERE name = 'beats_json'")?
+        .exists([])?;
+    if !has_beats {
+        conn.execute("ALTER TABLE music_variants ADD COLUMN beats_json TEXT", [])?;
+    }
+    Ok(())
 }
 
 /// One stored variant.
@@ -61,6 +70,7 @@ pub struct LibraryRow {
     pub path: Option<String>,
     /// File-mode jobs: the template's name (never its path) and the check.
     pub template_name: Option<String>,
+    pub template_sha256: Option<String>,
     pub similarity: Option<super::similarity::Similarity>,
 }
 
@@ -119,35 +129,121 @@ pub fn set_similarity(conn: &Connection, job_id: &str, variant: u8, json: &str) 
     )
 }
 
+const ROW_COLS: &str = "id, job_id, created_ms, mode, caption, bpm, key, duration_s, seed, steps, variant, file, gen_ms, starred,
+                template_name, similarity_json, template_sha256";
+
+fn row_of(r: &rusqlite::Row) -> rusqlite::Result<LibraryRow> {
+    Ok(LibraryRow {
+        id: r.get(0)?,
+        job_id: r.get(1)?,
+        created_ms: r.get(2)?,
+        mode: r.get(3)?,
+        caption: r.get(4)?,
+        bpm: r.get::<_, Option<i64>>(5)?.map(|b| b.clamp(0, u16::MAX as i64) as u16),
+        key: r.get(6)?,
+        duration_s: r.get::<_, f64>(7)? as f32,
+        seed: r.get::<_, i64>(8)?.clamp(0, u32::MAX as i64) as u32,
+        steps: r.get::<_, i64>(9)?.clamp(0, 255) as u8,
+        variant: r.get::<_, i64>(10)?.clamp(0, 255) as u8,
+        file: r.get(11)?,
+        gen_ms: r.get::<_, i64>(12)?.max(0) as u64,
+        starred: r.get::<_, i64>(13)? != 0,
+        path: None,
+        template_name: r.get(14)?,
+        similarity: r.get::<_, Option<String>>(15)?.and_then(|j| serde_json::from_str(&j).ok()),
+        template_sha256: r.get(16)?,
+    })
+}
+
 /// Newest jobs first, variants in order; at most `limit` rows.
 pub fn list(conn: &Connection, limit: usize) -> rusqlite::Result<Vec<LibraryRow>> {
-    let mut st = conn.prepare(
-        "SELECT id, job_id, created_ms, mode, caption, bpm, key, duration_s, seed, steps, variant, file, gen_ms, starred,
-                template_name, similarity_json
-         FROM music_variants ORDER BY created_ms DESC, job_id DESC, variant ASC LIMIT ?1",
-    )?;
-    let rows = st.query_map(params![limit as i64], |r| {
-        Ok(LibraryRow {
-            id: r.get(0)?,
-            job_id: r.get(1)?,
-            created_ms: r.get(2)?,
-            mode: r.get(3)?,
-            caption: r.get(4)?,
-            bpm: r.get::<_, Option<i64>>(5)?.map(|b| b.clamp(0, u16::MAX as i64) as u16),
-            key: r.get(6)?,
-            duration_s: r.get::<_, f64>(7)? as f32,
-            seed: r.get::<_, i64>(8)?.clamp(0, u32::MAX as i64) as u32,
-            steps: r.get::<_, i64>(9)?.clamp(0, 255) as u8,
-            variant: r.get::<_, i64>(10)?.clamp(0, 255) as u8,
-            file: r.get(11)?,
-            gen_ms: r.get::<_, i64>(12)?.max(0) as u64,
-            starred: r.get::<_, i64>(13)? != 0,
-            path: None,
-            template_name: r.get(14)?,
-            similarity: r.get::<_, Option<String>>(15)?.and_then(|j| serde_json::from_str(&j).ok()),
-        })
-    })?;
+    let mut st = conn.prepare(&format!(
+        "SELECT {ROW_COLS} FROM music_variants ORDER BY created_ms DESC, job_id DESC, variant ASC LIMIT ?1"
+    ))?;
+    let rows = st.query_map(params![limit as i64], row_of)?;
     rows.collect()
+}
+
+/// The variants of one job, in order.
+pub fn job_rows(conn: &Connection, job_id: &str) -> rusqlite::Result<Vec<LibraryRow>> {
+    let mut st = conn.prepare(&format!("SELECT {ROW_COLS} FROM music_variants WHERE job_id = ?1 ORDER BY variant ASC"))?;
+    let rows = st.query_map(params![job_id], row_of)?;
+    rows.collect()
+}
+
+/// One variant.
+pub fn get(conn: &Connection, job_id: &str, variant: u8) -> rusqlite::Result<Option<LibraryRow>> {
+    Ok(job_rows(conn, job_id)?.into_iter().find(|r| r.variant == variant))
+}
+
+/// The template a file-mode job was made from: its name, hash and analysis
+/// (numbers and features — never audio, never a path).
+pub fn template_of(conn: &Connection, job_id: &str) -> rusqlite::Result<Option<(String, String, String)>> {
+    let mut st = conn.prepare(
+        "SELECT template_name, template_sha256, analysis_json FROM music_variants
+         WHERE job_id = ?1 AND template_name IS NOT NULL AND template_sha256 IS NOT NULL AND analysis_json IS NOT NULL
+         ORDER BY variant ASC LIMIT 1",
+    )?;
+    let mut rows = st.query(params![job_id])?;
+    Ok(match rows.next()? {
+        Some(r) => Some((r.get(0)?, r.get(1)?, r.get(2)?)),
+        None => None,
+    })
+}
+
+/// The variant's own beats, measured for the loop export.
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
+pub struct Beats {
+    pub bpm: f32,
+    pub beats_s: Vec<f32>,
+    pub downbeat_phase: u8,
+}
+
+pub fn beats(conn: &Connection, job_id: &str, variant: u8) -> Option<Beats> {
+    conn.query_row(
+        "SELECT beats_json FROM music_variants WHERE job_id = ?1 AND variant = ?2",
+        params![job_id, variant],
+        |r| r.get::<_, Option<String>>(0),
+    )
+    .ok()
+    .flatten()
+    .and_then(|j| serde_json::from_str(&j).ok())
+}
+
+pub fn set_beats(conn: &Connection, job_id: &str, variant: u8, b: &Beats) -> rusqlite::Result<usize> {
+    let json = serde_json::to_string(b).unwrap_or_default();
+    conn.execute(
+        "UPDATE music_variants SET beats_json = ?3 WHERE job_id = ?1 AND variant = ?2",
+        params![job_id, variant, json],
+    )
+}
+
+/// "Same seed again": the job's exact parameters under a new id — caption,
+/// tempo, key, length, steps and every variant's seed in order. The time
+/// signature is not stored; the panel always sends 4/4.
+pub fn same_seed_job(rows: &[LibraryRow], job_id: String) -> Result<GenerateJob, &'static str> {
+    let first = rows.first().ok_or("music.no_job")?;
+    if rows.iter().any(|r| r.job_id != first.job_id) {
+        return Err("music.no_job");
+    }
+    let mut ordered: Vec<&LibraryRow> = rows.iter().collect();
+    ordered.sort_by_key(|r| r.variant);
+    let key = match &first.key {
+        Some(k) => Some(serde_json::from_value::<Key>(serde_json::Value::String(k.clone())).map_err(|_| "music.no_job")?),
+        None => None,
+    };
+    let job = GenerateJob {
+        job_id,
+        caption: first.caption.clone(),
+        bpm: first.bpm,
+        key,
+        time_signature: 4,
+        duration_s: first.duration_s,
+        seeds: ordered.iter().map(|r| r.seed).collect(),
+        steps: first.steps,
+    };
+    job.validate()?;
+    Ok(job)
 }
 
 pub fn set_starred(conn: &Connection, job_id: &str, on: bool) -> rusqlite::Result<usize> {
@@ -322,5 +418,76 @@ mod tests {
         set_starred(&conn, "j1", true).unwrap();
         assert!(list(&conn, 10).unwrap().iter().all(|r| r.starred));
         assert_eq!(delete_rows(&conn, "j1").unwrap(), 2);
+    }
+
+    fn insert_job(conn: &Connection, job: &str, seeds: &[u32], mode: &str) {
+        for (i, seed) in seeds.iter().enumerate() {
+            insert(
+                conn,
+                &NewVariant {
+                    job_id: job,
+                    created_ms: 9,
+                    mode,
+                    caption: "lofi hip hop, dusty piano",
+                    bpm: Some(84),
+                    key: Some("f_sharp_minor".into()),
+                    duration_s: 45.0,
+                    seed: *seed,
+                    steps: 8,
+                    variant: i as u8,
+                    file: &format!("v{i}.wav"),
+                    gen_ms: 30_000,
+                    template_name: (mode != "text").then_some("ref.wav"),
+                    template_sha256: (mode != "text").then_some("ab12"),
+                    analysis_json: (mode != "text").then_some("{\"bpm\":84}"),
+                },
+            )
+            .unwrap();
+        }
+    }
+
+    #[test]
+    fn same_seed_again_repeats_every_parameter_under_a_new_id() {
+        let conn = Connection::open_in_memory().unwrap();
+        init_schema(&conn).unwrap();
+        insert_job(&conn, "j9", &[41, 7, 1999], "text");
+        let rows = job_rows(&conn, "j9").unwrap();
+        let again = same_seed_job(&rows, "j10".into()).unwrap();
+        let original = GenerateJob {
+            job_id: "j9".into(),
+            caption: "lofi hip hop, dusty piano".into(),
+            bpm: Some(84),
+            key: Some(Key::FSharpMinor),
+            time_signature: 4,
+            duration_s: 45.0,
+            seeds: vec![41, 7, 1999],
+            steps: 8,
+        };
+        assert_eq!(GenerateJob { job_id: "j9".into(), ..again.clone() }, original);
+        assert_eq!(again.job_id, "j10");
+        // Rows of two jobs, or none, are refused.
+        assert_eq!(same_seed_job(&[], "x".into()), Err("music.no_job"));
+        insert_job(&conn, "j8", &[1, 2], "text");
+        let mut mixed = job_rows(&conn, "j9").unwrap();
+        mixed.extend(job_rows(&conn, "j8").unwrap());
+        assert_eq!(same_seed_job(&mixed, "x".into()), Err("music.no_job"));
+    }
+
+    #[test]
+    fn beats_are_cached_per_variant_and_the_schema_upgrade_is_idempotent() {
+        let conn = Connection::open_in_memory().unwrap();
+        init_schema(&conn).unwrap();
+        init_schema(&conn).unwrap();
+        insert_job(&conn, "j1", &[1, 2], "like");
+        assert_eq!(beats(&conn, "j1", 0), None);
+        let b = Beats { bpm: 84.2, beats_s: vec![0.1, 0.8], downbeat_phase: 2 };
+        set_beats(&conn, "j1", 0, &b).unwrap();
+        assert_eq!(beats(&conn, "j1", 0), Some(b));
+        assert_eq!(beats(&conn, "j1", 1), None);
+        assert_eq!(get(&conn, "j1", 1).unwrap().unwrap().template_sha256.as_deref(), Some("ab12"));
+        let t = template_of(&conn, "j1").unwrap().unwrap();
+        assert_eq!((t.0.as_str(), t.1.as_str()), ("ref.wav", "ab12"));
+        insert_job(&conn, "j2", &[1, 2], "text");
+        assert_eq!(template_of(&conn, "j2").unwrap(), None);
     }
 }

@@ -149,16 +149,21 @@ pub fn sha256_file(path: &Path) -> Result<String, String> {
     Ok(format!("{:x}", h.finalize()))
 }
 
-/// A private folder (0700) for one analysis under `music/cache`.
-struct Scratch(PathBuf);
+/// A private folder (0700) for one analysis or export under `music/cache`,
+/// removed when dropped.
+pub(super) struct Scratch(pub(super) PathBuf);
 
 impl Scratch {
     fn new(l: &Layout) -> Result<Scratch, String> {
+        Scratch::named(l, "analyze").map_err(|_| "music.analysis_failed".to_string())
+    }
+
+    pub(super) fn named(l: &Layout, prefix: &str) -> Result<Scratch, String> {
         let base = l.root.join("cache");
-        std::fs::create_dir_all(&base).map_err(|_| "music.analysis_failed".to_string())?;
-        let name = format!("analyze-{}-{}", std::process::id(), rand::random::<u32>());
+        std::fs::create_dir_all(&base).map_err(|_| "music.export_failed".to_string())?;
+        let name = format!("{prefix}-{}-{}", std::process::id(), rand::random::<u32>());
         let dir = base.join(name);
-        std::fs::create_dir(&dir).map_err(|_| "music.analysis_failed".to_string())?;
+        std::fs::create_dir(&dir).map_err(|_| "music.export_failed".to_string())?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;

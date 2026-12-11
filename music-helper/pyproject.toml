@@ -1,6 +1,6 @@
 [project]
 name = "ir-music"
-version = "0.299.0"
+version = "0.300.0"
 description = "Inspector Rust music helper: environment probe, generation and analysis (separate process per job)"
 requires-python = "==3.12.*"
 license = "MIT"

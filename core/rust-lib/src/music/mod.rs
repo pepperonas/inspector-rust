@@ -22,15 +22,19 @@ pub mod guards;
 pub mod ipc;
 pub mod job;
 pub mod library;
+pub mod loops;
+pub mod loudness;
 pub mod queue;
 /// Only tests read it (the audit is checked, not shown).
 #[cfg(test)]
 pub mod licences;
 pub mod setup;
 pub mod prompt;
+pub mod receipt;
 pub mod sections;
 pub mod similarity;
 pub mod template;
+pub mod wav_io;
 
 use std::path::PathBuf;
 
@@ -426,6 +430,10 @@ mod tests {
             include_str!("sections.rs"),
             include_str!("similarity.rs"),
             include_str!("template.rs"),
+            include_str!("wav_io.rs"),
+            include_str!("loudness.rs"),
+            include_str!("loops.rs"),
+            include_str!("receipt.rs"),
             MAIN_PY,
             PROBE_PY,
             GENERATE_PY,

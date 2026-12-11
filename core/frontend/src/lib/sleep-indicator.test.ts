@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { indicatorTicks, nextWakeMode, sleepIndicator } from "./sleep-indicator";
+import { foreignCauses, indicatorTicks, sleepIndicator, wakeOptions, withoutOwn } from "./sleep-indicator";
 import type { SleepStatus } from "./ipc";
 
 function st(over: Partial<SleepStatus> = {}): SleepStatus {
@@ -7,10 +7,14 @@ function st(over: Partial<SleepStatus> = {}): SleepStatus {
 }
 
 describe("sleepIndicator", () => {
-  it("knows exactly three states", () => {
-    expect(sleepIndicator(st(), "off", null)?.kind).toBe("normal");
-    expect(sleepIndicator(st(), "dark", null)?.kind).toBe("awake");
-    expect(sleepIndicator(st(), "full", null)?.kind).toBe("display");
+  it("knows exactly three states, each with its own word", () => {
+    expect(sleepIndicator(st(), "off", null)).toMatchObject({ kind: "normal", label: "Normal" });
+    expect(sleepIndicator(st(), "dark", null)).toMatchObject({ kind: "awake", label: "Mac stays awake" });
+    expect(sleepIndicator(st(), "full", null)).toMatchObject({ kind: "display", label: "Screen stays on" });
+  });
+
+  it("keeps the tooltip short: the state and that a click changes it", () => {
+    expect(sleepIndicator(st(), "dark", null)!.title).toBe("Now: Mac stays awake. Click to change.");
   });
 
   it("says nothing when nothing is known", () => {
@@ -21,29 +25,17 @@ describe("sleepIndicator", () => {
     expect(sleepIndicator(st({ supported: false }), "full", null)?.kind).toBe("display");
   });
 
-  it("lets the stronger state win, whoever causes it", () => {
-    // Own "Mac awake", but a video player holds the display on.
-    const i = sleepIndicator(st({ display_on: true, display_holders: ["VLC"] }), "dark", null)!;
-    expect(i.kind).toBe("display");
-    expect(i.title).toContain("VLC");
-    // The profile keeps the Mac awake, the own wakelock keeps the display on.
+  it("shows the EFFECTIVE state — the stronger one wins, whoever causes it", () => {
+    expect(sleepIndicator(st({ display_on: true, display_holders: ["VLC"] }), "dark", null)?.kind).toBe("display");
     expect(sleepIndicator(st({ sleep_disabled: true }), "full", null)?.kind).toBe("display");
-  });
-
-  it("names the cause in the tooltip", () => {
-    expect(sleepIndicator(st(), "dark", null)!.title).toContain("Inspector Rust");
-    expect(sleepIndicator(st({ sleep_disabled: true, prevented: true, holders: ["x"] }), "off", null)!.title).toContain("nosleep off");
-    expect(sleepIndicator(st({ prevented: true, indefinite: true, holders: ["sharingd", "caffeinate ×2"] }), "off", null)!.title).toContain(
-      "sharingd, caffeinate ×2",
-    );
-    expect(sleepIndicator(st({ display_on: true, display_holders: ["pmset"] }), "off", null)!.title).toContain("display never turns off");
+    // Own = normal, but Claude Code's caffeinate holds the Mac.
+    expect(sleepIndicator(st({ prevented: true, holders: ["caffeinate"] }), "off", null)?.kind).toBe("awake");
   });
 
   it("shows a countdown only when a timer is the whole truth", () => {
     const timed = st({ prevented: true, max_timeout_secs: 252, holders: ["caffeinate"] });
     expect(sleepIndicator(timed, "off", null)!.countdown).toBe(252);
     expect(sleepIndicator(timed, "off", 100)!.countdown).toBe(100);
-    expect(sleepIndicator(timed, "off", 100)!.title).toContain("1:40");
     expect(indicatorTicks(timed, "off")).toBe(true);
     for (const [s, own] of [
       [st({ ...timed, indefinite: true }), "off"],
@@ -56,11 +48,68 @@ describe("sleepIndicator", () => {
       expect(indicatorTicks(s, own)).toBe(false);
     }
   });
+});
 
-  it("steps off → Mac awake → display on → off, and says so", () => {
-    expect([nextWakeMode("off"), nextWakeMode("dark"), nextWakeMode("full")]).toEqual(["dark", "full", "off"]);
-    expect(sleepIndicator(st(), "off", null)!.title).toContain("keep the Mac awake");
-    expect(sleepIndicator(st(), "dark", null)!.title).toContain("keep the display on too");
-    expect(sleepIndicator(st(), "full", null)!.title).toContain("back to normal");
+describe("wakeOptions", () => {
+  it("offers the three modes in order, ticking THIS APP's own mode", () => {
+    const o = wakeOptions("dark");
+    expect(o.map((x) => x.mode)).toEqual(["off", "dark", "full"]);
+    expect(o.map((x) => x.title)).toEqual(["Normal", "Mac stays awake", "Screen stays on"]);
+    expect(o.map((x) => x.desc)).toEqual(["Sleeps as set in System Settings", "The screen may turn off", "Mac and screen stay on"]);
+    expect(o.filter((x) => x.checked).map((x) => x.mode)).toEqual(["dark"]);
+  });
+
+  it("ticks Normal even when another program keeps the Mac awake", () => {
+    // The effective state is "awake" — the tick still says what THIS app does.
+    expect(wakeOptions("off").find((x) => x.checked)?.mode).toBe("off");
+  });
+});
+
+describe("withoutOwn", () => {
+  it("removes exactly the one caffeinate our wakelock holds", () => {
+    expect(withoutOwn(["caffeinate", "sharingd"], true)).toEqual(["sharingd"]);
+    expect(withoutOwn(["caffeinate ×3", "sharingd"], true)).toEqual(["caffeinate ×2", "sharingd"]);
+    expect(withoutOwn(["caffeinate ×2"], true)).toEqual(["caffeinate"]);
+    expect(withoutOwn(["caffeinate ×2"], false)).toEqual(["caffeinate ×2"]);
+    expect(withoutOwn(["VLC"], true)).toEqual(["VLC"]);
+  });
+});
+
+describe("foreignCauses", () => {
+  it("is empty when only this app (or nothing) holds the Mac", () => {
+    expect(foreignCauses(st(), "off", null)).toEqual([]);
+    expect(foreignCauses(st({ prevented: true, indefinite: true, holders: ["caffeinate"] }), "dark", null)).toEqual([]);
+    expect(
+      foreignCauses(
+        st({ prevented: true, indefinite: true, holders: ["caffeinate"], display_on: true, display_holders: ["caffeinate"] }),
+        "full",
+        null,
+      ),
+    ).toEqual([]);
+    expect(foreignCauses(null, "off", null)).toEqual([]);
+    expect(foreignCauses(st({ supported: false, prevented: true, holders: ["x"] }), "off", null)).toEqual([]);
+  });
+
+  it("names another program, with the time left when every hold is timed", () => {
+    const c = foreignCauses(st({ prevented: true, max_timeout_secs: 252, holders: ["caffeinate ×4"] }), "off", null);
+    expect(c).toHaveLength(1);
+    expect(c[0].text).toBe("Mac kept awake by caffeinate ×4 · 4:12 left");
+    expect(foreignCauses(st({ prevented: true, max_timeout_secs: 252, holders: ["x"] }), "off", 100)[0].text).toContain("1:40 left");
+    // An indefinite hold: no time — it would be a lie.
+    expect(foreignCauses(st({ prevented: true, indefinite: true, max_timeout_secs: 252, holders: ["x"] }), "off", null)[0].text).toBe(
+      "Mac kept awake by x",
+    );
+  });
+
+  it("names the power profile with the way out", () => {
+    const c = foreignCauses(st({ sleep_disabled: true }), "dark", null);
+    expect(c.map((x) => x.id)).toEqual(["profile"]);
+    expect(c[0].hint).toContain("nosleep off");
+    expect(foreignCauses(st({ display_on: true, display_holders: ["pmset"] }), "off", null).map((x) => x.id)).toEqual(["display_profile"]);
+  });
+
+  it("names who holds the screen on, minus our own caffeinate", () => {
+    const c = foreignCauses(st({ display_on: true, display_holders: ["caffeinate", "VLC"] }), "full", null);
+    expect(c.map((x) => x.text)).toEqual(["Screen kept on by VLC"]);
   });
 });

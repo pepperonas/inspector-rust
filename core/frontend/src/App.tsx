@@ -7174,8 +7174,8 @@ function App() {
           freeSpace={freeSpace}
           darkWake={darkWake}
           onWakeMode={(next) => {
-            // One click = the next state: off → Mac awake (dark) → display
-            // on (full) → off. keepPopup:
+            // The footer's sleep menu picks a mode (v0.294.1): off · Mac
+            // awake (dark) · display on (full). keepPopup:
             // the user is mid-session in the popup — it STAYS OPEN, the toast
             // flourish still pops, and the LED/tooltip update via the
             // `wakelock-changed` event (v0.130.0). The typed `wakelock`

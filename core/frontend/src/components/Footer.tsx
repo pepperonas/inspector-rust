@@ -1,7 +1,14 @@
-import { lazy, Suspense, useEffect, useState } from "react";
-import { Coffee, Folder, HardDrive, MonitorUp, Moon } from "lucide-react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { ChevronUp, Coffee, Folder, HardDrive, MonitorUp, Moon } from "lucide-react";
 import { IS_MAC } from "../lib/platform";
-import { indicatorTicks, nextWakeMode, sleepIndicator, type SleepKind, type WakeMode } from "../lib/sleep-indicator";
+import {
+  foreignCauses,
+  indicatorTicks,
+  sleepIndicator,
+  wakeOptions,
+  type SleepKind,
+  type WakeMode,
+} from "../lib/sleep-indicator";
 import { formatSleepCountdown } from "../lib/sleep-status";
 import type { FinderContext, FreeSpace, SleepStatus } from "../lib/ipc";
 import type { AudioRouteView } from "../lib/audio-route";
@@ -9,6 +16,9 @@ import { contextTitle, selectionLabel, shortDir } from "../lib/finder-context";
 // Lazy (v0.204.0): the App chunk sits at its 400-KB start-up budget; the
 // menu loads from the local asset protocol in a few ms after mount.
 const AudioMenu = lazy(() => import("./AudioMenu").then((m) => ({ default: m.AudioMenu })));
+// Same for the sleep menu (v0.294.1): only the popover is lazy, the button
+// stays in the footer so the state is visible from the first frame.
+const SleepMenu = lazy(() => import("./SleepMenu").then((m) => ({ default: m.SleepMenu })));
 import { formatBytesDecimal, freeSpaceLevel, freeSpaceTitle } from "../lib/free-space";
 import { useT } from "../lib/i18n";
 
@@ -44,7 +54,7 @@ interface Props {
    *  mounts). Coexists with `wakelockActive` (the FULL wakelock's red LED)
    *  on purpose — they are two modes of one backend, never shown both. */
   darkWake?: boolean;
-  /** A click on the sleep control asks for the next own wakelock mode. */
+  /** Picking a mode in the sleep menu sets the own wakelock to it. */
   onWakeMode?: (next: WakeMode) => void;
   /** Free space on the home disk (v0.195.0) — always shown when known. */
   freeSpace?: FreeSpace | null;
@@ -258,10 +268,13 @@ function TrackingLed({ paused }: { paused: boolean }) {
 
 
 /**
- * The one "what happens when I walk away?" control (macOS). Three states, each
- * with its own icon, word and colour — decided by the pure `sleepIndicator`:
- * normal (moon, muted) · Mac awake (coffee, blue) · display on (monitor,
- * amber). A click steps Inspector's own wakelock to the next state.
+ * The one "what happens when I walk away?" control (macOS). The button shows
+ * the EFFECTIVE state — icon, word and colour from the pure `sleepIndicator`:
+ * normal (moon, muted) · Mac stays awake (coffee, blue) · screen stays on
+ * (monitor, amber) — and opens a menu (v0.294.1) with this app's three wake
+ * modes plus, when another program or the power settings hold the Mac, what
+ * else keeps it awake. It used to cycle the mode on every click, which nobody
+ * could read and which could not change a state another program caused.
  *
  * It is never absent while the state is known: "normal" is said out loud, so
  * it cannot be mistaken for a broken indicator.
@@ -283,12 +296,15 @@ function SleepControl({
   onWakeMode?: (next: WakeMode) => void;
 }) {
   useT();
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
   const ticking = indicatorTicks(status, own);
   // Locally ticking remainder, anchored to the moment THIS status arrived
   // (re-anchors per poll). Lives in an effect — render stays pure.
   const [remaining, setRemaining] = useState<number | null>(null);
+  const timed = !!status?.supported && status.max_timeout_secs != null && !status.indefinite;
   useEffect(() => {
-    if (!ticking) {
+    if (!ticking && !(open && timed)) {
       setRemaining(null);
       return;
     }
@@ -300,30 +316,62 @@ function SleepControl({
       1000,
     );
     return () => window.clearInterval(id);
-  }, [status, ticking]);
+  }, [status, ticking, open, timed]);
 
   const ind = sleepIndicator(status, own, remaining);
   if (!ind) return null;
   const { Icon, color, glow } = SLEEP_STYLE[ind.kind];
+  const close = (refocus: boolean) => {
+    setOpen(false);
+    if (refocus) rootRef.current?.querySelector<HTMLButtonElement>("[data-sleep-trigger]")?.focus();
+  };
   return (
-    <button
-      type="button"
-      data-testid="sleep-control"
-      data-kind={ind.kind}
-      title={ind.title}
-      aria-label={`${ind.label}. ${ind.title}`}
-      disabled={!onWakeMode}
-      onClick={() => onWakeMode?.(nextWakeMode(own))}
-      className="flex shrink-0 cursor-pointer items-center gap-1 rounded px-0.5 hover:opacity-80"
-      style={{ color }}
-    >
-      {/* Keyed on the state: a change remounts the icon so it fades in as a
-          CHANGE instead of silently recolouring. */}
-      <Icon key={ind.kind} size={12} aria-hidden className="confirm-enter" style={{ filter: glow }} />
-      <span className="font-[var(--font-mono)] text-[10px] uppercase tracking-wider">
-        {ind.label}
-        {ind.countdown != null && <span className="ml-1 opacity-80">{formatSleepCountdown(ind.countdown)}</span>}
-      </span>
-    </button>
+    <div ref={rootRef} className="relative flex shrink-0">
+      <button
+        type="button"
+        data-sleep-trigger
+        data-testid="sleep-control"
+        data-kind={ind.kind}
+        title={ind.title}
+        aria-label={ind.title}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        disabled={!onWakeMode}
+        onClick={() => setOpen((o) => !o)}
+        onKeyDown={(e) => {
+          // A native button clicks on Enter/Space; the window-level list
+          // navigation must not ALSO paste the selected clip.
+          if (e.key === "Enter" || e.key === " ") e.stopPropagation();
+        }}
+        className="flex shrink-0 cursor-pointer items-center gap-1 rounded px-0.5 hover:opacity-80"
+        style={{ color }}
+      >
+        {/* Keyed on the state: a change remounts the icon so it fades in as a
+            CHANGE instead of silently recolouring. */}
+        <Icon key={ind.kind} size={12} aria-hidden className="confirm-enter" style={{ filter: glow }} />
+        <span data-testid="sleep-label" className="font-[var(--font-mono)] text-[10px] uppercase tracking-wider">
+          {ind.label}
+          {ind.countdown != null && <span className="ml-1 opacity-80">{formatSleepCountdown(ind.countdown)}</span>}
+        </span>
+        {onWakeMode && (
+          <ChevronUp
+            size={10}
+            aria-hidden
+            className={`shrink-0 transition-transform duration-(--duration-fast) ease-sharp ${open ? "" : "rotate-180"}`}
+          />
+        )}
+      </button>
+      {open && onWakeMode && (
+        <Suspense fallback={null}>
+          <SleepMenu
+            options={wakeOptions(own)}
+            causes={foreignCauses(status, own, remaining)}
+            onSelect={onWakeMode}
+            onClose={close}
+            anchor={rootRef}
+          />
+        </Suspense>
+      )}
+    </div>
   );
 }

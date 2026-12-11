@@ -74,8 +74,10 @@ describe("Footer", () => {
 
 });
 
-describe("Footer — sleep control (three states)", () => {
+describe("Footer — sleep control (three states + menu)", () => {
   const ctl = () => screen.getByTestId("sleep-control");
+  const label = () => screen.getByTestId("sleep-label").textContent;
+  const menu = () => screen.findByTestId("sleep-menu");
 
   it("is absent while nothing is known and present as soon as something is", () => {
     render(<Footer />);
@@ -89,59 +91,126 @@ describe("Footer — sleep control (three states)", () => {
     expect(ctl().dataset.kind).toBe("display");
   });
 
-  it("says 'normal' out loud when nothing holds the Mac", () => {
+  it("names the three states in words, with a short tooltip", () => {
     render(<Footer sleepStatus={sleep({})} />);
-    expect(ctl().dataset.kind).toBe("normal");
-    expect(ctl().textContent).toBe("normal");
-  });
-
-  it("shows the three states with three different words", () => {
+    expect(label()).toBe("Normal");
+    cleanup();
     render(<Footer darkWake sleepStatus={sleep({})} />);
-    expect(ctl().textContent).toBe("Mac awake");
+    expect(label()).toBe("Mac stays awake");
+    expect(ctl().getAttribute("title")).toBe("Now: Mac stays awake. Click to change.");
     cleanup();
     render(<Footer wakelockActive sleepStatus={sleep({})} />);
-    expect(ctl().textContent).toBe("display on");
-    cleanup();
-    render(<Footer sleepStatus={sleep({ sleep_disabled: true })} />);
-    expect(ctl().dataset.kind).toBe("awake");
-    expect(ctl().getAttribute("title")).toContain("nosleep off");
+    expect(label()).toBe("Screen stays on");
     cleanup();
     render(<Footer sleepStatus={sleep({ display_on: true, display_holders: ["VLC"] })} />);
     expect(ctl().dataset.kind).toBe("display");
-    expect(ctl().getAttribute("title")).toContain("VLC");
   });
 
   it("counts down only when a timer is the sole cause", () => {
     vi.useFakeTimers();
     render(<Footer sleepStatus={sleep({ prevented: true, max_timeout_secs: 252, holders: ["caffeinate ×4"] })} />);
-    expect(ctl().textContent).toBe("Mac awake4:12");
+    expect(label()).toBe("Mac stays awake4:12");
     act(() => {
       vi.advanceTimersByTime(2000);
     });
-    expect(ctl().textContent).toBe("Mac awake4:10");
+    expect(label()).toBe("Mac stays awake4:10");
     act(() => {
       vi.advanceTimersByTime(600_000);
     });
-    expect(ctl().textContent).toBe("Mac awake0:00");
+    expect(label()).toBe("Mac stays awake0:00");
     cleanup();
     render(<Footer sleepStatus={sleep({ prevented: true, indefinite: true, max_timeout_secs: 252 })} />);
-    expect(ctl().textContent).toBe("Mac awake");
+    expect(label()).toBe("Mac stays awake");
   });
 
-  it("steps the own wakelock on a click: off → Mac awake → display on → off", () => {
-    const seen: string[] = [];
-    const on = (m: string) => seen.push(m);
+  it("opens a menu on click instead of switching; ticked is the app's own mode", async () => {
+    const on = vi.fn();
+    // Claude Code holds the Mac: the button says "awake", the tick says Normal.
+    render(<Footer sleepStatus={sleep({ prevented: true, indefinite: true, holders: ["caffeinate"] })} onWakeMode={on} />);
+    expect(ctl().dataset.kind).toBe("awake");
+    fireEvent.click(ctl());
+    const m = await menu();
+    expect(on).not.toHaveBeenCalled();
+    expect(ctl().getAttribute("aria-expanded")).toBe("true");
+    const checked = [...m.querySelectorAll('[aria-checked="true"]')].map((el) => (el as HTMLElement).dataset.mode);
+    expect(checked).toEqual(["off"]);
+    // … and says why the Mac is awake anyway.
+    const causes = screen.getByTestId("sleep-causes");
+    expect(causes.textContent).toContain("Also kept awake by:");
+    expect(causes.textContent).toContain("Mac kept awake by caffeinate");
+    expect(causes.textContent).toContain("do not switch these off");
+  });
+
+  it("selects by click: calls onWakeMode once and closes", async () => {
+    const on = vi.fn();
     render(<Footer sleepStatus={sleep({})} onWakeMode={on} />);
     fireEvent.click(ctl());
-    cleanup();
-    render(<Footer darkWake sleepStatus={sleep({})} onWakeMode={on} />);
+    const m = await menu();
+    expect(screen.queryByTestId("sleep-causes")).toBeNull();
+    fireEvent.click(m.querySelector('[data-mode="full"]')!);
+    expect(on).toHaveBeenCalledTimes(1);
+    expect(on).toHaveBeenCalledWith("full");
+    expect(screen.queryByTestId("sleep-menu")).toBeNull();
+  });
+
+  it("works from the keyboard: ↓ moves, Enter selects, nothing reaches the window", async () => {
+    const on = vi.fn();
+    const win = vi.fn();
+    window.addEventListener("keydown", win);
+    try {
+      render(<Footer darkWake sleepStatus={sleep({})} onWakeMode={on} />);
+      ctl().focus();
+      fireEvent.keyDown(ctl(), { key: "Enter" });
+      fireEvent.click(ctl()); // the native click Enter causes on a button
+      const m = await menu();
+      // The ticked row (Mac stays awake) has focus.
+      expect((document.activeElement as HTMLElement).dataset.mode).toBe("dark");
+      fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+      expect((document.activeElement as HTMLElement).dataset.mode).toBe("full");
+      fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+      expect((document.activeElement as HTMLElement).dataset.mode).toBe("off");
+      fireEvent.keyDown(document.activeElement!, { key: "Enter" });
+      fireEvent.click(document.activeElement!);
+      expect(on).toHaveBeenCalledTimes(1);
+      expect(on).toHaveBeenCalledWith("off");
+      expect(m.isConnected).toBe(false);
+      expect(win).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener("keydown", win);
+    }
+  });
+
+  it("Esc closes only the menu: not passed on, focus back on the button", async () => {
+    const on = vi.fn();
+    const win = vi.fn();
+    window.addEventListener("keydown", win);
+    try {
+      render(<Footer sleepStatus={sleep({})} onWakeMode={on} />);
+      fireEvent.click(ctl());
+      await menu();
+      fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+      expect(screen.queryByTestId("sleep-menu")).toBeNull();
+      expect(win).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(ctl());
+      expect(on).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener("keydown", win);
+    }
+  });
+
+  it("a click outside closes it", async () => {
+    render(<Footer sleepStatus={sleep({})} onWakeMode={() => {}} version="1.0.0" />);
     fireEvent.click(ctl());
-    cleanup();
-    render(<Footer wakelockActive sleepStatus={sleep({})} onWakeMode={on} />);
+    await menu();
+    fireEvent.mouseDown(screen.getByText("v1.0.0"));
+    expect(screen.queryByTestId("sleep-menu")).toBeNull();
+  });
+
+  it("names the power profile and its way out", async () => {
+    render(<Footer sleepStatus={sleep({ sleep_disabled: true })} onWakeMode={() => {}} />);
     fireEvent.click(ctl());
-    expect(seen).toEqual(["dark", "full", "off"]);
-    // The tooltip says what the click does.
-    expect(ctl().getAttribute("title")).toContain("back to normal");
+    await menu();
+    expect(screen.getByTestId("sleep-causes").textContent).toContain("nosleep off");
   });
 
   it("is the first item of the status row", () => {

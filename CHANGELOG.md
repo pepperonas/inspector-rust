@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.294.1] — 2026-12-11
+
+### Changed
+- The footer sleep button explains itself. It shows the current state in words — "Normal", "Mac stays awake" or "Screen stays on" — with a small arrow, and a click opens a menu instead of silently switching to the next mode. The menu lists the three modes with one line each on what they do; the tick marks the mode this app is set to. When another program (for example a `caffeinate` started by Claude Code) or the power settings keep the Mac awake, the menu names them under "Also kept awake by" and says that the options do not switch these off. Arrow keys, Enter and Esc work in the menu; Esc closes only the menu.
+
 ## [0.294.0] — 2026-12-11
 
 ### Added

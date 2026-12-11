@@ -1013,7 +1013,9 @@ export function handle(cmd: string, args: Record<string, unknown>): unknown {
     }
     case "automation_run": return null;
     case "get_sleep_status":
-      return { supported: true, sleep_disabled: false, prevented: false, indefinite: false, max_timeout_secs: null, holders: [] };
+      // Claude Code's per-burst `caffeinate` (300 s) holds the Mac — the
+      // footer shows "Mac stays awake 4:12" while the menu ticks Normal.
+      return { supported: true, sleep_disabled: false, prevented: true, indefinite: false, max_timeout_secs: 252, holders: ["caffeinate ×2"] };
     case "get_limits_forecast_open": return ["weekly_all-1"];
     case "set_limits_forecast_open": return null;
     case "claude_limits_status": {

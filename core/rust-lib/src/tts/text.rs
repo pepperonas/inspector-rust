@@ -302,13 +302,27 @@ pub fn chunk(text: &str, max: usize) -> Vec<String> {
 
 /// The whole preparation: paragraphs → language per paragraph →
 /// abbreviations → runs of one language → pieces of at most `max`.
+/// Without a forced language (tests); the app calls `plan_with`.
+#[cfg(test)]
 pub fn plan(input: &str, fallback: TtsLang, max: usize, link_word: impl Fn(TtsLang) -> &'static str) -> Vec<Segment> {
+    plan_with(input, fallback, None, max, link_word)
+}
+
+/// `plan` with an optional forced language (`vorlesen --de` / `--en`): every
+/// paragraph is read in that language — abbreviations, the link word and the
+/// voice follow it — and detection is skipped.
+pub fn plan_with(
+    input: &str,
+    fallback: TtsLang,
+    forced: Option<TtsLang>,
+    max: usize,
+    link_word: impl Fn(TtsLang) -> &'static str,
+) -> Vec<Segment> {
     // Clean once with a neutral placeholder; the word is set per language.
     const MARK: &str = "\u{1}LINK\u{1}";
     let mut runs: Vec<(TtsLang, Vec<String>)> = Vec::new();
     for p in paragraphs(input, MARK) {
-        let probe = p.replace(MARK, "");
-        let l = lang::detect(&probe, fallback);
+        let l = forced.unwrap_or_else(|| lang::detect(&p.replace(MARK, ""), fallback));
         let text = expand_abbreviations(&p.replace(MARK, link_word(l)), l);
         match runs.last_mut() {
             Some((last, v)) if *last == l => v.push(text),
@@ -402,6 +416,23 @@ mod tests {
         assert_eq!(segs[1].lang, TtsLang::En);
         assert_eq!(segs[2].lang, TtsLang::De);
         assert!(segs[2].text.ends_with("siehe Link."), "{}", segs[2].text);
+    }
+
+    #[test]
+    fn a_forced_language_wins_over_detection() {
+        let text = "Das ist ein deutscher Absatz, der nicht kurz ist.\n\nThis is an English paragraph and it is long enough. https://x.io";
+        let auto = plan(text, TtsLang::De, MAX_CHUNK, link_word);
+        assert_eq!(auto.iter().map(|s| s.lang).collect::<Vec<_>>(), vec![TtsLang::De, TtsLang::En]);
+        for (forced, word) in [(TtsLang::De, "Link"), (TtsLang::En, "link")] {
+            let segs = plan_with(text, TtsLang::De, Some(forced), MAX_CHUNK, link_word);
+            assert_eq!(segs.len(), 1, "one language, one run");
+            assert_eq!(segs[0].lang, forced);
+            assert!(segs[0].text.contains("deutscher") && segs[0].text.contains("English"));
+            assert!(segs[0].text.ends_with(&format!("{word}.")) || segs[0].text.contains(word), "{}", segs[0].text);
+        }
+        assert_eq!(TtsLang::from_code("DE"), Some(TtsLang::De));
+        assert_eq!(TtsLang::from_code(" en "), Some(TtsLang::En));
+        assert_eq!(TtsLang::from_code("fr"), None);
     }
 
     #[test]

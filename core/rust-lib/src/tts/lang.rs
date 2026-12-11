@@ -21,6 +21,16 @@ impl TtsLang {
         }
     }
 
+    /// "de" / "en" (any case) — the language a `vorlesen --de` / `--en`
+    /// forces. Anything else is no language.
+    pub fn from_code(code: &str) -> Option<TtsLang> {
+        match code.trim().to_ascii_lowercase().as_str() {
+            "de" => Some(TtsLang::De),
+            "en" => Some(TtsLang::En),
+            _ => None,
+        }
+    }
+
     pub fn from_app(l: crate::i18n::Lang) -> TtsLang {
         match l {
             crate::i18n::Lang::De => TtsLang::De,

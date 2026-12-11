@@ -14,6 +14,14 @@ audio file. macOS only. Added in 0.293.0.
 - **Save as M4A** / **Save as MP3** writes to `~/Downloads/<first words>-<time>.m4a|mp3`
   (never over an existing file — `name 2.m4a` …) and shows it in Finder.
 - Text clips in the history get a **Read aloud** button in the preview.
+- **Force a language** (0.295.0): `vorlesen --de <text>` or `vorlesen <text> --en`
+  reads the WHOLE text in that language — no detection. Accepted: `--de`,
+  `--deutsch`, `--german`, `--en`, `--englisch`, `--english` (any case), at the
+  very start or end only; several in a row are fine, the last one read wins.
+  Anything else (`--fr`, a flag in the middle, `--deutschland`) stays part of
+  the text. A flag alone reads the clipboard in that language. The panel's
+  language line says "German (forced)" / "Deutsch (erzwungen)". The Read aloud
+  button under clips always detects.
 
 ## Text preparation (`tts/text.rs`, pure)
 
@@ -37,6 +45,15 @@ languages), German letters (ä ö ü ß, +1.5 per word) and frequent trigrams
 (+0.25 each). A difference under 0.75 is a tie and takes the app language —
 headings, names and code-like lines land there. A mixed text switches voice
 paragraph by paragraph.
+
+A forced language (`--de` / `--en`) skips this step: the frontend
+(`lib/tts.ts::parseTtsArg`) strips the flag and passes `lang` to
+`tts_prepare` / `tts_play` / `tts_save`; Rust (`TtsLang::from_code`, anything
+but "de"/"en" = detect) hands it to `text::plan_with`, which gives every
+paragraph that language. Voice choice already goes by each piece's language,
+so both engines follow without further code — the local `say` voice and the
+OpenAI voice + `instructions`. The forced language is part of the cache key
+(each piece's language is hashed). `TtsPlan.forced` tells the panel.
 
 ## Engines (`tts/engine.rs`)
 

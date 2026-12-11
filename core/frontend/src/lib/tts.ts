@@ -31,6 +31,8 @@ export interface TtsPlan {
   key_present: boolean;
   speed: number;
   format: TtsFormat;
+  /** Set when `--de` / `--en` forced one language for the whole text. */
+  forced: TtsLang | null;
 }
 
 export interface TtsConfig {
@@ -70,17 +72,59 @@ export const TTS_STATE_EVENT = "tts-state";
 /** Speeds offered in the settings — mirror `TtsConfig::normalized` (0.5–2.0). */
 export const TTS_SPEEDS = [0.75, 0.9, 1, 1.1, 1.25, 1.5] as const;
 
-export const ttsPrepare = (text: string) => invoke<TtsPlan>("tts_prepare", { text });
-export const ttsPlay = (text: string) =>
-  invoke<{ engine: TtsEngine; note: string | null }>("tts_play", { text });
+export const ttsPrepare = (text: string, lang: TtsLang | null = null) =>
+  invoke<TtsPlan>("tts_prepare", { text, lang });
+export const ttsPlay = (text: string, lang: TtsLang | null = null) =>
+  invoke<{ engine: TtsEngine; note: string | null }>("tts_play", { text, lang });
 export const ttsStop = () => invoke<void>("tts_stop");
 export const ttsStatus = () => invoke<boolean>("tts_status");
-export const ttsSave = (text: string, format: TtsFormat) =>
-  invoke<{ path: string; engine: TtsEngine; note: string | null }>("tts_save", { text, format });
+export const ttsSave = (text: string, format: TtsFormat, lang: TtsLang | null = null) =>
+  invoke<{ path: string; engine: TtsEngine; note: string | null }>("tts_save", { text, format, lang });
 export const getTtsConfig = () => invoke<TtsConfig>("get_tts_config");
 export const setTtsConfig = (config: TtsConfig) => invoke<TtsConfig>("set_tts_config", { config });
 export const ttsVoices = () => invoke<TtsVoiceList>("tts_voices");
 export const ttsOpenVoiceSettings = () => invoke<void>("tts_open_voice_settings");
+
+/** Flags that force one language for the whole text (`vorlesen --de …`). */
+export const TTS_LANG_FLAGS: Readonly<Record<string, TtsLang>> = {
+  "--de": "de",
+  "--deutsch": "de",
+  "--german": "de",
+  "--en": "en",
+  "--englisch": "en",
+  "--english": "en",
+};
+
+const LEADING_FLAG = /^\s*(--[a-z]+)(?:\s+|$)/i;
+const TRAILING_FLAG = /(?:^|\s+)(--[a-z]+)\s*$/i;
+
+/**
+ * Split `vorlesen`'s argument into a forced language and the text. Only an
+ * exact flag at the very start or end counts (several in a row are fine; the
+ * last one read wins); anything else — `--fr`, a flag in the middle — stays
+ * part of the text. Empty text afterwards = read the clipboard.
+ */
+export function parseTtsArg(arg: string): { lang: TtsLang | null; text: string } {
+  let text = arg;
+  let lang: TtsLang | null = null;
+  for (;;) {
+    const m = LEADING_FLAG.exec(text);
+    const l = m && TTS_LANG_FLAGS[m[1].toLowerCase()];
+    if (!m || !l) break;
+    lang = l;
+    text = text.slice(m[0].length);
+  }
+  const tail: TtsLang[] = [];
+  for (;;) {
+    const m = TRAILING_FLAG.exec(text);
+    const l = m && TTS_LANG_FLAGS[m[1].toLowerCase()];
+    if (!m || !l) break;
+    tail.unshift(l);
+    text = text.slice(0, m.index);
+  }
+  if (tail.length) lang = tail[tail.length - 1];
+  return { lang, text: text.trim() ? text : "" };
+}
 
 /** Rust error sentinels (`tts.err.*`, optionally `:detail`) → a sentence. */
 export const TTS_ERRORS = [
@@ -123,6 +167,12 @@ export function formatSpoken(secs: number): string {
 export function formatCost(usd: number): string {
   if (usd < 0.01) return "< $0.01";
   return `$${usd.toFixed(2)}`;
+}
+
+/** The language line of the panel: "German (forced)" or the detected ones. */
+export function planLangText(plan: Pick<TtsPlan, "langs" | "forced">): string {
+  if (plan.forced) return t("tts.lang_forced", { lang: t(`tts.lang.${plan.forced}` as MessageKey) });
+  return langLabels(plan.langs);
 }
 
 /** The languages of a plan as labels, in reading order. */

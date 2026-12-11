@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.295.0] — 2026-12-11
+
+### Added
+- `vorlesen --de` / `vorlesen --en` (also `--deutsch`, `--german`, `--englisch`, `--english`, any case) force one language for the whole text: no per-paragraph detection, that language's voice reads everything — on both engines (the macOS voice, and the OpenAI voice with its instructions) — and abbreviations and the word for links follow it. The flag counts at the very start or the very end of the text; an unknown flag or one in the middle stays part of the text. A flag alone reads the clipboard in that language. The preview says "German (forced)" / "English (forced)" instead of the detected languages, and Tab offers the two flags. Without a flag nothing changes; the Read aloud button under text clips stays automatic.
+
 ## [0.294.2] — 2026-12-11
 
 ### Fixed

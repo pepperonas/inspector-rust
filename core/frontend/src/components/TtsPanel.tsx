@@ -7,6 +7,8 @@ import {
   formatCost,
   formatSpoken,
   langLabels,
+  parseTtsArg,
+  planLangText,
   ttsErrorText,
   ttsOpenVoiceSettings,
   ttsPlay,
@@ -37,8 +39,10 @@ export function noteText(note: string | null): string {
  * `vorlesen` — shows what would be read (language, voice, length, cost)
  * while typed; sound only on Enter (`runSignal`) or the play button.
  */
-export function TtsPanel({ text, runSignal }: { text: string; runSignal: number }) {
+export function TtsPanel({ text: arg, runSignal }: { text: string; runSignal: number }) {
   useT();
+  // `--de` / `--en` at the start or end force one language for the whole text.
+  const { lang, text } = parseTtsArg(arg);
   const [plan, setPlan] = useState<TtsPlan | null>(null);
   const [planError, setPlanError] = useState("");
   const [state, setState] = useState<PlayState>("idle");
@@ -47,10 +51,12 @@ export function TtsPanel({ text, runSignal }: { text: string; runSignal: number 
   const [saving, setSaving] = useState<TtsFormat | null>(null);
   const [saved, setSaved] = useState("");
   const textRef = useRef(text);
+  const langRef = useRef(lang);
   const stateRef = useRef(state);
   useEffect(() => {
     textRef.current = text;
-  }, [text]);
+    langRef.current = lang;
+  }, [text, lang]);
   useEffect(() => {
     stateRef.current = state;
   }, [state]);
@@ -58,7 +64,7 @@ export function TtsPanel({ text, runSignal }: { text: string; runSignal: number 
   useEffect(() => {
     let alive = true;
     const id = window.setTimeout(() => {
-      ttsPrepare(text)
+      ttsPrepare(text, lang)
         .then((p) => {
           if (!alive) return;
           setPlan(p);
@@ -70,7 +76,7 @@ export function TtsPanel({ text, runSignal }: { text: string; runSignal: number 
       alive = false;
       window.clearTimeout(id);
     };
-  }, [text]);
+  }, [text, lang]);
 
   useEffect(() => {
     void ttsStatus()
@@ -95,7 +101,7 @@ export function TtsPanel({ text, runSignal }: { text: string; runSignal: number 
       return;
     }
     setState("rendering");
-    ttsPlay(textRef.current)
+    ttsPlay(textRef.current, langRef.current)
       .then((o) => {
         setNote(o.note);
         setState("playing");
@@ -116,7 +122,7 @@ export function TtsPanel({ text, runSignal }: { text: string; runSignal: number 
     setError("");
     setSaved("");
     setSaving(format);
-    ttsSave(textRef.current, format)
+    ttsSave(textRef.current, format, langRef.current)
       .then((r) => {
         setSaved(r.path);
         setNote(r.note);
@@ -161,7 +167,7 @@ export function TtsPanel({ text, runSignal }: { text: string; runSignal: number 
           </div>
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
             <dt className="text-[var(--color-muted)]">{t("tts.field.lang")}</dt>
-            <dd data-testid="tts-langs">{langLabels(plan.langs)}</dd>
+            <dd data-testid="tts-langs">{planLangText(plan)}</dd>
             <dt className="text-[var(--color-muted)]">{t("tts.field.voice")}</dt>
             <dd>
               {[plan.voice_de && `${t("tts.lang.de")}: ${voiceShort(plan.voice_de)}`, plan.voice_en && `${t("tts.lang.en")}: ${voiceShort(plan.voice_en)}`]

@@ -264,6 +264,11 @@ export const ARG_TREES: Partial<Record<CommandKind, ArgNode>> = {
     },
     { value: "--copy", hint: "arg.trx_copy" },
   ],
+  // `vorlesen --de …` / `--en …` force one language; the rest is free text.
+  vorlesen: [
+    { value: "--de", hint: "arg.tts_de", aliases: ["--deutsch", "--german"] },
+    { value: "--en", hint: "arg.tts_en", aliases: ["--englisch", "--english"] },
+  ],
   settings: SETTINGS,
   // Typical values — numbers are free, these are the common ones.
   timer: [
@@ -409,6 +414,8 @@ export const FREE_VALUE_ARG_KINDS: ReadonlySet<CommandKind> = new Set<CommandKin
   "uuid",
   "random",
   "iris",
+  // Free text: a bare `vorlesen ` + Enter reads the clipboard, never `--de`.
+  "vorlesen",
 ]);
 
 export interface ArgCompletion {

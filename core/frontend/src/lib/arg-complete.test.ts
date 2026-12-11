@@ -345,7 +345,7 @@ describe("FREE_VALUE_ARG_KINDS", () => {
     // These keep the ghost/Tab hint but must NOT take over the list as rows
     // (Enter would hijack a custom number like `iris 5`).
     expect([...FREE_VALUE_ARG_KINDS].sort()).toEqual(
-      ["iris", "pwgen", "random", "shot-full", "shot-region", "shot-window", "timer", "uuid"].sort(),
+      ["iris", "pwgen", "random", "shot-full", "shot-region", "shot-window", "timer", "uuid", "vorlesen"].sort(),
     );
     // The enumerated commands (rows are safe) are NOT in the set.
     for (const k of ["spotify", "wakelock", "github", "adb", "gestures", "settings"] as const) {
@@ -353,6 +353,19 @@ describe("FREE_VALUE_ARG_KINDS", () => {
     }
     // Every listed kind really has an ARG_TREES entry.
     for (const k of FREE_VALUE_ARG_KINDS) expect(ARG_TREES[k]).toBeTruthy();
+  });
+});
+
+describe("vorlesen language flags", () => {
+  it("offers --de and --en, also under their long names", () => {
+    expect(complete("vorlesen ")!.candidates.map((c) => c.value)).toEqual(["--de", "--en"]);
+    expect(complete("vorlesen --e")!.candidates.map((c) => c.value)).toEqual(["--en"]);
+    expect(complete("vorlesen --deu")!.candidates.map((c) => c.value)).toEqual(["--de"]);
+  });
+
+  it("a bare `vorlesen ` never shows rows — Enter reads the clipboard", () => {
+    expect(suggestionRows("vorlesen", "vorlesen ", complete("vorlesen "), false).cands).toEqual([]);
+    expect(suggestionRows("vorlesen", "vorlesen ", complete("vorlesen "), true).cands.map((c) => c.value)).toEqual(["--de", "--en"]);
   });
 });
 

@@ -37,26 +37,29 @@ fn source(text: &str) -> (String, &'static str) {
     (clip, "clipboard")
 }
 
-fn prepare(db: &DbHandle, text: &str) -> super::Prepared {
+/// `lang` = the language `vorlesen --de` / `--en` forces ("de" / "en");
+/// absent or anything else = detect per paragraph.
+fn prepare(db: &DbHandle, text: &str, lang: Option<&str>) -> super::Prepared {
     let (input, src) = source(text);
     let cfg = TtsConfig::load(db);
     // The key is only read when the cloud could be used.
     let key = if cfg.engine == "local" { None } else { super::openai_key() };
-    super::prepare_with(
+    super::prepare_forced(
         &input,
         src,
         cfg,
         key,
         &super::installed_voices(),
         TtsLang::from_app(crate::i18n::current()),
+        lang.and_then(TtsLang::from_code),
         super::ffmpeg_path().is_some(),
     )
 }
 
 #[tauri::command]
-pub async fn tts_prepare(db: State<'_, DbHandle>, text: String) -> Result<TtsPlan, String> {
+pub async fn tts_prepare(db: State<'_, DbHandle>, text: String, lang: Option<String>) -> Result<TtsPlan, String> {
     let db = (*db).clone();
-    blocking(move || Ok(prepare(&db, &text).plan)).await
+    blocking(move || Ok(prepare(&db, &text, lang.as_deref()).plan)).await
 }
 
 #[derive(Serialize)]
@@ -67,13 +70,18 @@ pub struct PlayOutcome {
 
 /// Render (or reuse) and play. A running playback is replaced.
 #[tauri::command]
-pub async fn tts_play(app: AppHandle, db: State<'_, DbHandle>, text: String) -> Result<PlayOutcome, String> {
+pub async fn tts_play(
+    app: AppHandle,
+    db: State<'_, DbHandle>,
+    text: String,
+    lang: Option<String>,
+) -> Result<PlayOutcome, String> {
     let db = (*db).clone();
     super::stop();
     emit(&app, "rendering", None, None, None);
     let a = app.clone();
     let result = blocking(move || {
-        let p = prepare(&db, &text);
+        let p = prepare(&db, &text, lang.as_deref());
         let r = super::render(&p)?;
         let end = a.clone();
         super::play(&r.path, move || emit(&end, "idle", None, None, None))?;
@@ -107,13 +115,18 @@ pub struct SaveOutcome {
 
 /// Render and save as `format` ("m4a" | "mp3") in Downloads, shown in Finder.
 #[tauri::command]
-pub async fn tts_save(db: State<'_, DbHandle>, text: String, format: String) -> Result<SaveOutcome, String> {
+pub async fn tts_save(
+    db: State<'_, DbHandle>,
+    text: String,
+    format: String,
+    lang: Option<String>,
+) -> Result<SaveOutcome, String> {
     let db = (*db).clone();
     blocking(move || {
         if !matches!(format.as_str(), "m4a" | "mp3") {
             return Err("tts.err.format".into());
         }
-        let p = prepare(&db, &text);
+        let p = prepare(&db, &text, lang.as_deref());
         let r = super::render(&p)?;
         let dir = dirs::download_dir().ok_or("tts.err.write")?;
         let stamp = chrono::Local::now().format("%Y%m%d-%H%M").to_string();

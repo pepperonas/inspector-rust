@@ -167,6 +167,9 @@ pub struct TtsPlan {
     pub key_present: bool,
     pub speed: f32,
     pub format: String,
+    /// Set when `vorlesen --de` / `--en` forced one language for the whole
+    /// text (no detection).
+    pub forced: Option<TtsLang>,
 }
 
 pub fn estimate_secs(chars: usize, speed: f32) -> f32 {
@@ -186,7 +189,9 @@ pub struct Prepared {
 }
 
 /// Everything except the audio: segments, engine, voices, estimate. `voices`
-/// is the parsed `say -v ?` list (empty off macOS).
+/// is the parsed `say -v ?` list (empty off macOS). Without a forced
+/// language — what the tests use; the app goes through `prepare_forced`.
+#[cfg(test)]
 pub fn prepare_with(
     input: &str,
     source: &str,
@@ -196,7 +201,24 @@ pub fn prepare_with(
     fallback: TtsLang,
     ffmpeg: bool,
 ) -> Prepared {
-    let segments = text::plan(input, fallback, text::MAX_CHUNK, text::link_word);
+    prepare_forced(input, source, cfg, key, voices, fallback, None, ffmpeg)
+}
+
+/// `prepare_with` with an optional forced language: the whole text is read
+/// in it, so both engines pick that language's voice (local: the `say`
+/// voice; cloud: the OpenAI voice and its instructions).
+#[allow(clippy::too_many_arguments)]
+pub fn prepare_forced(
+    input: &str,
+    source: &str,
+    cfg: TtsConfig,
+    key: Option<String>,
+    voices: &[voices::Voice],
+    fallback: TtsLang,
+    forced: Option<TtsLang>,
+    ffmpeg: bool,
+) -> Prepared {
+    let segments = text::plan_with(input, fallback, forced, text::MAX_CHUNK, text::link_word);
     let chars: usize = segments.iter().map(|s| s.text.chars().count()).sum();
     let mut langs: Vec<TtsLang> = Vec::new();
     for s in &segments {
@@ -252,6 +274,7 @@ pub fn prepare_with(
         key_present: key.is_some(),
         speed: cfg.speed,
         format: cfg.format.clone(),
+        forced,
     };
     Prepared { plan, segments, local, cfg, key }
 }
@@ -533,6 +556,34 @@ mod tests {
         assert!(!p.plan.mp3_available, "local MP3 needs ffmpeg");
         assert_eq!(p.plan.missing_quality, vec![TtsLang::De, TtsLang::En]);
         assert_eq!(p.plan.source, "text");
+    }
+
+    #[test]
+    fn a_forced_language_picks_that_voice_on_both_engines() {
+        let text = "Das ist ein deutscher Absatz, der nicht kurz ist.\n\nThis is an English paragraph and it is long enough.";
+        // Local: German text forced to English → only the English `say` voice.
+        let p = prepare_forced(text, "text", TtsConfig::default(), None, &real_voices(), TtsLang::De, Some(TtsLang::En), false);
+        assert_eq!(p.plan.engine, EngineId::Local);
+        assert_eq!(p.plan.forced, Some(TtsLang::En));
+        assert_eq!(p.plan.langs, vec![TtsLang::En]);
+        assert!(p.segments.iter().all(|s| s.lang == TtsLang::En));
+        assert_eq!(p.plan.voice_de, None);
+        assert_eq!(p.plan.voice_en.as_deref(), p.local.voice_en.as_ref().map(|v| v.name.as_str()));
+        assert!(p.plan.voice_en.is_some());
+        // Cloud: forced German → the German OpenAI voice and German instructions for every piece.
+        let p = prepare_forced(text, "text", TtsConfig::default(), Some("k".into()), &[], TtsLang::En, Some(TtsLang::De), false);
+        assert_eq!(p.plan.engine, EngineId::Cloud);
+        assert_eq!(p.plan.langs, vec![TtsLang::De]);
+        assert_eq!(p.plan.voice_de.as_deref(), Some(DEFAULT_VOICE_DE));
+        assert_eq!(p.plan.voice_en, None);
+        for seg in &p.segments {
+            let req = engine::speech_request("k", &p.cfg.cloud_voice_de, seg, 1.0);
+            assert!(req.body["instructions"].as_str().unwrap().contains("Hochdeutsch"));
+        }
+        // No flag: detection as before, nothing marked forced.
+        let p = prepare_with(text, "text", TtsConfig::default(), None, &real_voices(), TtsLang::De, false);
+        assert_eq!(p.plan.forced, None);
+        assert_eq!(p.plan.langs, vec![TtsLang::De, TtsLang::En]);
     }
 
     #[test]

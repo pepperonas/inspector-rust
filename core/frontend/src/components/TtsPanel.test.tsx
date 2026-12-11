@@ -38,6 +38,7 @@ function basePlan(over: Partial<TtsPlan> = {}): TtsPlan {
     key_present: false,
     speed: 1,
     format: "m4a",
+    forced: null,
     ...over,
   };
 }
@@ -82,7 +83,7 @@ describe("TtsPanel", () => {
     rerender(<TtsPanel text="Hallo" runSignal={101} />);
     await flush();
     expect(count("tts_play")).toBe(1);
-    expect(calls.find((c) => c.cmd === "tts_play")?.args).toEqual({ text: "Hallo" });
+    expect(calls.find((c) => c.cmd === "tts_play")?.args).toEqual({ text: "Hallo", lang: null });
     expect(screen.getByTestId("tts-note").textContent).toContain("401");
     // A rerender with the same signal does not play again.
     rerender(<TtsPanel text="Hallo" runSignal={101} />);
@@ -109,8 +110,34 @@ describe("TtsPanel", () => {
     await flush();
     fireEvent.click(screen.getByTestId("tts-save-m4a"));
     await flush();
-    expect(calls.find((c) => c.cmd === "tts_save")?.args).toEqual({ text: "Hallo", format: "m4a" });
+    expect(calls.find((c) => c.cmd === "tts_save")?.args).toEqual({ text: "Hallo", format: "m4a", lang: null });
     expect(screen.getByTestId("tts-saved").textContent).toContain("Hallo.m4a");
+  });
+
+  it("passes a forced language to every call and labels it as forced", async () => {
+    plan = basePlan({ forced: "en", langs: ["en"], segments: [{ lang: "en", chars: 11 }], voice_de: null, voice_en: "Samantha" });
+    const { rerender } = render(<TtsPanel text="--en Hallo Welt" runSignal={0} />);
+    await flush();
+    expect(calls.find((c) => c.cmd === "tts_prepare")?.args).toEqual({ text: "Hallo Welt", lang: "en" });
+    expect(screen.getByTestId("tts-langs").textContent).toBe("English (forced)");
+    fireEvent.click(screen.getByTestId("tts-save-m4a"));
+    await flush();
+    expect(calls.find((c) => c.cmd === "tts_save")?.args).toEqual({ text: "Hallo Welt", format: "m4a", lang: "en" });
+    rerender(<TtsPanel text="--en Hallo Welt" runSignal={201} />);
+    await flush();
+    expect(calls.find((c) => c.cmd === "tts_play")?.args).toEqual({ text: "Hallo Welt", lang: "en" });
+    // German UI: "Englisch (erzwungen)".
+    plan = basePlan({ forced: "de" });
+    rerender(<TtsPanel text="Hallo --de" runSignal={201} />);
+    await flush();
+    expect([...calls].reverse().find((c) => c.cmd === "tts_prepare")?.args).toEqual({ text: "Hallo", lang: "de" });
+    expect(screen.getByTestId("tts-langs").textContent).toBe("German (forced)");
+  });
+
+  it("a flag alone reads the clipboard in that language", async () => {
+    render(<TtsPanel text="--deutsch" runSignal={0} />);
+    await flush();
+    expect(calls.find((c) => c.cmd === "tts_prepare")?.args).toEqual({ text: "", lang: "de" });
   });
 
   it("explains an empty source instead of offering buttons", async () => {

@@ -1,5 +1,16 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { TTS_ERRORS, TTS_SPEEDS, formatCost, formatSpoken, langLabels, ttsErrorText, voiceShort } from "./tts";
+import {
+  TTS_ERRORS,
+  TTS_LANG_FLAGS,
+  TTS_SPEEDS,
+  formatCost,
+  formatSpoken,
+  langLabels,
+  parseTtsArg,
+  planLangText,
+  ttsErrorText,
+  voiceShort,
+} from "./tts";
 import { setCatalog } from "./i18n";
 import en from "../locales/en.json";
 import de from "../locales/de.json";
@@ -11,6 +22,60 @@ beforeAll(async () => {
   };
   const cwd = (globalThis as unknown as { process: { cwd(): string } }).process.cwd();
   read = (rel) => readFileSync(`${cwd}/${rel}`, "utf8");
+});
+
+describe("vorlesen language flags", () => {
+  it("reads a flag at the start or the end, any case", () => {
+    expect(parseTtsArg("--de Hello world")).toEqual({ lang: "de", text: "Hello world" });
+    expect(parseTtsArg("Hallo Welt --en")).toEqual({ lang: "en", text: "Hallo Welt" });
+    expect(parseTtsArg("--EN Hallo")).toEqual({ lang: "en", text: "Hallo" });
+    expect(parseTtsArg("--Deutsch Hi")).toEqual({ lang: "de", text: "Hi" });
+    expect(parseTtsArg("--german Hi")).toEqual({ lang: "de", text: "Hi" });
+    expect(parseTtsArg("Hi --englisch")).toEqual({ lang: "en", text: "Hi" });
+    expect(parseTtsArg("Hi --english")).toEqual({ lang: "en", text: "Hi" });
+  });
+
+  it("without a flag nothing changes", () => {
+    expect(parseTtsArg("Hallo Welt")).toEqual({ lang: null, text: "Hallo Welt" });
+    expect(parseTtsArg("")).toEqual({ lang: null, text: "" });
+  });
+
+  it("keeps unknown flags, flags in the middle and look-alikes as text", () => {
+    expect(parseTtsArg("--fr Bonjour")).toEqual({ lang: null, text: "--fr Bonjour" });
+    expect(parseTtsArg("Bonjour --fr")).toEqual({ lang: null, text: "Bonjour --fr" });
+    expect(parseTtsArg("Use --de here")).toEqual({ lang: null, text: "Use --de here" });
+    expect(parseTtsArg("--deutschland ist schön")).toEqual({ lang: null, text: "--deutschland ist schön" });
+    expect(parseTtsArg("x--de")).toEqual({ lang: null, text: "x--de" });
+    expect(parseTtsArg("-d Hallo")).toEqual({ lang: null, text: "-d Hallo" });
+  });
+
+  it("keeps the text itself untouched, line breaks included", () => {
+    expect(parseTtsArg("--en # Title\n\nBody  text")).toEqual({ lang: "en", text: "# Title\n\nBody  text" });
+  });
+
+  it("a flag alone means: read the clipboard in that language", () => {
+    expect(parseTtsArg("--de")).toEqual({ lang: "de", text: "" });
+    expect(parseTtsArg("  --en  ")).toEqual({ lang: "en", text: "" });
+  });
+
+  it("with several flags the last one read wins", () => {
+    expect(parseTtsArg("--de Hallo --en")).toEqual({ lang: "en", text: "Hallo" });
+    expect(parseTtsArg("--en --de Hallo")).toEqual({ lang: "de", text: "Hallo" });
+  });
+
+  it("every flag maps to a language Rust accepts", () => {
+    for (const l of Object.values(TTS_LANG_FLAGS)) expect(["de", "en"]).toContain(l);
+    expect(read("../rust-lib/src/tts/lang.rs")).toMatch(/pub fn from_code/);
+  });
+
+  it("labels a forced language as forced, in both languages", () => {
+    setCatalog("en", en);
+    expect(planLangText({ langs: ["de", "en"], forced: null })).toBe("German · English");
+    expect(planLangText({ langs: ["en"], forced: "en" })).toBe("English (forced)");
+    setCatalog("de", de);
+    expect(planLangText({ langs: ["de"], forced: "de" })).toBe("Deutsch (erzwungen)");
+    setCatalog("en", en);
+  });
 });
 
 describe("tts helpers", () => {

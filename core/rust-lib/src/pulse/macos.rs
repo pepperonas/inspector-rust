@@ -32,7 +32,7 @@ fn sysctl_raw<T: Default + Copy>(name: &str) -> Option<T> {
 }
 
 /// `kern.memorystatus_vm_pressure_level`: 1 normal, 2 warn, 4 critical.
-fn pressure_level() -> Option<u8> {
+pub(crate) fn pressure_level() -> Option<u8> {
     sysctl_raw::<c_int>("kern.memorystatus_vm_pressure_level").map(|v| v.clamp(0, 255) as u8)
 }
 

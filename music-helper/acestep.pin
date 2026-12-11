@@ -1,0 +1,5 @@
+# ACE-Step 1.5 source, installed with `uv pip install --no-deps` (licence MIT).
+commit=ca1e85fe9430179831e6bc6be790c332190a3866
+url=https://github.com/ACE-Step/ACE-Step-1.5/archive/ca1e85fe9430179831e6bc6be790c332190a3866.tar.gz
+sha256=b464c11f00af00e1e089a09f58a03962f803c080f116fd0517dbe5ec839706b3
+size=8439408

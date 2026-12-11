@@ -115,6 +115,7 @@ export type CommandKind =
   | "ip"
   | "speedtest"
   | "vorlesen"
+  | "music"
   | "tokens"
   | "pulse"
   | "limits"
@@ -1274,6 +1275,25 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
     syntax: "pulse",
     description: "Memory pressure, swap and SSD writes — live, with history, causers and an endurance forecast",
     description_de: "Speicherdruck, Swap und SSD-Schreibzugriffe — live, mit Verlauf, Verursachern und Lebensdauer-Prognose",
+    requiresArg: false,
+    platform: ["mac"],
+  },
+  // ── music — licence-safe local music generation (macOS, Apple Silicon) ─
+  {
+    kind: "music",
+    keyword: "music",
+    syntax: "music [style]",
+    description: "Generate licence-safe instrumental music locally (ACE-Step 1.5, Apple Silicon) — first use sets up the engine",
+    description_de: "Lizenzsichere Instrumentalmusik lokal erzeugen (ACE-Step 1.5, Apple Silicon) — der erste Gebrauch richtet den Motor ein",
+    requiresArg: false,
+    platform: ["mac"],
+  },
+  {
+    kind: "music",
+    keyword: "musik",
+    syntax: "musik [style]",
+    description: "Alias for music",
+    description_de: "Alias für music",
     requiresArg: false,
     platform: ["mac"],
   },

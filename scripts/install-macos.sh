@@ -110,6 +110,7 @@ source_sha256() {
            core/frontend/vite.config.ts \
            ocr-helper record-render record-render-protocol record-cli \
            transcribe-core transcribe-helper transcribe-protocol scripts/bundle-transcribe.sh \
+           music-protocol music-helper scripts/bundle-music-helper.sh \
            vendor/openscreen-compositor vendor/ffmpeg-licence \
            scripts/bundle-record-render.sh scripts/build-ffmpeg-macos.sh scripts/bundle-record-cli.sh \
            macos/src-tauri/src macos/src-tauri/Cargo.toml \
@@ -121,7 +122,8 @@ source_sha256() {
                    -o -name '*.json' -o -name '*.html' -o -name '*.toml' \
                    -o -name '*.lock' -o -name '*.yaml' -o -name '*.css' \
                    -o -name 'entitlements.plist' -o -name '*.c' -o -name '*.h' \
-                   -o -name '*.sh' -o -name '*.md' -o -name 'COPYING*' -o -name 'LICENSE' \) \
+                   -o -name '*.sh' -o -name '*.md' -o -name 'COPYING*' -o -name 'LICENSE' \
+                   -o -name '*.py' -o -name '*.pin' \) \
            2>/dev/null
     } | LC_ALL=C sort | xargs shasum -a 256 2>/dev/null | shasum -a 256 | cut -d' ' -f1
   )
@@ -609,6 +611,9 @@ bash "${REPO_ROOT}/scripts/bundle-record-render.sh" "${INSTALL_PATH}"
 bash "${REPO_ROOT}/scripts/bundle-record-cli.sh" "${INSTALL_PATH}"
 # The live transcription helper (whisper.cpp on Metal). See scripts/bundle-transcribe.sh.
 bash "${REPO_ROOT}/scripts/bundle-transcribe.sh" "${INSTALL_PATH}"
+# The music helper (Python sources + pins; the env is set up on first use).
+# See scripts/bundle-music-helper.sh.
+bash "${REPO_ROOT}/scripts/bundle-music-helper.sh" "${INSTALL_PATH}"
 
 # Stamp the source hash *before* signing so the file is covered by the
 # code signature's resource seal. Writing it afterwards adds an unsealed

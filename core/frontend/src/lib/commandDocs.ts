@@ -2379,6 +2379,41 @@ export const COMMAND_DOCS: CommandDoc[] = [
     see_also: "docs/tts.md",
   },
   {
+    command: "music",
+    aliases: ["musik"],
+    category: CAT_AV,
+    version_added: "0.297.0",
+    tagline: "Generate licence-safe instrumental music locally with ACE-Step 1.5 (Apple Silicon) — stage 1: engine setup.",
+    tagline_de: "Lizenzsichere Instrumentalmusik lokal mit ACE-Step 1.5 erzeugen (Apple Silicon) — Stufe 1: Motor einrichten.",
+    synopsis: "music [style] [--like <file>] [--meta <file>] | music library",
+    description:
+      "Generates a new instrumental track locally on the Apple GPU with ACE-Step 1.5 (MIT code and weights) — no cloud, no upload. In this version the command sets up the engine: on first use the panel shows what will be downloaded (a private Python 3.12 environment with hash-pinned packages, about 0.5 GB, plus the 6.3 GB model weights unless they are already present) and Enter or the Set up button installs it with progress and Cancel; a cancelled setup continues where it stopped. At the end a check confirms that PyTorch sees the Apple GPU (MPS). Generating from a style text, from a template file (only measured tempo, key and structure — never its audio) and exporting with a licence receipt arrive in the next versions. Nothing runs while you type.",
+    arguments: [{ name: "style", required: false, description: "Genre, tempo, key, mood and length in plain words (used from the next version on)." }],
+    flags: [
+      { flag: "--like <file>", description: "Use a template's tempo, key and structure (next versions; its audio never reaches the generator)." },
+      { flag: "--meta <file>", description: "Take only tempo, key, energy and brightness from a file (next versions)." },
+    ],
+    examples: [
+      { input: "music", result: "Shows the setup card with download size, disk need and free space; Enter sets the engine up." },
+      { input: "music deep house 122 bpm warm x3", result: "From the next version: three deep-house variants at 122 BPM side by side." },
+      { input: "music --like ~/Desktop/ref.wav", result: "From a later version: a new track with the template's tempo, key and structure, checked against it for similarity." },
+      { input: "music library", result: "From a later version: earlier jobs with prompt, seed and receipt." },
+      { input: "musik", note: "German alias", result: "Same as music." },
+    ],
+    tips: [
+      "Weights that are already in ~/Library/Application Support/InspectorRust/models/music/checkpoints are hashed and reused — no second 6 GB download.",
+      "Settings → Music generation shows the used space and removes the environment again (the weights stay).",
+    ],
+    caveats: [
+      "Apple Silicon only (M1 or newer); Intel Macs, Windows and Linux are not supported.",
+      "Generation needs about 11.5 GB of memory; on a 16 GB Mac memory pressure goes critical while it runs and other apps can slow down briefly.",
+      "First use downloads about 6.8 GB (packages and weights) and needs that much free disk plus 4.5 GB reserve.",
+      "AI-generated music is most likely not protected by copyright in the EU: you may use it commercially, but cannot stop others from using it.",
+    ],
+    related: ["vorlesen", "record", "shazam"],
+    see_also: "docs/music.md",
+  },
+  {
     command: "speedtest",
     aliases: [],
     category: CAT_INFO,

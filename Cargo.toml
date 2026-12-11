@@ -1,9 +1,9 @@
 [workspace]
 resolver = "2"
-members = ["core/rust-lib", "ocr-helper", "win/src-tauri", "macos/src-tauri", "linux/src-tauri", "vendor/openscreen-compositor", "record-render-protocol", "record-render", "transcribe-protocol", "transcribe-core", "transcribe-helper", "record-cli"]
+members = ["core/rust-lib", "ocr-helper", "win/src-tauri", "macos/src-tauri", "linux/src-tauri", "vendor/openscreen-compositor", "record-render-protocol", "record-render", "transcribe-protocol", "transcribe-core", "transcribe-helper", "record-cli", "music-protocol"]
 
 [workspace.package]
-version = "0.296.0"
+version = "0.297.0"
 edition = "2021"
 authors = ["Martin Pfeffer <martinpaush@gmail.com>"]
 license = "MIT"

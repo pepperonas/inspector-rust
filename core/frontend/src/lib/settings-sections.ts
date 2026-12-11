@@ -97,6 +97,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   sec("modkeys", ["modifier keys", "sondertasten", "hyper key", "hyper-taste", "caps lock", "feststelltaste", "doppeltippen", "double tap", "fenster verschieben", "move window", "fenster ziehen"]),
   sec("key-rules", ["key rules", "keyboard rules", "tastatur-regeln", "tastenregeln", "eigene kurzbefehle", "custom shortcuts", "remap", "umbelegen", "bettertouchtool"]),
   sec("tts", ["vorlesen", "read aloud", "tts", "text to speech", "sprachausgabe", "stimme", "stimmen", "voice", "voices", "speak", "m4a", "mp3"]),
+  sec("music-gen", ["musikerzeugung", "music generation", "ace-step", "ki-musik"]),
 ];
 
 export interface SettingsCategory {
@@ -119,7 +120,7 @@ export const SETTINGS_CATEGORIES: readonly SettingsCategory[] = [
   cat("clipboard", ["clipboard-history", "clipboard-privacy", "paste", "capture"]),
   cat("snippets", ["snippets", "expander", "auto-expand", "direct-slots"]),
   cat("desktop", ["gestures", "window", "window-palette", "cursor-wrap", "logi", "mouse-rules"]),
-  cat("commands", ["timer-alarm", "timesheet", "pulse", "cleaning", "bruno", "faker", "figlet", "security", "meme", "md2pdf", "tts", "adb", "record", "meeting"]),
+  cat("commands", ["timer-alarm", "timesheet", "pulse", "cleaning", "bruno", "faker", "figlet", "security", "meme", "md2pdf", "tts", "music-gen", "adb", "record", "meeting"]),
   cat("services", ["ai", "weather", "spotify", "pagespeed", "github", "repos"]),
   cat("sync", ["cloud-sync", "device-sync", "auto-backup", "backup"]),
   cat("about", ["about", "changelog"]),

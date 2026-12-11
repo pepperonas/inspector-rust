@@ -1,0 +1,6 @@
+# uv used to build requirements.lock and to install the music environment.
+version=0.7.15
+url=https://github.com/astral-sh/uv/releases/download/0.7.15/uv-aarch64-apple-darwin.tar.gz
+sha256=7a20f3d33cbbc75683d66e0562d4bdbd702ca656d7dc1b7be3c592de6a6517b9
+size=15982997
+python=3.12.11

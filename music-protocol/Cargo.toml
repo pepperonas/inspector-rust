@@ -1,0 +1,15 @@
+[package]
+name = "music-protocol"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+publish = false
+description = "Wire protocol between Inspector Rust and its `ir_music` Python helper (music generation)"
+
+# Platform-free on purpose, like transcribe-protocol: only serde. The legal
+# core of the feature lives in `GenerateJob` — it can carry text, numbers and
+# seeds, never a path or audio (see the tests).
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }

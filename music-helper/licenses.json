@@ -1,0 +1,386 @@
+[
+ {
+  "name": "accelerate",
+  "version": "1.12.0",
+  "licence": "Apache-2.0",
+  "source": "License"
+ },
+ {
+  "name": "anyio",
+  "version": "4.16.0",
+  "licence": "MIT",
+  "source": "License-Expression"
+ },
+ {
+  "name": "certifi",
+  "version": "2026.11.20",
+  "licence": "MPL-2.0",
+  "source": "License"
+ },
+ {
+  "name": "cffi",
+  "version": "2.1.1",
+  "licence": "MIT-0",
+  "source": "License-Expression"
+ },
+ {
+  "name": "charset-normalizer",
+  "version": "3.5.3",
+  "licence": "MIT",
+  "source": "License"
+ },
+ {
+  "name": "cloudpickle",
+  "version": "3.1.3",
+  "licence": "BSD-3-Clause",
+  "source": "License-Expression"
+ },
+ {
+  "name": "decorator",
+  "version": "5.3.2",
+  "licence": "BSD-2-Clause",
+  "source": "License"
+ },
+ {
+  "name": "diffusers",
+  "version": "0.37.1",
+  "licence": "Apache-2.0",
+  "source": "License"
+ },
+ {
+  "name": "diskcache",
+  "version": "5.6.3",
+  "licence": "Apache-2.0",
+  "source": "License"
+ },
+ {
+  "name": "einops",
+  "version": "0.8.2",
+  "licence": "MIT",
+  "source": "License"
+ },
+ {
+  "name": "einx",
+  "version": "0.4.3",
+  "licence": "MIT",
+  "source": "License-Expression"
+ },
+ {
+  "name": "filelock",
+  "version": "4.5.0",
+  "licence": "MIT",
+  "source": "License-Expression"
+ },
+ {
+  "name": "frozendict",
+  "version": "2.5.1",
+  "licence": "LGPL-3.0-only",
+  "source": "License-Expression",
+  "note": "LGPL: used unmodified as a dynamically loaded library"
+ },
+ {
+  "name": "fsspec",
+  "version": "2026.9.0",
+  "licence": "BSD-3-Clause",
+  "source": "License-Expression"
+ },
+ {
+  "name": "h11",
+  "version": "0.16.0",
+  "licence": "MIT",
+  "source": "License"
+ },
+ {
+  "name": "hf-xet",
+  "version": "1.8.2",
+  "licence": "Apache-2.0",
+  "source": "License-Expression"
+ },
+ {
+  "name": "httpcore",
+  "version": "1.0.9",
+  "licence": "BSD-3-Clause",
+  "source": "License-Expression"
+ },
+ {
+  "name": "httpx",
+  "version": "0.29.0",
+  "licence": "BSD-3-Clause",
+  "source": "License-Expression"
+ },
+ {
+  "name": "huggingface-hub",
+  "version": "0.36.0",
+  "licence": "Apache-2.0",
+  "source": "License"
+ },
+ {
+  "name": "idna",
+  "version": "3.22",
+  "licence": "BSD-3-Clause",
+  "source": "License-Expression"
+ },
+ {
+  "name": "importlib-metadata",
+  "version": "10.2.0",
+  "licence": "Apache-2.0",
+  "source": "License-Expression"
+ },
+ {
+  "name": "jinja2",
+  "version": "3.1.6",
+  "licence": "BSD-3-Clause",
+  "source": "Classifier"
+ },
+ {
+  "name": "joblib",
+  "version": "1.6.0",
+  "licence": "BSD-3-Clause",
+  "source": "License-Expression"
+ },
+ {
+  "name": "lazy-importer",
+  "version": "0.1.0",
+  "licence": "Apache-2.0",
+  "source": "License-Expression"
+ },
+ {
+  "name": "lazy-loader",
+  "version": "0.6",
+  "licence": "BSD-3-Clause",
+  "source": "License-Expression"
+ },
+ {
+  "name": "librosa",
+  "version": "1.0.1",
+  "licence": "ISC",
+  "source": "License"
+ },
+ {
+  "name": "llvmlite",
+  "version": "0.50.0",
+  "licence": "BSD-2-Clause AND Apache-2.0 WITH LLVM-exception",
+  "source": "License-Expression"
+ },
+ {
+  "name": "loguru",
+  "version": "0.7.3",
+  "licence": "MIT",
+  "source": "Classifier"
+ },
+ {
+  "name": "markupsafe",
+  "version": "3.0.4",
+  "licence": "BSD-3-Clause",
+  "source": "License-Expression"
+ },
+ {
+  "name": "mpmath",
+  "version": "1.3.0",
+  "licence": "BSD-3-Clause",
+  "source": "License"
+ },
+ {
+  "name": "msgpack",
+  "version": "1.2.4",
+  "licence": "Apache-2.0",
+  "source": "License-Expression"
+ },
+ {
+  "name": "narwhals",
+  "version": "2.31.0",
+  "licence": "MIT",
+  "source": "License-Expression"
+ },
+ {
+  "name": "networkx",
+  "version": "3.7",
+  "licence": "BSD-3-Clause",
+  "source": "License-Expression"
+ },
+ {
+  "name": "numba",
+  "version": "0.68.1",
+  "licence": "BSD-3-Clause",
+  "source": "License"
+ },
+ {
+  "name": "numpy",
+  "version": "2.3.5",
+  "licence": "BSD-3-Clause",
+  "source": "manual",
+  "note": "LICENSE.txt: BSD 3-clause; the macOS arm64 wheel links Accelerate (no bundled OpenBLAS/gfortran)"
+ },
+ {
+  "name": "packaging",
+  "version": "26.4",
+  "licence": "Apache-2.0 OR BSD-2-Clause",
+  "source": "License-Expression"
+ },
+ {
+  "name": "pillow",
+  "version": "13.0.0",
+  "licence": "MIT-CMU",
+  "source": "License-Expression"
+ },
+ {
+  "name": "platformdirs",
+  "version": "4.14.10",
+  "licence": "MIT",
+  "source": "License-Expression"
+ },
+ {
+  "name": "pooch",
+  "version": "1.9.0",
+  "licence": "BSD-3-Clause",
+  "source": "License-Expression"
+ },
+ {
+  "name": "psutil",
+  "version": "7.2.2",
+  "licence": "BSD-3-Clause",
+  "source": "License"
+ },
+ {
+  "name": "pycparser",
+  "version": "3.12",
+  "licence": "BSD-3-Clause",
+  "source": "License-Expression"
+ },
+ {
+  "name": "pyyaml",
+  "version": "6.0.4",
+  "licence": "MIT",
+  "source": "License"
+ },
+ {
+  "name": "regex",
+  "version": "2026.12.10",
+  "licence": "Apache-2.0 AND CNRI-Python",
+  "source": "License-Expression"
+ },
+ {
+  "name": "requests",
+  "version": "2.34.2",
+  "licence": "Apache-2.0",
+  "source": "License"
+ },
+ {
+  "name": "safetensors",
+  "version": "0.7.0",
+  "licence": "Apache-2.0",
+  "source": "Classifier"
+ },
+ {
+  "name": "scikit-learn",
+  "version": "1.10.0",
+  "licence": "BSD-3-Clause",
+  "source": "License-Expression"
+ },
+ {
+  "name": "scipy",
+  "version": "1.17.0",
+  "licence": "BSD-3-Clause",
+  "source": "Classifier"
+ },
+ {
+  "name": "setuptools",
+  "version": "84.2.1",
+  "licence": "MIT",
+  "source": "License-Expression"
+ },
+ {
+  "name": "soundfile",
+  "version": "0.13.1",
+  "licence": "BSD-3-Clause",
+  "source": "License",
+  "note": "bundles libsndfile (LGPL-2.1) as an unmodified dynamic library"
+ },
+ {
+  "name": "soxr",
+  "version": "1.2.0",
+  "licence": "LGPL-2.1-or-later",
+  "source": "License-Expression",
+  "note": "LGPL: used unmodified as a dynamically loaded library"
+ },
+ {
+  "name": "sympy",
+  "version": "1.14.0",
+  "licence": "BSD-3-Clause",
+  "source": "License"
+ },
+ {
+  "name": "threadpoolctl",
+  "version": "3.8.0",
+  "licence": "BSD-3-Clause",
+  "source": "License-Expression"
+ },
+ {
+  "name": "tokenizers",
+  "version": "0.22.2",
+  "licence": "Apache-2.0",
+  "source": "Classifier"
+ },
+ {
+  "name": "torch",
+  "version": "2.10.0",
+  "licence": "BSD-3-Clause",
+  "source": "License"
+ },
+ {
+  "name": "torchaudio",
+  "version": "2.10.0",
+  "licence": "BSD-3-Clause",
+  "source": "Classifier"
+ },
+ {
+  "name": "tqdm",
+  "version": "4.70.1",
+  "licence": "MPL-2.0 AND MIT",
+  "source": "License"
+ },
+ {
+  "name": "transformers",
+  "version": "4.57.6",
+  "licence": "Apache-2.0",
+  "source": "License"
+ },
+ {
+  "name": "typing-extensions",
+  "version": "4.16.0",
+  "licence": "PSF-2.0",
+  "source": "License-Expression"
+ },
+ {
+  "name": "urllib3",
+  "version": "2.8.0",
+  "licence": "MIT",
+  "source": "License-Expression"
+ },
+ {
+  "name": "vector-quantize-pytorch",
+  "version": "1.27.20",
+  "licence": "MIT",
+  "source": "License"
+ },
+ {
+  "name": "zipp",
+  "version": "4.1.2",
+  "licence": "MIT",
+  "source": "License-Expression"
+ },
+ {
+  "name": "acestep",
+  "version": "1.5 @ ca1e85fe9430179831e6bc6be790c332190a3866",
+  "licence": "MIT",
+  "source": "manual",
+  "note": "github.com/ACE-Step/ACE-Step-1.5 LICENSE (MIT); installed --no-deps from the pinned tarball"
+ },
+ {
+  "name": "ir-music",
+  "version": "app",
+  "licence": "MIT",
+  "source": "manual",
+  "note": "this repository"
+ }
+]

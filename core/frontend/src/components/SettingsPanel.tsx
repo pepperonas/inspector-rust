@@ -246,6 +246,7 @@ import {
 import { MEME_ENABLED } from "../lib/meme";
 import { Md2pdfSection } from "./Md2pdfSection";
 import { TtsSection } from "./TtsSection";
+import { MusicSettingsSection } from "./MusicSettingsSection";
 import { PasswordField } from "./PasswordField";
 import { whenElement } from "../lib/when-element";
 import { SETTINGS_CATEGORIES } from "../lib/settings-sections";
@@ -2979,6 +2980,12 @@ export function SettingsPanel({ onBackupImported, jumpTo }: Props = {}) {
     "tts": IS_MAC && (
         <div className="mb-6">
           <TtsSection />
+        </div>
+    ),
+        /* Music generation — environment + weights for `music` (macOS, Apple Silicon) */
+    "music-gen": IS_MAC && (
+        <div className="mb-6">
+          <MusicSettingsSection />
         </div>
     ),
         /* AI providers — keys + models for the `task` / `ki` command */

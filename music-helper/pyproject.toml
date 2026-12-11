@@ -1,0 +1,17 @@
+[project]
+name = "ir-music"
+version = "0.297.0"
+description = "Inspector Rust music helper: environment probe, generation and analysis (separate process per job)"
+requires-python = "==3.12.*"
+license = "MIT"
+# No dependencies here on purpose: the environment is installed from the
+# hash-pinned requirements.lock, ACE-Step from the pinned tarball (acestep.pin),
+# and this package with --no-deps.
+dependencies = []
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["ir_music"]

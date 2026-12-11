@@ -91,6 +91,7 @@ const SpeedtestPanel = lazy(() =>
   import("./components/SpeedtestPanel").then((m) => ({ default: m.SpeedtestPanel })),
 );
 const TtsPanel = lazy(() => import("./components/TtsPanel").then((m) => ({ default: m.TtsPanel })));
+const MusicPanel = lazy(() => import("./components/MusicPanel").then((m) => ({ default: m.MusicPanel })));
 const IpPanel = lazy(() => import("./components/IpPanel").then((m) => ({ default: m.IpPanel })));
 const TasksPanel = lazy(() => import("./components/TasksPanel").then((m) => ({ default: m.TasksPanel })));
 const AutomationPanel = lazy(() =>
@@ -625,6 +626,9 @@ function App() {
   const [githubRun, setGithubRun] = useState(0);
   // `vorlesen` shows while typed; Enter bumps this to start / stop reading.
   const [ttsRun, setTtsRun] = useState(0);
+  // `music` shows while typed (nothing runs); Enter bumps this to start the
+  // setup (stage 1) — the panel handles each value once.
+  const [musicRun, setMusicRun] = useState(0);
   const [transcribeMode, setTranscribeMode] = useState(false);
   const [transcribeFocus, setTranscribeFocus] = useState(false);
   const [transcribeJob, setTranscribeJob] = useState<TranscribeJob | null>(null);
@@ -1974,6 +1978,7 @@ function App() {
   }, [isSpotifyCmd]);
   const isGithubCmd = parsedCommand?.spec.kind === "github";
   const isVorlesenCmd = parsedCommand?.spec.kind === "vorlesen";
+  const isMusicCmd = parsedCommand?.spec.kind === "music";
   // The grammar loads with the first `github` — not in the start-up chunk
   // (check-bundle.mjs budget).
   const [githubMod, setGithubMod] = useState<typeof import("./lib/github") | null>(null);
@@ -2537,6 +2542,10 @@ function App() {
       case "vorlesen":
         label = arg ? t("cmd.vorlesen.label_arg", { arg }) : t("cmd.vorlesen.label");
         hint = t("cmd.vorlesen.hint");
+        break;
+      case "music":
+        label = arg ? t("cmd.music.label_arg", { arg }) : t("cmd.music.label");
+        hint = t("cmd.music.hint");
         break;
       case "speedtest":
         label = t("cmd.speedtest.label");
@@ -4724,7 +4733,7 @@ function App() {
       // behind a partial suggestion). Keep any typed argument for the commands
       // whose arg selects a sub-view (`calendar <date>`, `snitch map`).
       const PANEL_KINDS: CommandKind[] = [
-        "brightness", "sound", "hue", "nospeaker", "trim", "stats", "lumen", "gestures", "boom", "uptime", "weather", "ip", "speedtest", "pulse", "tokens", "limits", "task", "auto", "calendar", "clean", "snitch", "shazam", "iris", "loc", "adb", "disk", "btsniff", "mailcheck", "clock", "cheatsheet", "rickroll", "repo", "repo-export", "nosleep", "alias", "pagespeed", "benchmark", "dezibel", "bluetooth", "logi", "convert", "8bit", "16bit", "transcribe", "spotify", "github", "record", "meeting", "vorlesen",
+        "brightness", "sound", "hue", "nospeaker", "trim", "stats", "lumen", "gestures", "boom", "uptime", "weather", "ip", "speedtest", "pulse", "tokens", "limits", "task", "auto", "calendar", "clean", "snitch", "shazam", "iris", "loc", "adb", "disk", "btsniff", "mailcheck", "clock", "cheatsheet", "rickroll", "repo", "repo-export", "nosleep", "alias", "pagespeed", "benchmark", "dezibel", "bluetooth", "logi", "convert", "8bit", "16bit", "transcribe", "spotify", "github", "record", "meeting", "vorlesen", "music",
       ];
       if (PANEL_KINDS.includes(commandKind)) {
         const keepArg =
@@ -4752,6 +4761,7 @@ function App() {
           commandKind === "spotify" ||
           commandKind === "github" ||
           commandKind === "vorlesen" ||
+          commandKind === "music" ||
           commandKind === "record" ||
           commandKind === "gestures";
         const keyword = canonicalKeyword(commandKind);
@@ -5271,6 +5281,9 @@ function App() {
       } else if (commandKind === "vorlesen") {
         // Shown already; Enter starts reading (or stops a running one).
         setTtsRun((n) => n + 1);
+      } else if (commandKind === "music") {
+        // Shown already; Enter starts the engine setup when it is missing.
+        setMusicRun((n) => n + 1);
       } else if (commandKind === "github") {
         // Shown already; Enter hands it the keys and runs refresh / export /
         // connect (a view needs no action).
@@ -6948,6 +6961,10 @@ function App() {
                         requestAnimationFrame(() => searchRef.current?.focus());
                       }}
                     />
+                  </div>
+                ) : isMusicCmd ? (
+                  <div className="md3-pop-in h-full">
+                    <MusicPanel arg={parsedCommand?.arg ?? ""} runSignal={musicRun} />
                   </div>
                 ) : isVorlesenCmd ? (
                   <div className="md3-pop-in h-full">

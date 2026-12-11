@@ -79,6 +79,7 @@ mod actions;
 mod transcribe;
 mod transcribe_out;
 mod tts;
+mod music;
 mod live_transcribe;
 mod meeting;
 mod meeting_ui;
@@ -850,6 +851,11 @@ pub fn run(context: tauri::Context<Wry>) {
             tts::ipc::set_tts_config,
             tts::ipc::tts_voices,
             tts::ipc::tts_open_voice_settings,
+            music::ipc::music_status,
+            music::ipc::music_setup_start,
+            music::ipc::music_setup_cancel,
+            music::ipc::music_env_remove,
+            music::ipc::music_weights_remove,
             ai_tasks::ipc::ai_set_key,
             ai_tasks::ipc::ai_test_provider,
             ai_tasks::ipc::ai_get_config,

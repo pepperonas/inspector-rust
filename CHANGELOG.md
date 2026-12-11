@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.297.0] — 2026-12-11
+
+### Added
+- `music` (alias `musik`, macOS on Apple Silicon) — first stage of licence-safe local music generation with ACE-Step 1.5. Typing the command shows whether the engine is set up; Enter or "Set up" installs it on first use: a private Python 3.12 environment from a hash-pinned lock, the pinned ACE-Step source, the helper and the model weights (6.3 GB, checked against a sha256 manifest). Weights that are already on the Mac are hashed and reused instead of downloaded again. Every step shows progress, Cancel stops the running step, and a cancelled or failed setup continues where it stopped (downloads resume). A final check confirms that PyTorch sees the Apple GPU. Nothing runs while typing. Generating tracks arrives in the next version.
+- Settings → Music generation: state, space used by the environment and the weights, set up / repair, and removing the environment (two clicks; the weights stay).
+- A licence audit of every package in the music environment ships in the repository (`music-helper/licenses.json`); tests keep it in step with the lock and refuse non-commercial or GPL licences and the MusicGen/Essentia packages.
+
 ## [0.296.0] — 2026-12-11
 
 ### Added

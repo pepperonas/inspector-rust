@@ -124,7 +124,37 @@ export const BPM_CONFIG = {
   SUPERFLUX_LAG: 4,
   SUPERFLUX_WIN: 4,
   SUPERFLUX_MARGIN: 1.04,
+  /** v0.302: the tempo is the MEAN of the intervals near the median, not
+   *  the median itself. Onset times are quantised to the analysis block
+   *  (21 ms at 48 kHz), so the intervals of a 174-BPM track alternate between
+   *  16 and 17 blocks — the median always picks 16 and reads 175.8; the mean
+   *  of the inliers lands on the true 174. "Near" = within this share of the
+   *  median, but never tighter than `INLIER_MIN_MS` (one block plus a bit),
+   *  so the neighbouring grid step always counts. Tighter than 10 %: a kick
+   *  played 2 blocks late must not drag the first estimates off. */
+  INLIER_TOLERANCE: 0.06,
+  INLIER_MIN_MS: 25,
 } as const;
+
+/** Mean of the intervals within `max(tol·median, minMs)` of `median`;
+ *  `median` itself if none qualify. Pure — the estimator's de-quantising step. */
+export function inlierMeanInterval(
+  intervals: readonly number[],
+  median: number,
+  tol: number,
+  minMs = 0,
+): number {
+  const band = Math.max(median * tol, minMs);
+  let sum = 0;
+  let n = 0;
+  for (const i of intervals) {
+    if (Math.abs(i - median) <= band) {
+      sum += i;
+      n++;
+    }
+  }
+  return n > 0 ? sum / n : median;
+}
 
 /** Map a 0..1 sensitivity to the onset energy threshold (multiple of the
  *  moving-average energy). 0 → strict (1.75), 1 → sensitive (1.05); the
@@ -306,7 +336,13 @@ export class BpmAnalyzer {
 
     // Octave correction — pull a half-time or double-time reading
     // into the trusted BPM range.
-    let rawBpm = 60000 / median;
+    let rawBpm =
+      60000 / inlierMeanInterval(
+        intervals,
+        median,
+        BPM_CONFIG.INLIER_TOLERANCE,
+        BPM_CONFIG.INLIER_MIN_MS,
+      );
     while (rawBpm < BPM_CONFIG.BPM_MIN) rawBpm *= 2;
     while (rawBpm > BPM_CONFIG.BPM_MAX) rawBpm /= 2;
 

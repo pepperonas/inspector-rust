@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { Mic, MicOff, Pin, RefreshCw, X } from "lucide-react";
-import { BpmAnalyzer } from "../lib/bpm";
+import { StreamTempo } from "../lib/tempo-stream";
 import { setSuppressHide } from "../lib/ipc";
 import { warmContext } from "../lib/warm-audio";
 import { startFedMic } from "../lib/mic-feed";
@@ -27,11 +27,14 @@ import { t, useT, type MessageKey } from "../lib/i18n";
  *
  * ## Audio graph
  *
- *   mic ─┬─ HP 30 Hz → LP 100 Hz (Q 1.5) → AnalyserNode(detect) → BpmAnalyzer
- *        └────────────────────────────────→ AnalyserNode(viz, full spectrum)
+ *   native PCM (mic-audio) ─┬─ StreamTempo: HP 30 → LP 100 → 1024-sample
+ *                           │   blocks on sample time → BpmAnalyzer
+ *                           └─ ring → ScriptProcessor → AnalyserNode(viz)
  *
- * The **detection** analyser is bandpassed to the 30-100 Hz kick band (see the
- * BpmAnalyzer docs); the **viz** analyser taps the *raw* mic so the on-screen
+ * **Detection** (v0.302) runs on the PCM stream itself, each block stamped by
+ * its sample count — not on analyser frames read per rAF, whose timing
+ * jittered with the frame rate (see `lib/tempo-stream.ts`). The **viz**
+ * analyser taps the *raw* mic so the on-screen
  * spectrum ring shows the whole mix, not just the bass. Neither is connected to
  * `ctx.destination` — we never monitor the mic through the speakers (feedback).
  *
@@ -110,9 +113,11 @@ export function BpmDetector({ onExit }: Props) {
   // Audio graph + analysis (refs so re-renders don't recreate the AudioContext).
   const audioCtxRef = useRef<AudioContext | null>(null);
   const fedMicRef = useRef<import("../lib/mic-feed").FedMic | null>(null);
-  const detectAnalyserRef = useRef<AnalyserNode | null>(null);
   const vizAnalyserRef = useRef<AnalyserNode | null>(null);
-  const analyzerRef = useRef<BpmAnalyzer>(new BpmAnalyzer());
+  // Tempo runs on the native PCM stream with sample-count time (v0.302) —
+  // NOT on rAF-sampled analyser frames, whose timing jittered with the frame
+  // rate. The frame loop only reads `state()` to draw.
+  const tempoRef = useRef<StreamTempo>(new StreamTempo());
   const rafRef = useRef<number | null>(null);
 
   // Canvas + animation state.
@@ -243,12 +248,10 @@ export function BpmDetector({ onExit }: Props) {
     // never close it; it (and its silent output unit) stays warm for next time.
     fedMicRef.current?.stop();
     fedMicRef.current = null;
-    detectAnalyserRef.current?.disconnect();
     vizAnalyserRef.current?.disconnect();
     audioCtxRef.current = null;
-    detectAnalyserRef.current = null;
     vizAnalyserRef.current = null;
-    analyzerRef.current.reset();
+    tempoRef.current.reset();
   };
 
   // Boot the audio graph. Re-entrant via `attempt` so "Retry" re-triggers it.
@@ -262,10 +265,12 @@ export function BpmDetector({ onExit }: Props) {
         // webview's getUserMedia — the latter makes macOS reconfigure the
         // shared audio device on mic-open and briefly pauses other apps'
         // playback (the same glitch fixed for Shazam). `startFedMic` returns a
-        // ScriptProcessor source fed by the native stream; the entire analysis
-        // graph downstream is UNCHANGED, so detection quality is identical.
+        // ScriptProcessor source fed by the native stream (for the viz), and
+        // hands every native chunk to `tempoRef` for detection on sample time.
+        // Start behaviour (warm context, shared ref-counted capture) unchanged.
         const ctx = warmContext();
-        const fed = await startFedMic(ctx);
+        tempoRef.current.reset();
+        const fed = await startFedMic(ctx, (pcm, rate) => tempoRef.current.feed(pcm, rate));
         const source = fed.source;
         if (cancelled) {
           fed.stop();
@@ -273,21 +278,8 @@ export function BpmDetector({ onExit }: Props) {
         }
         fedMicRef.current = fed;
 
-        // — detection chain: HP 30 → LP 100 (Q 1.5) → analyser —
-        const highpass = ctx.createBiquadFilter();
-        highpass.type = "highpass";
-        highpass.frequency.value = 30;
-        highpass.Q.value = 0.7;
-        const lowpass = ctx.createBiquadFilter();
-        lowpass.type = "lowpass";
-        lowpass.frequency.value = 100;
-        lowpass.Q.value = 1.5;
-        const detect = ctx.createAnalyser();
-        detect.fftSize = 1024;
-        detect.smoothingTimeConstant = 0;
-        source.connect(highpass);
-        highpass.connect(lowpass);
-        lowpass.connect(detect);
+        // Detection runs in `tempoRef` on the native PCM (see startFedMic's
+        // `onPcm`): same HP 30 / LP 100 kick band, but on sample-count time.
 
         // — viz chain: raw mic → full-spectrum analyser (for the ring) —
         const viz = ctx.createAnalyser();
@@ -296,16 +288,13 @@ export function BpmDetector({ onExit }: Props) {
         source.connect(viz);
 
         audioCtxRef.current = ctx;
-        detectAnalyserRef.current = detect;
         vizAnalyserRef.current = viz;
-        analyzerRef.current.reset();
         vizRef.current.lastT = performance.now();
         refreshPalette();
 
         setErrorMessage(null);
         setPhase("listening");
 
-        const timeBuf = new Float32Array(detect.fftSize);
         const freqBuf = new Uint8Array(viz.frequencyBinCount);
         const vizTimeBuf = new Float32Array(viz.fftSize); // full-band, for dBFS
         // Opening the mic makes macOS reconfigure the shared input/output audio
@@ -319,14 +308,14 @@ export function BpmDetector({ onExit }: Props) {
         const WARMUP_MS = 300;
 
         const tick = () => {
-          if (cancelled || !detectAnalyserRef.current || !vizAnalyserRef.current) return;
+          if (cancelled || !vizAnalyserRef.current) return;
           const now = performance.now();
 
-          // — detection (always; cheap) —
-          detectAnalyserRef.current.getFloatTimeDomainData(timeBuf);
-          analyzerRef.current.push(timeBuf, now);
-          const est = analyzerRef.current.estimate(now);
-          const energy = analyzerRef.current.currentEnergy();
+          // — detection result (computed on the PCM stream; read, not run) —
+          // `beatJustFired` is latched per beat, so a beat that landed between
+          // two frames still flashes exactly once.
+          const est = tempoRef.current.state();
+          const energy = est.energy;
           levelRef.current = energy;
 
           // — full-band dBFS (always; cheap) for the subtle dB readout —

@@ -4,7 +4,7 @@ import { AudioLines, MicOff, Pin, RefreshCw, X } from "lucide-react";
 import { setSuppressHide } from "../lib/ipc";
 import { warmContext } from "../lib/warm-audio";
 import { startFedMic } from "../lib/mic-feed";
-import { BpmAnalyzer } from "../lib/bpm";
+import { StreamTempo } from "../lib/tempo-stream";
 import { dbfsToDisplayDb, rms, rmsToDbfs, smoothStep } from "../lib/audio-level";
 import {
   clamp01,
@@ -134,9 +134,8 @@ export function EqualizerVisualizer({ onExit }: Props) {
     bpmFlap: newFlap(),
   });
   const levelRef = useRef(0);
-  // Detection graph (BPM + dB), mirroring the BPM detector.
-  const detectAnalyserRef = useRef<AnalyserNode | null>(null);
-  const analyzerRef = useRef<BpmAnalyzer>(new BpmAnalyzer());
+  // BPM detection on the native PCM stream (sample time), like the BPM detector.
+  const tempoRef = useRef<StreamTempo>(new StreamTempo());
 
   // Re-read theme colors from CSS into the viz palette. Rose while pinned.
   const refreshPalette = () => {
@@ -237,11 +236,9 @@ export function EqualizerVisualizer({ onExit }: Props) {
     fedMicRef.current?.stop();
     fedMicRef.current = null;
     vizAnalyserRef.current?.disconnect();
-    detectAnalyserRef.current?.disconnect();
     audioCtxRef.current = null;
     vizAnalyserRef.current = null;
-    detectAnalyserRef.current = null;
-    analyzerRef.current.reset();
+    tempoRef.current.reset();
   };
 
   // Boot the audio graph. Re-entrant via `attempt` so "Retry" re-triggers it.
@@ -252,7 +249,8 @@ export function EqualizerVisualizer({ onExit }: Props) {
     (async () => {
       try {
         const ctx = warmContext();
-        const fed = await startFedMic(ctx);
+        tempoRef.current.reset();
+        const fed = await startFedMic(ctx, (pcm, rate) => tempoRef.current.feed(pcm, rate));
         if (cancelled) {
           fed.stop();
           return;
@@ -265,27 +263,11 @@ export function EqualizerVisualizer({ onExit }: Props) {
         viz.smoothingTimeConstant = 0.7; // gentle; the punch comes from smoothBars
         fed.source.connect(viz);
 
-        // Detection chain (BPM + beat), identical to the BPM detector: the mic
-        // bandpassed to the 30–100 Hz kick band → analyser → BpmAnalyzer.
-        const highpass = ctx.createBiquadFilter();
-        highpass.type = "highpass";
-        highpass.frequency.value = 30;
-        highpass.Q.value = 0.7;
-        const lowpass = ctx.createBiquadFilter();
-        lowpass.type = "lowpass";
-        lowpass.frequency.value = 100;
-        lowpass.Q.value = 1.5;
-        const detect = ctx.createAnalyser();
-        detect.fftSize = 1024;
-        detect.smoothingTimeConstant = 0;
-        fed.source.connect(highpass);
-        highpass.connect(lowpass);
-        lowpass.connect(detect);
+        // BPM + beat come from `tempoRef`, fed every native chunk via
+        // startFedMic's `onPcm` (30–100 Hz kick band on sample time).
 
         audioCtxRef.current = ctx;
         vizAnalyserRef.current = viz;
-        detectAnalyserRef.current = detect;
-        analyzerRef.current.reset();
         const v = vizRef.current;
         v.bars.fill(0);
         v.peaks.fill(0);
@@ -296,7 +278,6 @@ export function EqualizerVisualizer({ onExit }: Props) {
         setPhase("listening");
 
         const freqBuf = new Uint8Array(viz.frequencyBinCount);
-        const detectTimeBuf = new Float32Array(detect.fftSize);
         const vizTimeBuf = new Float32Array(viz.fftSize); // full-band, for dBFS
         // Opening the mic makes macOS reconfigure the shared audio device; for
         // ~300 ms the output can stutter. Defer the heavy draw until it settles
@@ -305,16 +286,14 @@ export function EqualizerVisualizer({ onExit }: Props) {
         const WARMUP_MS = 300;
 
         const tick = () => {
-          if (cancelled || !vizAnalyserRef.current || !detectAnalyserRef.current) return;
+          if (cancelled || !vizAnalyserRef.current) return;
           const now = performance.now();
           const dt = Math.min(0.05, Math.max(0.001, (now - v.lastT) / 1000));
           v.lastT = now;
 
           // — BPM detection (always; cheap) —
-          detectAnalyserRef.current.getFloatTimeDomainData(detectTimeBuf);
-          analyzerRef.current.push(detectTimeBuf, now);
-          const est = analyzerRef.current.estimate(now);
-          const bassEnergy = analyzerRef.current.currentEnergy();
+          const est = tempoRef.current.state(); // beat edge latched per beat
+          const bassEnergy = est.energy;
           v.bpm = est.bpm;
           v.confidence = est.confidence;
           v.hasBeat = est.bpm > 0;

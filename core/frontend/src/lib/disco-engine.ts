@@ -6,13 +6,12 @@
  * user explicitly stops it (Stop button or `disco 0`). The `HueBeatSync` panel
  * and the `disco` command are both just controllers over this one engine.
  *
- * Beat detection runs in a **`ScriptProcessorNode.onaudioprocess`** callback on
- * the Web Audio render thread — not a `requestAnimationFrame` loop — because a
- * hidden window throttles rAF to ~0, which would freeze detection while the
- * overlay is closed. The audio thread isn't visibility-throttled, so the lights
- * keep pulsing while the popup is hidden. (Caveat: this relies on WebKit
- * keeping the capture `AudioContext` alive while hidden — verified by the
- * "close popup, lights keep pulsing" test.)
+ * Beat detection runs on the native PCM stream (`StreamTempo`, fed from
+ * `startFedMic`'s `onPcm`, v0.302) on the stream's sample clock, so the tempo
+ * no longer depends on the frame rate. The lights and the gauge are still
+ * driven from a `requestAnimationFrame` loop, which a hidden window throttles —
+ * so the lamps pause while the popup is hidden (beats are latched, the first
+ * frame after showing flashes once).
  *
  * Lights are driven as a **round-robin chase** via `hueSetLight` (one lamp per
  * write): the Hue *group* endpoint is rate-limited to ~1 cmd/s, so flashing all
@@ -20,7 +19,7 @@
  * individual lamps for exactly this reason.
  */
 import { useSyncExternalStore } from "react";
-import { BpmAnalyzer } from "./bpm";
+import { StreamTempo } from "./tempo-stream";
 import { hueListLights, hueSetLight } from "./ipc";
 import { beatColor, floorBrightness, nextIndex, type DiscoMode } from "./disco-math";
 import { rms, rmsToDbfs, dbfsToLevel, smoothStep } from "./audio-level";
@@ -96,11 +95,12 @@ class DiscoEngine {
   // disco never reconfigures the CoreAudio device / pauses playback (v0.84.256,
   // same fix as BPM/Shazam). The context is never closed here.
   private fed: import("./mic-feed").FedMic | null = null;
-  private detectAnalyser: AnalyserNode | null = null;
   private levelAnalyser: AnalyserNode | null = null;
   private rafId: number | null = null;
   private displayLevel = 0; // smoothed gauge level (0..1)
-  private analyzer = new BpmAnalyzer();
+  // Tempo on the native PCM stream with sample time (v0.302), fed from
+  // startFedMic's `onPcm`; the rAF loop only reads it.
+  private tempo = new StreamTempo({ gain: INPUT_GAIN });
 
   // Beat-chase bookkeeping.
   private lampIds: string[] = [];
@@ -133,7 +133,7 @@ class DiscoEngine {
   }
   setSensitivity(sensitivity: number) {
     const s = Math.max(0, Math.min(1, sensitivity));
-    this.analyzer.setSensitivity(s);
+    this.tempo.setSensitivity(s);
     this.set({ sensitivity: s });
   }
 
@@ -165,31 +165,16 @@ class DiscoEngine {
     try {
       const ctx = warmContext();
       // Native mic capture (Rust/cpal, streamed in) — no webview getUserMedia.
-      const fed = await startFedMic(ctx);
+      this.tempo = new StreamTempo({ gain: INPUT_GAIN, sensitivity: this.state.sensitivity });
+      const tempo = this.tempo;
+      const fed = await startFedMic(ctx, (pcm, rate) => tempo.feed(pcm, rate));
       this.fed = fed;
       const source = fed.source;
-      this.analyzer = new BpmAnalyzer();
-      this.analyzer.setSensitivity(this.state.sensitivity);
 
-      // Input boost first — everything downstream (detection band + level tap)
-      // benefits from the lifted signal.
+      // Input boost first for the level gauge. (Detection applies the same
+      // boost itself, on the PCM stream — see `this.tempo`.)
       const gain = ctx.createGain();
       gain.gain.value = INPUT_GAIN;
-      const hp = ctx.createBiquadFilter();
-      hp.type = "highpass";
-      hp.frequency.value = 30;
-      hp.Q.value = 0.7;
-      const lp = ctx.createBiquadFilter();
-      lp.type = "lowpass";
-      lp.frequency.value = 100;
-      lp.Q.value = 1.5;
-      // Detection band (gain → HP → LP) into an analyser; we read it from a rAF
-      // loop. (The previous ScriptProcessorNode never fired reliably in WKWebView
-      // → no beats, frozen gauge, dead lamps. The rAF + AnalyserNode path is the
-      // same one the BPM detector uses, which works.)
-      const detectAnalyser = ctx.createAnalyser();
-      detectAnalyser.fftSize = 1024;
-      detectAnalyser.smoothingTimeConstant = 0;
       // Full-band level tap (gauge) — off the gained signal *before* the bass
       // filter, so the meter swings with the whole mix, not just the kick.
       const levelAnalyser = ctx.createAnalyser();
@@ -198,23 +183,17 @@ class DiscoEngine {
       // The fed source (ScriptProcessor from startFedMic) already has its own
       // muted → destination pull path, so no extra silent node is needed here.
       source.connect(gain);
-      gain.connect(hp);
-      hp.connect(lp);
-      lp.connect(detectAnalyser);
       gain.connect(levelAnalyser);
-      this.detectAnalyser = detectAnalyser;
       this.levelAnalyser = levelAnalyser;
 
-      const detectBuf = new Float32Array(detectAnalyser.fftSize);
       const levelBuf = new Float32Array(levelAnalyser.fftSize);
       const loop = () => {
-        if (!this.detectAnalyser || !this.levelAnalyser) return;
+        if (!this.levelAnalyser) return;
         const now = performance.now();
 
-        // Detection: gained HP+LP bass band → BpmAnalyzer (relative onset).
-        this.detectAnalyser.getFloatTimeDomainData(detectBuf);
-        this.analyzer.push(detectBuf, now);
-        const est = this.analyzer.estimate(now);
+        // Detection result from the PCM stream (beat edge latched per beat, so
+        // one landing between two frames is never lost).
+        const est = this.tempo.state();
 
         // Gauge: full-band RMS → dBFS → fixed window → attack/release smoothing.
         this.levelAnalyser.getFloatTimeDomainData(levelBuf);
@@ -260,8 +239,6 @@ class DiscoEngine {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
-    this.detectAnalyser?.disconnect();
-    this.detectAnalyser = null;
     this.levelAnalyser?.disconnect();
     this.levelAnalyser = null;
     this.displayLevel = 0;

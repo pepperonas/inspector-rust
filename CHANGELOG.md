@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.302.0] — 2026-12-15
+
+### Fixed
+- BPM detector, equalizer and disco now measure the tempo on the native audio stream with sample-count time instead of reading an analyser once per animation frame. The tempo no longer depends on the frame rate, and a busy screen no longer delays the lock. The tempo is now the mean of the intervals near the median: 174 BPM reads 174 instead of 175.8.
+
 ## [0.301.0] — 2026-12-13
 
 ### Added

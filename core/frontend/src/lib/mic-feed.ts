@@ -81,7 +81,13 @@ export interface FedMic {
  * rate). A muted gain → destination gives the graph a pull path so the
  * processor fires; the analysers tap off the source as before.
  */
-export async function startFedMic(ctx: AudioContext): Promise<FedMic> {
+export async function startFedMic(
+  ctx: AudioContext,
+  /** Every native chunk at its capture rate, in order, BEFORE the ring and
+   *  the ScriptProcessor — for analysis on the stream's own sample clock
+   *  (`StreamTempo`). The Web-Audio graph only feeds the visualisation. */
+  onPcm?: (pcm: Float32Array, rate: number) => void,
+): Promise<FedMic> {
   // First consumer starts the native capture; later consumers share it.
   await acquireCapture();
   const release = makeRelease();
@@ -126,7 +132,9 @@ export async function startFedMic(ctx: AudioContext): Promise<FedMic> {
       onFirst();
     }
     const { rate, b64 } = e.payload;
-    const pcm = resample(decodeChunk(b64), rate, ctx.sampleRate);
+    const raw = decodeChunk(b64);
+    onPcm?.(raw, rate);
+    const pcm = resample(raw, rate, ctx.sampleRate);
     for (let i = 0; i < pcm.length; i++) {
       ring[writePos] = pcm[i];
       writePos = (writePos + 1) % cap;

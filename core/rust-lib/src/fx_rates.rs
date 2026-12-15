@@ -2,7 +2,8 @@
 //!
 //! Two keyless sources:
 //! * **ECB reference rates** via frankfurter (`api.frankfurter.dev`) — about
-//!   thirty currencies, published on working days around 16:00 CET.
+//!   thirty currencies, published on working days around 16:00 CET. When it
+//!   fails, the same table is asked of a second host with the same answer shape.
 //! * **Bitcoin / Ether** via CoinGecko's public `simple/price` endpoint.
 //!
 //! Only the rate URLs leave the machine — never an amount. Results are cached
@@ -25,6 +26,8 @@ use serde_json::Value;
 use crate::db::DbHandle;
 
 const ECB_URL: &str = "https://api.frankfurter.dev/v1/latest?base=EUR";
+/// Same ECB table in frankfurter's answer shape; only asked when `ECB_URL` fails.
+const ECB_FALLBACK_URL: &str = "https://allratestoday.com/api/compat/frankfurter/latest?base=EUR";
 const CRYPTO_URL: &str =
     "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum&vs_currencies=eur";
 const HTTP_TIMEOUT: Duration = Duration::from_secs(6);
@@ -170,6 +173,12 @@ pub fn apply_refresh(
     (cache, err)
 }
 
+fn fetch_ecb(url: &str) -> Result<EcbRates, String> {
+    http_get(url)
+        .map_err(|e| format!("ECB: {e}"))
+        .and_then(|b| parse_frankfurter(&b))
+}
+
 fn http_get(url: &str) -> Result<String, String> {
     let response = ureq::AgentBuilder::new()
         .timeout(HTTP_TIMEOUT)
@@ -215,9 +224,9 @@ pub fn get(db: &DbHandle, force: bool) -> FxRates {
         return to_rates(&cache, None);
     }
     let ecb = need_ecb.then(|| {
-        http_get(ECB_URL)
-            .map_err(|e| format!("ECB: {e}"))
-            .and_then(|b| parse_frankfurter(&b))
+        fetch_ecb(ECB_URL).or_else(|first| {
+            fetch_ecb(ECB_FALLBACK_URL).map_err(|second| format!("{first}; fallback {second}"))
+        })
     });
     let crypto = need_crypto.then(|| {
         http_get(CRYPTO_URL)

@@ -43,7 +43,8 @@ Befehl) greift für Einheiten, die er selbst nicht kennt, auf dieselbe Registry 
 ## Währungen
 
 * **EZB-Referenzkurse** über `api.frankfurter.dev` (ca. 30 Währungen, werktäglich
-  gegen 16 Uhr MEZ) — keine Kauf-/Verkaufskurse einer Bank.
+  gegen 16 Uhr MEZ) — keine Kauf-/Verkaufskurse einer Bank. Schlägt der Abruf
+  fehl, kommt dieselbe Tabelle von `allratestoday.com`.
 * **Bitcoin, Ether** über die öffentliche CoinGecko-API.
 * Cache in der Einstellungs-Tabelle (`fx.cache`): EZB 6 h, Krypto 10 min. Schlägt
   eine Aktualisierung fehl, bleibt der letzte Stand sichtbar und ist als *veraltet*

@@ -288,9 +288,10 @@ describe("export helpers (stage 4)", () => {
 
   it("the request forces WAV for a loop and sends Rust's field names", () => {
     expect(exportRequest("m1", 2, "mp3", { bars: 8, startBar: 3 }, "pdf")).toEqual({
-      job_id: "m1", variant: 2, format: "wav", loop: { bars: 8, start_bar: 3 }, report: "pdf",
+      job_id: "m1", variant: 2, format: "wav", loop: { bars: 8, start_bar: 3 }, report: "pdf", limiter: true,
     });
-    expect(exportRequest("m1", 0, "m4a", null, "none")).toEqual({ job_id: "m1", variant: 0, format: "m4a", loop: null, report: "none" });
+    expect(exportRequest("m1", 0, "m4a", null, "none")).toEqual({ job_id: "m1", variant: 0, format: "m4a", loop: null, report: "none", limiter: true });
+    expect(exportRequest("m1", 0, "wav", null, "none", false).limiter).toBe(false);
   });
 
   it("start bars and the loop strip come from the Rust grid", () => {

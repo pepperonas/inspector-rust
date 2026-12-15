@@ -6,9 +6,12 @@
 //! −70 LUFS, relative gate −10 LU. True peak: 4× oversampling with a windowed
 //! sinc interpolator (BS.1770-4 Annex 2), maximum magnitude over all phases.
 //!
-//! The export applies **one** gain toward −14 LUFS and lowers it when the
-//! true peak would end above −1 dBTP — no limiter, no colouring; the receipt
-//! states the loudness that was actually reached.
+//! Without the limiter the export applies **one** gain toward −14 LUFS and
+//! lowers it when the true peak would end above −1 dBTP — no colouring. With
+//! the limiter (default since v0.304.0) the full gain goes on and a look-ahead
+//! peak limiter keeps the true peak at the ceiling, reducing at most
+//! [`MAX_LIMIT_DB`]; a quieter result is preferred over audible squashing.
+//! The receipt states the loudness that was actually reached.
 
 /// Export target and ceiling (spec "Lautheit").
 pub const TARGET_LUFS: f64 = -14.0;
@@ -210,6 +213,9 @@ pub struct Normalised {
     pub achieved_lufs: Option<f64>,
     pub true_peak_dbtp: f64,
     pub gain_db: f64,
+    /// Largest gain reduction of the limiter in dB (0 = it never acted or
+    /// was off).
+    pub limited_db: f64,
 }
 
 /// Measures, applies the gain in place and measures the true peak again.
@@ -218,7 +224,146 @@ pub fn normalise(samples: &mut [f32], channels: u16, rate: u32) -> Normalised {
     let peak = true_peak_dbtp(samples, channels);
     let (gain, achieved) = normalise_gain(measured, peak, TARGET_LUFS, CEILING_DBTP);
     apply_gain(samples, gain);
-    Normalised { target_lufs: TARGET_LUFS, achieved_lufs: achieved, true_peak_dbtp: peak + gain, gain_db: gain }
+    Normalised { target_lufs: TARGET_LUFS, achieved_lufs: achieved, true_peak_dbtp: peak + gain, gain_db: gain, limited_db: 0.0 }
+}
+
+/// Most gain reduction the limiter may apply; beyond it the gain is lowered.
+pub const MAX_LIMIT_DB: f64 = 6.0;
+/// Look-ahead / attack of the limiter (each side of a peak).
+pub const LIMIT_LOOKAHEAD_MS: f64 = 5.0;
+/// Release time constant.
+pub const LIMIT_RELEASE_MS: f64 = 80.0;
+
+/// The gain for the limiter path: full way to `target`, but never more than
+/// `MAX_LIMIT_DB` of overshoot for the limiter to take away. Pure.
+pub fn limiter_gain(measured: Option<f64>, peak_dbtp: f64, target: f64, ceiling: f64) -> f64 {
+    let Some(m) = measured else { return 0.0 };
+    let mut gain = target - m;
+    if peak_dbtp.is_finite() && peak_dbtp + gain > ceiling + MAX_LIMIT_DB {
+        gain = ceiling + MAX_LIMIT_DB - peak_dbtp;
+    }
+    gain
+}
+
+/// Per-frame gain (≤ 1) that keeps every sample at or below `threshold`
+/// (linear). Linked across channels, look-ahead `look` frames on each side:
+/// the envelope is the minimum of the needed gains in a centred window,
+/// averaged over the same window (so it never exceeds what any frame
+/// needs), then released exponentially. `circular` treats the signal as a
+/// loop, so the envelope continues across the seam. Pure.
+pub fn limiter_envelope(samples: &[f32], channels: u16, threshold: f64, look: usize, release_frames: f64, circular: bool) -> Vec<f64> {
+    let ch = channels.max(1) as usize;
+    let n = samples.len() / ch;
+    if n == 0 {
+        return Vec::new();
+    }
+    let need_at = |i: usize| -> f64 {
+        let f = &samples[i * ch..i * ch + ch];
+        let p = f.iter().fold(0.0f64, |m, s| m.max(f64::from(s.abs())));
+        if p > threshold { threshold / p } else { 1.0 }
+    };
+    // Work on one copy (straight) or three copies (loop) and keep the middle.
+    let copies = if circular { 3 } else { 1 };
+    let total = n * copies;
+    let need: Vec<f64> = (0..total).map(|k| need_at(k % n)).collect();
+    // Sliding minimum over [i-look, i+look].
+    let mut minw = vec![1.0f64; total];
+    let mut dq: std::collections::VecDeque<usize> = std::collections::VecDeque::new();
+    let mut next = 0usize;
+    for (i, slot) in minw.iter_mut().enumerate() {
+        let hi = (i + look).min(total - 1);
+        while next <= hi {
+            while dq.back().is_some_and(|&b| need[b] >= need[next]) {
+                dq.pop_back();
+            }
+            dq.push_back(next);
+            next += 1;
+        }
+        let lo = i.saturating_sub(look);
+        while dq.front().is_some_and(|&f| f < lo) {
+            dq.pop_front();
+        }
+        *slot = need[*dq.front().expect("window not empty")];
+    }
+    // Box average of the minimum over the same window (prefix sums).
+    let mut pre = vec![0.0f64; total + 1];
+    for i in 0..total {
+        pre[i + 1] = pre[i] + minw[i];
+    }
+    let mut env = vec![1.0f64; total];
+    let coef = if release_frames > 0.0 { 1.0 - (-1.0 / release_frames).exp() } else { 1.0 };
+    let mut prev = 1.0f64;
+    for (i, slot) in env.iter_mut().enumerate() {
+        let lo = i.saturating_sub(look);
+        let hi = (i + look).min(total - 1);
+        let avg = (pre[hi + 1] - pre[lo]) / (hi + 1 - lo) as f64;
+        let released = prev + (1.0 - prev) * coef;
+        let g = avg.min(released).min(1.0);
+        *slot = g;
+        prev = g;
+    }
+    if circular { env[n..2 * n].to_vec() } else { env }
+}
+
+/// Gain toward −14 LUFS plus the limiter; checks the true peak afterwards and
+/// tightens the threshold until it is at or below the ceiling. Limiting takes
+/// a little loudness away, so the gain is raised again (up to three rounds)
+/// while the result is short of the target and the limiter has room left
+/// under [`MAX_LIMIT_DB`]. In place.
+pub fn normalise_limited(samples: &mut [f32], channels: u16, rate: u32, circular: bool) -> Normalised {
+    let measured = integrated(samples, channels, rate);
+    let peak = true_peak_dbtp(samples, channels);
+    let mut gain = limiter_gain(measured, peak, TARGET_LUFS, CEILING_DBTP);
+    let max_gain = if peak.is_finite() { CEILING_DBTP + MAX_LIMIT_DB - peak } else { gain };
+    let original = samples.to_vec();
+    let look = ((LIMIT_LOOKAHEAD_MS / 1000.0) * f64::from(rate)).round().max(1.0) as usize;
+    let release = LIMIT_RELEASE_MS / 1000.0 * f64::from(rate);
+    let mut out = Normalised { target_lufs: TARGET_LUFS, achieved_lufs: measured, true_peak_dbtp: peak, gain_db: 0.0, limited_db: 0.0 };
+    for _ in 0..3 {
+        samples.copy_from_slice(&original);
+        apply_gain(samples, gain);
+        let (tp, limited) = limit_to_ceiling(samples, channels, look, release, circular);
+        let achieved = integrated(samples, channels, rate);
+        out = Normalised { target_lufs: TARGET_LUFS, achieved_lufs: achieved, true_peak_dbtp: tp, gain_db: gain, limited_db: limited };
+        let Some(a) = achieved else { break };
+        let short = TARGET_LUFS - a;
+        let room = (max_gain - gain).min(MAX_LIMIT_DB - limited);
+        if short < 0.1 || room < 0.1 {
+            break;
+        }
+        gain += short.min(room);
+    }
+    out
+}
+
+/// Runs the limiter on `samples` (already gained) until the true peak is at
+/// or under the ceiling. Returns `(true_peak_dbtp, largest_reduction_db)`.
+fn limit_to_ceiling(samples: &mut [f32], channels: u16, look: usize, release: f64, circular: bool) -> (f64, f64) {
+    let gained = samples.to_vec();
+    let ch = channels.max(1) as usize;
+    // Sample peaks a little under the ceiling leave room for the peaks
+    // between samples; the loop closes any gap that is left.
+    let mut thr_db = CEILING_DBTP - 0.3;
+    let mut limited = 0.0f64;
+    let mut tp = true_peak_dbtp(samples, channels);
+    for _ in 0..5 {
+        if tp <= CEILING_DBTP + 1e-6 {
+            break;
+        }
+        samples.copy_from_slice(&gained);
+        let env = limiter_envelope(samples, channels, 10f64.powf(thr_db / 20.0), look, release, circular);
+        let mut min_g = 1.0f64;
+        for (i, g) in env.iter().enumerate() {
+            min_g = min_g.min(*g);
+            for s in &mut samples[i * ch..i * ch + ch] {
+                *s = (f64::from(*s) * g) as f32;
+            }
+        }
+        limited = -20.0 * min_g.log10();
+        tp = true_peak_dbtp(samples, channels);
+        thr_db -= (tp - CEILING_DBTP).max(0.0) + 0.1;
+    }
+    (tp, limited.max(0.0))
 }
 
 #[cfg(test)]
@@ -315,5 +460,95 @@ mod tests {
         assert!((after - TARGET_LUFS).abs() < 0.05, "{after}");
         assert!((n.achieved_lufs.unwrap() - after).abs() < 0.05);
         assert!(n.true_peak_dbtp <= CEILING_DBTP + 1e-9);
+    }
+
+    /// A sine bed with short spikes every half second (a drum-like crest).
+    fn spiky(bed_dbfs: f64, spike_dbfs: f64, secs: f64) -> Vec<f32> {
+        let mut v = stereo_sine(220.0, bed_dbfs, secs, 0.0);
+        let a = 10f64.powf(spike_dbfs / 20.0) as f32;
+        let every = SR as usize / 2;
+        for start in (every / 2..v.len() / 2).step_by(every) {
+            for k in 0..48 {
+                let i = (start + k) * 2;
+                if i + 1 < v.len() {
+                    let s = if k % 2 == 0 { a } else { -a };
+                    v[i] = s;
+                    v[i + 1] = s;
+                }
+            }
+        }
+        v
+    }
+
+    #[test]
+    fn the_limiter_gain_leaves_it_at_most_six_db_to_take_away() {
+        assert_eq!(limiter_gain(Some(-20.0), -10.0, -14.0, -1.0), 6.0);
+        // Full way would put the peak 9 dB over the ceiling: capped at 6.
+        assert!((limiter_gain(Some(-24.0), -2.0, -14.0, -1.0) - 7.0).abs() < 1e-9);
+        assert_eq!(limiter_gain(None, -3.0, -14.0, -1.0), 0.0);
+    }
+
+    #[test]
+    fn the_envelope_never_lets_a_sample_over_the_threshold() {
+        let x = spiky(-12.0, 0.0, 2.0);
+        let thr = 0.5;
+        let env = limiter_envelope(&x, 2, thr, 240, 3840.0, false);
+        assert_eq!(env.len(), x.len() / 2);
+        for (i, g) in env.iter().enumerate() {
+            assert!(*g <= 1.0 && *g > 0.0);
+            for c in 0..2 {
+                assert!(f64::from(x[i * 2 + c].abs()) * g <= thr + 1e-9, "frame {i}");
+            }
+        }
+        // Long after a spike (and before the look-ahead of the next one) the
+        // bed passes untouched again.
+        assert!(env[36_000 - 600] > 0.99, "{}", env[36_000 - 600]);
+    }
+
+    #[test]
+    fn a_quiet_signal_is_left_alone() {
+        let x = stereo_sine(220.0, -20.0, 1.0, 0.0);
+        assert!(limiter_envelope(&x, 2, 0.5, 240, 3840.0, false).iter().all(|g| *g == 1.0));
+    }
+
+    #[test]
+    fn a_loop_envelope_continues_across_the_seam() {
+        // One spike right after the seam: a loop must already duck the last
+        // frames before it, a straight signal must not.
+        let mut x = stereo_sine(220.0, -30.0, 0.5, 0.0);
+        for k in 0..4 {
+            x[k * 2] = 0.9;
+            x[k * 2 + 1] = 0.9;
+        }
+        let n = x.len() / 2;
+        let looped = limiter_envelope(&x, 2, 0.5, 240, 3840.0, true);
+        let straight = limiter_envelope(&x, 2, 0.5, 240, 3840.0, false);
+        assert!(looped[n - 10] < 0.99, "{}", looped[n - 10]);
+        assert!(straight[n - 10] > 0.999);
+    }
+
+    #[test]
+    fn the_limiter_reaches_the_target_where_plain_gain_cannot() {
+        let mut plain = spiky(-18.0, -4.0, 6.0);
+        let mut lim = plain.clone();
+        let p = normalise(&mut plain, 2, SR);
+        let l = normalise_limited(&mut lim, 2, SR, false);
+        let pl = p.achieved_lufs.unwrap();
+        let ll = l.achieved_lufs.unwrap();
+        assert!(ll > pl + 1.0, "limited {ll} vs plain {pl}");
+        assert!((ll - TARGET_LUFS).abs() < 0.6, "{ll}");
+        assert!(l.true_peak_dbtp <= CEILING_DBTP + 1e-6, "{}", l.true_peak_dbtp);
+        assert!(true_peak_dbtp(&lim, 2) <= CEILING_DBTP + 1e-6);
+        assert!(l.limited_db > 0.5 && l.limited_db <= MAX_LIMIT_DB + 1.0, "{}", l.limited_db);
+    }
+
+    #[test]
+    fn a_very_peaky_signal_stops_at_six_db_of_limiting() {
+        let mut x = spiky(-34.0, 0.0, 4.0);
+        let l = normalise_limited(&mut x, 2, SR, false);
+        assert!(l.true_peak_dbtp <= CEILING_DBTP + 1e-6);
+        assert!(l.limited_db <= MAX_LIMIT_DB + 1.0, "{}", l.limited_db);
+        // It stays under the target instead of squashing harder.
+        assert!(l.achieved_lufs.unwrap() < TARGET_LUFS - 1.0);
     }
 }

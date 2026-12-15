@@ -478,7 +478,7 @@ describe("MusicPanel — export and library", () => {
     fireEvent.change(screen.getByTestId("music-export-report"), { target: { value: "html" } });
     fireEvent.click(screen.getByTestId("music-export-run"));
     await flush();
-    expect(args.music_export[0]).toEqual({ req: { job_id: "m1", variant: 0, format: "m4a", loop: null, report: "html" } });
+    expect(args.music_export[0]).toEqual({ req: { job_id: "m1", variant: 0, format: "m4a", loop: null, report: "html", limiter: true } });
     expect(screen.getByTestId("music-export-result").textContent).toContain("deep-house-warm-11.wav");
   });
 
@@ -501,10 +501,13 @@ describe("MusicPanel — export and library", () => {
     fireEvent.click(screen.getByTestId("music-loop-bars-16"));
     expect(screen.getByTestId("music-loop-none")).toBeTruthy();
     fireEvent.click(screen.getByTestId("music-loop-bars-8"));
+    // The limiter is on by default; switched off, the request says so.
+    expect((screen.getByTestId("music-export-limiter") as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByTestId("music-export-limiter"));
     fireEvent.click(screen.getByTestId("music-export-run"));
     await flush();
     expect(args.music_export[0]).toEqual({
-      req: { job_id: "m1", variant: 0, format: "wav", loop: { bars: 8, start_bar: 2 }, report: "none" },
+      req: { job_id: "m1", variant: 0, format: "wav", loop: { bars: 8, start_bar: 2 }, report: "none", limiter: false },
     });
   });
 

@@ -50,6 +50,7 @@ export function MusicExport({
   const [info, setInfo] = useState<ExportInfo | null>(null);
   const [format, setFormat] = useState<ExportFormat>("wav");
   const [report, setReport] = useState<ReportKind>("none");
+  const [limiter, setLimiter] = useState(true);
   const [loopOn, setLoopOn] = useState(false);
   const [bars, setBars] = useState(8);
   const [startBar, setStartBar] = useState(0);
@@ -120,7 +121,7 @@ export function MusicExport({
     setBusy(true);
     setError("");
     setResult(null);
-    musicExport(exportRequest(jobId, variant, effFormat, loopOn ? { bars, startBar: start } : null, report))
+    musicExport(exportRequest(jobId, variant, effFormat, loopOn ? { bars, startBar: start } : null, report, limiter))
       .then(setResult)
       .catch((e) => setError(musicErrorText(String(e))))
       .finally(() => setBusy(false));
@@ -254,8 +255,17 @@ export function MusicExport({
           ))}
         </select>
       </label>
+      <label className="flex items-center gap-1.5" title={t("music.export.limiter_hint")}>
+        <input
+          type="checkbox"
+          checked={limiter}
+          onChange={(e) => setLimiter(e.target.checked)}
+          data-testid="music-export-limiter"
+        />
+        <span>{t("music.export.limiter")}</span>
+      </label>
       <div className="text-[10px] text-[var(--color-muted)]">
-        {t("music.export.loudness_note", {
+        {t(limiter ? "music.export.loudness_note_limiter" : "music.export.loudness_note", {
           lufs: info?.target_lufs ?? -14,
           peak: info?.ceiling_dbtp ?? -1,
         })}

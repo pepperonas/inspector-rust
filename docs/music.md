@@ -75,9 +75,17 @@ before **Export** is pressed.
 - **Loudness:** ITU-R BS.1770-4 in Rust (`music/loudness.rs`: K-weighting
   computed for the sample rate — at 48 kHz it equals the standard's table —,
   400-ms blocks with 75 % overlap, gates −70 LUFS and −10 LU; true peak with a
-  4× windowed-sinc interpolator). One gain toward **−14 LUFS**; when the true
-  peak would end above **−1 dBTP** the gain is lowered instead (no limiter, no
-  colouring) and the receipt states the loudness actually reached. Tested
+  4× windowed-sinc interpolator). **With the limiter (default since
+  v0.304.0):** the full gain toward **−14 LUFS** (capped so at most 6 dB is
+  over the ceiling), then a soft look-ahead peak limiter (5 ms look-ahead on
+  each side, 80 ms release, channels linked) holds the true peak at
+  **−1 dBTP**; limiting costs a little loudness, so the gain is raised again
+  (up to three rounds) while the 6-dB budget allows. A very peaky track stays
+  under −14 LUFS rather than being squashed. Loops are limited around their
+  seam (three copies, middle kept) so the wrap has one gain. **Limiter off:**
+  one gain toward −14 LUFS, lowered when the true peak would end above −1 dBTP
+  (the pre-v0.304.0 behaviour). The receipt states the loudness reached and the
+  limiter's largest reduction (`loudness.limiter_db`). Tested
   against EBU Tech 3341 (1 kHz stereo sine at −23 and −33 dBFS → ±0.1 LU, the
   quiet-edges case for the relative gate) and an inter-sample peak.
 - **Never overwriting:** the file goes to `~/Downloads` as

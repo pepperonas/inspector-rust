@@ -1,7 +1,7 @@
 {
-  "loc": 369658,
-  "loc_rust": 198147,
-  "loc_ts": 171511,
+  "loc": 369929,
+  "loc_rust": 198400,
+  "loc_ts": 171529,
   "tests": 8652,
   "tests_rust": 3654,
   "tests_frontend": 4998,
@@ -19,6 +19,6 @@
   "frontendModules": 178,
   "hidden": 11,
   "hotkeys": 16,
-  "releases": 695,
+  "releases": 696,
   "settings": 55
 }

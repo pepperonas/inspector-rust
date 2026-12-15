@@ -49,6 +49,8 @@ pub struct LoudnessRef {
     pub target_lufs: f64,
     pub achieved_lufs: Option<f64>,
     pub true_peak_dbtp: f64,
+    /// Largest gain reduction of the limiter (0 = none).
+    pub limiter_db: f64,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -176,6 +178,7 @@ pub fn build(i: &Input) -> Receipt {
             target_lufs: i.loudness.target_lufs,
             achieved_lufs: i.loudness.achieved_lufs.map(|v| round(v, 2)),
             true_peak_dbtp: round(i.loudness.true_peak_dbtp, 2),
+            limiter_db: round(i.loudness.limited_db, 2),
         },
         loop_: i.loop_.clone(),
         notice_en: notice(Lang::En, i.mode),
@@ -202,6 +205,7 @@ pub fn html(r: &Receipt) -> String {
             unit: Some("LUFS"),
         },
         Stat { label: &t("music.receipt.peak"), value: num(r.loudness.true_peak_dbtp, 1), unit: Some("dBTP") },
+        Stat { label: &t("music.receipt.limiter"), value: num(0.0 - r.loudness.limiter_db, 1), unit: Some("dB") },
     ]);
     let mut rows: Vec<(String, String)> = vec![
         (t("music.receipt.file"), r.file.clone()),
@@ -247,7 +251,7 @@ mod tests {
     use super::*;
 
     fn loudness() -> Normalised {
-        Normalised { target_lufs: -14.0, achieved_lufs: Some(-14.004), true_peak_dbtp: -1.3, gain_db: -3.0 }
+        Normalised { target_lufs: -14.0, achieved_lufs: Some(-14.004), true_peak_dbtp: -1.3, gain_db: -3.0, limited_db: 1.234 }
     }
 
     fn input<'a>(mode: &'a str, sim: Option<&'a Similarity>) -> Input<'a> {
@@ -297,6 +301,7 @@ mod tests {
         assert_eq!(v["created"], "2026-12-11T14:03:22+01:00");
         assert_eq!(v["engine"]["steps"], 8);
         assert_eq!(v["loudness"]["achieved_lufs"], -14.0);
+        assert_eq!(v["loudness"]["limiter_db"], 1.23);
         assert!(v["model"]["code"].as_str().unwrap().contains("@ca1e85fe"));
         assert!(v["model"]["weights"].as_str().unwrap().contains("@19671f40"));
         assert_eq!(v["engine"]["torch"], "2.10.0");

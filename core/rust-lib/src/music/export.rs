@@ -83,6 +83,14 @@ pub struct ExportRequest {
     pub loop_: Option<LoopReq>,
     #[serde(default)]
     pub report: Report,
+    /// Limiter on: full gain to −14 LUFS, peaks held at −1 dBTP (at most
+    /// `loudness::MAX_LIMIT_DB`). Off: one gain, lowered by the peak.
+    #[serde(default = "limiter_default")]
+    pub limiter: bool,
+}
+
+fn limiter_default() -> bool {
+    true
 }
 
 /// The bar grid the loop section offers for one variant.
@@ -244,7 +252,12 @@ pub fn export_variant(
             )
         }
     };
-    let norm: Normalised = loudness::normalise(&mut pcm.samples, pcm.channels, pcm.rate);
+    let norm: Normalised = if req.limiter {
+        // A loop is limited around its seam so the gain matches at the wrap.
+        loudness::normalise_limited(&mut pcm.samples, pcm.channels, pcm.rate, loop_ref.is_some())
+    } else {
+        loudness::normalise(&mut pcm.samples, pcm.channels, pcm.rate)
+    };
     let stem = crate::transcribe_out::free_stem(out_dir, &stem_for(row, req.loop_), &extensions(req.format, req.report), &[])
         .ok_or("music.export_failed")?;
     let ext = req.format.ext();
@@ -415,7 +428,7 @@ mod tests {
     }
 
     fn req(format: Format, lp: Option<LoopReq>) -> ExportRequest {
-        ExportRequest { job_id: "m1".into(), variant: 0, format, loop_: lp, report: Report::None }
+        ExportRequest { job_id: "m1".into(), variant: 0, format, loop_: lp, report: Report::None, limiter: true }
     }
 
     #[test]

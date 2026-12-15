@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.304.0] — 2026-12-15
+
+### Changed
+- `music` export: quiet tracks now reach −14 LUFS. A soft look-ahead limiter holds the true peak at −1 dBTP and takes away at most 6 dB; a very peaky track stays a little quieter instead of sounding squashed. On by default, switchable in the export section (off = the previous single gain). Loops are limited across their seam, so the loop point stays click-free. The receipt states the limiter's largest gain reduction.
+
 ## [0.303.0] — 2026-12-15
 
 ### Added

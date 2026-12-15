@@ -564,6 +564,8 @@ export interface ExportRequest {
   format: ExportFormat;
   loop: { bars: number; start_bar: number } | null;
   report: ReportKind;
+  /** Limiter on (default): full gain to −14 LUFS, peaks held at −1 dBTP. */
+  limiter: boolean;
 }
 
 export interface ExportResult {
@@ -641,6 +643,7 @@ export function exportRequest(
   format: ExportFormat,
   loop: { bars: number; startBar: number } | null,
   report: ReportKind,
+  limiter = true,
 ): ExportRequest {
   return {
     job_id: jobId,
@@ -648,6 +651,7 @@ export function exportRequest(
     format: loop ? "wav" : format,
     loop: loop ? { bars: loop.bars, start_bar: loop.startBar } : null,
     report,
+    limiter,
   };
 }
 

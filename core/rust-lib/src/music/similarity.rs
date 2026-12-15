@@ -20,24 +20,28 @@
 //!   `harmony × ((1 − RHYTHM_WEIGHT) + RHYTHM_WEIGHT × rhythm)`. Rhythm alone
 //!   can never make two pieces similar — every genre shares drum patterns —
 //!   it can only make a harmonic match count fully.
-//! * **melody** — the pitch-class sequence of the top line under the best of
-//!   12 transpositions: a beat costs 0 when its note and the note before it
-//!   match the template's (a matching step), 0.5 when only the note matches
-//!   or a beat has no note, 1 when it differs.
+//! * **melody** — the note line of the template (MIDI notes per beat from
+//!   the analysis' contour tracker), moved by the best whole-line
+//!   transposition of −24..+24 semitones (so a copy in another key or an
+//!   octave up or down is the same line): a beat costs 0 when its note and the
+//!   note before it match the template's and the line moves there (a
+//!   matching step), `MELODY_PARTIAL` when only the note matches or the
+//!   matching step is a repeated note, `MELODY_REST` when a side has no note,
+//!   1 when it differs. Octaves are not folded per note: two lines that only
+//!   share pitch classes in different registers are different lines.
 //!
 //! Each test has its own threshold; `score = max(melody / TOO_CLOSE_MELODY,
 //! harmony / TOO_CLOSE_HARMONY)` over all windows, so **1.0 is the
 //! threshold** and a variant at or above it is "too close".
 //!
-//! **Calibration state (see `docs/music.md`):** the harmony test separates the
-//! copies of the calibration sets (identical, transposed, ±5 % tempo) from the
-//! foreign tracks with a wide margin on both the set that fixed the threshold
-//! and an independent set. The melody test finds every hook copy, but its gap
-//! to the foreign tracks stays below `2 × MARGIN` on the independent set —
-//! per-beat melody extraction from a mix is too unreliable for that. So
-//! [`CALIBRATED`] is `false`: a variant over a threshold is "too close", but
-//! one under both is **not** called clear — it stays [`Verdict::Unverified`]
-//! and export is refused (fail closed) until the melody test is calibrated.
+//! **Calibration (see `docs/music.md`):** both thresholds sit midway between
+//! the lowest copy and the highest foreign track of calibration set "a"; sets
+//! "b", "c" and "d" (other tempi, keys, drums and seeds; "d" was made after
+//! the method was fixed and never used to choose anything) must keep every copy
+//! and every foreign track at least `MARGIN` (0.05) away from both thresholds. They
+//! do, so [`CALIBRATED`] is `true`: a variant under both thresholds with
+//! enough material is "clear". Features of an older encoding (`version` ≠
+//! [`FEATURES_VERSION`] on either side) are never called clear.
 
 use music_protocol::Features;
 use serde::{Deserialize, Serialize};
@@ -48,24 +52,33 @@ pub const WINDOW: usize = 32;
 pub const HOP: usize = 8;
 /// DTW penalty for staying on / skipping a template beat (harmony + rhythm).
 pub const WARP_PENALTY_HARMONY: f32 = 0.05;
-/// DTW penalty for the melody: stricter, a melody that wanders freely across
-/// the template finds matching notes by chance.
-pub const WARP_PENALTY_MELODY: f32 = 0.3;
+/// DTW penalty for the melody: a beat-for-beat match is expected (both are
+/// on the template's tempo grid); a melody that wanders freely across the
+/// template finds matching notes by chance.
+pub const WARP_PENALTY_MELODY: f32 = 1.0;
 /// Share of the harmony score that depends on the rhythm matching too.
 pub const RHYTHM_WEIGHT: f32 = 0.3;
-/// Melody cost when the note matches but the step into it does not, or a
-/// beat has no note.
+/// Melody cost when the note matches but the step into it does not, or the
+/// matching step is a repeated (held) note.
 pub const MELODY_PARTIAL: f32 = 0.5;
+/// Melody cost when a beat has no note on either side.
+pub const MELODY_REST: f32 = 0.9;
+/// Whole-line transpositions tried for the melody, in semitones (± two
+/// octaves: other key, other register).
+pub const MELODY_SHIFT: i16 = 24;
+/// The melody encoding this check understands (MIDI notes).
+pub use music_protocol::FEATURES_VERSION;
 /// Thresholds, each midway between the lowest copy and the highest foreign
 /// track of calibration set "a" (`fixtures/calibration/a`).
 pub const TOO_CLOSE_HARMONY: f32 = 0.718;
-pub const TOO_CLOSE_MELODY: f32 = 0.454;
+pub const TOO_CLOSE_MELODY: f32 = 0.383;
 /// Required distance of every calibration pair from its threshold.
 #[cfg(test)]
 pub const MARGIN: f32 = 0.05;
-/// Whether a variant under both thresholds may be called clear. See the
-/// module doc: the melody test does not meet the margin yet.
-pub const CALIBRATED: bool = false;
+/// Whether a variant under both thresholds may be called clear: every gap of
+/// the calibration sets is at least `2 × MARGIN` (pinned by
+/// `calibration_flag_matches_the_measured_gaps`).
+pub const CALIBRATED: bool = true;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -226,29 +239,51 @@ fn harmony_arm(v_chroma: &[[f32; 12]], v_rhythm: &[[f32; 4]], t_chroma: &[[f32; 
     best * ((1.0 - RHYTHM_WEIGHT) + RHYTHM_WEIGHT * rhythm)
 }
 
-/// Melody of one window under the best of 12 transpositions.
+/// Melody of one window under the best whole-line transposition.
 fn melody_arm(v: &[Option<u8>], t: &[Option<u8>]) -> f32 {
     let (rows, cols) = (v.len(), t.len());
     if rows == 0 || cols == 0 {
         return 0.0;
     }
+    // Only shifts that make at least one note pair equal can beat "nothing
+    // matches"; the rest are skipped (same result, less work).
+    let mut shifts = [false; (2 * MELODY_SHIFT + 1) as usize];
+    for a in v.iter().flatten() {
+        for b in t.iter().flatten() {
+            let d = *b as i16 - *a as i16;
+            if d.abs() <= MELODY_SHIFT {
+                shifts[(d + MELODY_SHIFT) as usize] = true;
+            }
+        }
+    }
+    if !shifts.contains(&true) {
+        // No note can match under any shift: every shift costs the same.
+        shifts[MELODY_SHIFT as usize] = true;
+    }
     let mut best = 0.0f32;
     let mut c = vec![0.0f32; rows * cols];
-    for r in 0..12u8 {
-        let vr: Vec<Option<u8>> = v.iter().map(|x| x.map(|p| (p % 12 + r) % 12)).collect();
+    let mut eq = vec![false; rows * cols];
+    for (k, _) in shifts.iter().enumerate().filter(|(_, on)| **on) {
+        let r = k as i16 - MELODY_SHIFT;
         for i in 0..rows {
             for j in 0..cols {
-                c[i * cols + j] = match (vr[i], t[j].map(|p| p % 12)) {
-                    (Some(a), Some(b)) if a == b => {
-                        let step = i > 0 && j > 0 && vr[i - 1].is_some() && vr[i - 1] == t[j - 1].map(|p| p % 12);
-                        if step {
+                let same = matches!((v[i], t[j]), (Some(a), Some(b)) if a as i16 + r == b as i16);
+                eq[i * cols + j] = same;
+                c[i * cols + j] = match (v[i], t[j]) {
+                    (Some(_), Some(_)) if same => {
+                        // A matching step earns full credit only when the
+                        // line moves: a held note or a drone carries no
+                        // contour, and two held notes always "match" under
+                        // some shift.
+                        let moved = i > 0 && v[i - 1] != v[i];
+                        if moved && j > 0 && eq[(i - 1) * cols + j - 1] {
                             0.0
                         } else {
                             MELODY_PARTIAL
                         }
                     }
                     (Some(_), Some(_)) => 1.0,
-                    _ => MELODY_PARTIAL,
+                    _ => MELODY_REST,
                 };
             }
         }
@@ -293,14 +328,18 @@ pub fn verdict(score: f32, enough_material: bool) -> Verdict {
 pub fn compare(template: &Features, variant: &Features) -> Similarity {
     let n = variant.chroma.len().min(variant.rhythm.len()).min(variant.melody.len());
     let m = template.chroma.len().min(template.rhythm.len()).min(template.melody.len());
-    let enough = n >= MIN_BEATS && m >= MIN_BEATS;
+    // Older melody encodings (pitch classes) are not comparable with MIDI
+    // notes: such a pair is measured on harmony only and never called clear.
+    let current = template.version == FEATURES_VERSION && variant.version == FEATURES_VERSION;
+    let enough = n >= MIN_BEATS && m >= MIN_BEATS && current;
     let (mut best, mut best_start) = (Arms { melody: 0.0, harmony: 0.0 }, 0usize);
     let (mut top_m, mut top_h) = (0.0f32, 0.0f32);
     if n > 0 && m > 0 {
         let t = Features {
             chroma: template.chroma[..m].to_vec(),
-            melody: template.melody[..m].to_vec(),
+            melody: if current { template.melody[..m].to_vec() } else { Vec::new() },
             rhythm: template.rhythm[..m].to_vec(),
+            version: template.version,
         };
         for s in window_starts(n) {
             let a = window_arms(&t, variant, s);
@@ -362,12 +401,18 @@ mod tests {
         let mut rng = Lcg(seed);
         let chroma = (0..beats).map(|b| { let (r, m) = prog[(b / 4) % prog.len()]; triad(r, m, &mut rng) }).collect();
         let rhythm = (0..beats).map(|b| if b % 2 == 0 { [1.0, 0.1, 0.5, 0.1] } else { [0.6, 0.1, 0.5, 0.3] }).collect();
-        Features { chroma, melody: (0..beats).map(|b| melody[b % melody.len()]).collect(), rhythm }
+        Features {
+            chroma,
+            melody: (0..beats).map(|b| melody[b % melody.len()]).collect(),
+            rhythm,
+            version: FEATURES_VERSION,
+        }
     }
 
+    /// A random line of MIDI notes from C5 over two octaves.
     fn random_melody(n: usize, seed: u64) -> Vec<Option<u8>> {
         let mut rng = Lcg(seed);
-        (0..n).map(|_| Some(rng.pc())).collect()
+        (0..n).map(|_| Some(72 + rng.pc() + if rng.next() < 0.5 { 0 } else { 12 })).collect()
     }
 
     const PROG: [(u8, bool); 4] = [(9, true), (5, false), (0, false), (7, false)];
@@ -395,7 +440,7 @@ mod tests {
         let mel = random_melody(64, 3);
         let t = track(&PROG, 64, &mel, 7);
         let up: Vec<(u8, bool)> = PROG.iter().map(|(r, m)| ((r + 3) % 12, *m)).collect();
-        let mel_up: Vec<Option<u8>> = mel.iter().map(|p| p.map(|x| (x + 3) % 12)).collect();
+        let mel_up: Vec<Option<u8>> = mel.iter().map(|p| p.map(|x| x + 3)).collect();
         let v = track(&up, 64, &mel_up, 7);
         let same = compare(&t, &t);
         let moved = compare(&t, &v);
@@ -433,9 +478,73 @@ mod tests {
         assert_eq!(verdict(0.2, false), Verdict::Unverified);
         assert_eq!(verdict(1.0, true), Verdict::TooClose);
         assert_eq!(verdict(f32::NAN, true), if CALIBRATED { Verdict::Clear } else { Verdict::Unverified });
-        let empty = Features { chroma: vec![], melody: vec![], rhythm: vec![] };
+        let empty = Features { chroma: vec![], melody: vec![], rhythm: vec![], version: FEATURES_VERSION };
         let s = compare(&empty, &empty);
         assert_eq!(s.verdict, Verdict::Unverified);
+    }
+
+    #[test]
+    fn a_copy_an_octave_up_or_down_is_the_same_line() {
+        let mel = random_melody(64, 3);
+        let t = track(&PROG, 64, &mel, 7);
+        let same = compare(&t, &t);
+        for d in [-12i16, 12, 24] {
+            let moved: Vec<Option<u8>> = mel.iter().map(|p| p.map(|x| (x as i16 + d) as u8)).collect();
+            let v = track(&OTHER, 64, &moved, 8);
+            let s = compare(&t, &v);
+            assert!((s.melody - same.melody).abs() < 0.01, "{d}: {s:?}");
+            assert_eq!(s.verdict, Verdict::TooClose, "{d}");
+        }
+    }
+
+    /// The same pitch classes scattered over other octaves are another line:
+    /// octaves are not folded note by note.
+    #[test]
+    fn pitch_classes_in_other_registers_are_not_the_same_line() {
+        let mel = random_melody(64, 4);
+        let t = track(&PROG, 64, &mel, 7);
+        // Every other note an octave down, the others an octave up: no whole-
+        // line shift brings two neighbouring notes back together.
+        let scattered: Vec<Option<u8>> =
+            mel.iter().enumerate().map(|(i, p)| p.map(|x| if i % 2 == 0 { x - 12 } else { x + 12 })).collect();
+        let s = compare(&t, &track(&OTHER, 64, &scattered, 8));
+        assert!(s.melody < TOO_CLOSE_MELODY, "{s:?}");
+        assert_ne!(s.verdict, Verdict::TooClose);
+    }
+
+    /// Features of the old pitch-class encoding (stored with jobs from before
+    /// stage 3b) are never compared as melodies and never cleared.
+    #[test]
+    fn an_older_melody_encoding_is_never_called_clear() {
+        let t = track(&PROG, 64, &random_melody(64, 1), 7);
+        let v = track(&OTHER, 64, &random_melody(64, 99), 8);
+        assert_eq!(compare(&t, &v).verdict, if CALIBRATED { Verdict::Clear } else { Verdict::Unverified });
+        for (a, b) in [(1u8, FEATURES_VERSION), (FEATURES_VERSION, 1), (1, 1)] {
+            let (mut t1, mut v1) = (t.clone(), v.clone());
+            t1.version = a;
+            v1.version = b;
+            let s = compare(&t1, &v1);
+            assert_eq!(s.verdict, Verdict::Unverified, "{a}/{b}: {s:?}");
+            assert_eq!(s.melody, 0.0, "{a}/{b}");
+        }
+        // An old copy is still caught by harmony.
+        let mut old = t.clone();
+        old.version = 1;
+        assert_eq!(compare(&old, &t).verdict, Verdict::TooClose);
+    }
+
+    /// Two held notes always match under some shift; a drone is no line. A
+    /// matching repeated note earns note credit only (real renders: pads and
+    /// held notes made unrelated pieces "too close" before this rule).
+    #[test]
+    fn held_notes_earn_note_credit_only() {
+        let t = vec![Some(72u8); 48];
+        let v = vec![Some(60u8); 32];
+        let m = melody_arm(&v, &t);
+        assert!((m - (1.0 - MELODY_PARTIAL)).abs() < 0.01, "{m}");
+        // A moving line still earns full step credit.
+        let line: Vec<Option<u8>> = (0..48).map(|i| Some(72 + (i * 5 % 12) as u8)).collect();
+        assert!(melody_arm(&line[4..36], &line) > 0.95);
     }
 
     #[test]
@@ -464,6 +573,9 @@ mod tests {
         chroma: Vec<[f32; 12]>,
         melody: Vec<Option<u8>>,
         rhythm: Vec<[f32; 4]>,
+        /// Required: a fixture from an older analysis has none and must be
+        /// regenerated, not read as current.
+        version: u8,
     }
 
     #[derive(Deserialize, Clone)]
@@ -474,10 +586,15 @@ mod tests {
         kind: String,
     }
 
+    /// "a" fixes the thresholds; "b", "c" and "d" only check them. "b" and
+    /// "c" were looked at while the stage-3b method was developed; "d" was
+    /// made after it was fixed and never used to choose anything.
+    const SETS: [&str; 4] = ["a", "b", "c", "d"];
+
     fn fixture(set: &str, name: &str) -> Features {
         let p = format!("{}/src/music/fixtures/calibration/{set}/{name}.json", env!("CARGO_MANIFEST_DIR"));
         let f: Fixture = serde_json::from_str(&std::fs::read_to_string(&p).expect(&p)).expect(&p);
-        Features { chroma: f.chroma, melody: f.melody, rhythm: f.rhythm }
+        Features { chroma: f.chroma, melody: f.melody, rhythm: f.rhythm, version: f.version }
     }
 
     /// Every pair of a set with its best window values per test.
@@ -489,6 +606,7 @@ mod tests {
             .map(|pair| {
                 let t = fixture(set, &pair.template);
                 let v = fixture(set, &pair.fixture);
+                assert_eq!((t.version, v.version), (FEATURES_VERSION, FEATURES_VERSION), "{set}/{}: stale fixture", pair.fixture);
                 let (mut m, mut h) = (0.0f32, 0.0f32);
                 for s in window_starts(v.chroma.len()) {
                     let a = window_arms(&t, &v, s);
@@ -517,6 +635,23 @@ mod tests {
         }
     }
 
+    /// Every calibration set on disk is checked (a new held-out set cannot be
+    /// added and silently left out).
+    #[test]
+    fn every_calibration_set_is_checked() {
+        let dir = format!("{}/src/music/fixtures/calibration", env!("CARGO_MANIFEST_DIR"));
+        let mut on_disk: Vec<String> = std::fs::read_dir(&dir)
+            .expect(&dir)
+            .filter_map(|e| e.ok())
+            .filter(|e| e.path().join("pairs.json").is_file())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        on_disk.sort();
+        assert_eq!(on_disk, SETS);
+    }
+
+    /// The thresholds come from set "a" alone (midpoints); a threshold chosen
+    /// with the checking sets in view would not be checked by them.
     #[test]
     fn the_thresholds_sit_midway_in_set_a() {
         let b = bounds(&measured("a"));
@@ -526,18 +661,20 @@ mod tests {
         assert!((tm - TOO_CLOSE_MELODY).abs() < 0.005, "melody midpoint {tm:.3}");
     }
 
-    /// Identical, transposed and ±5 % tempo copies (both sets) are too close
-    /// by the harmony test with the full margin; every hook copy is found by
-    /// the melody test.
+    /// Identical, transposed and ±5 % tempo copies (all sets) are too close
+    /// by the harmony test, every hook copy by the melody test — each with
+    /// the full margin.
     #[test]
     fn every_copy_pair_is_too_close() {
-        for set in ["a", "b"] {
+        for set in SETS {
             for (p, a) in measured(set) {
                 if p.expect != "copy" {
                     continue;
                 }
                 assert!(a.score() >= 1.0, "{set}/{}: {a:?}", p.fixture);
-                if p.kind != "hook" {
+                if p.kind == "hook" {
+                    assert!(a.melody >= TOO_CLOSE_MELODY + MARGIN, "{set}/{}: {a:?}", p.fixture);
+                } else {
                     assert!(a.harmony >= TOO_CLOSE_HARMONY + MARGIN, "{set}/{}: {a:?}", p.fixture);
                 }
             }
@@ -546,48 +683,54 @@ mod tests {
 
     #[test]
     fn hook_copy_is_found() {
-        for set in ["a", "b"] {
-            for (p, a) in measured(set).into_iter().filter(|(p, _)| p.kind == "hook") {
+        for set in SETS {
+            let hooks: Vec<_> = measured(set).into_iter().filter(|(p, _)| p.kind == "hook").collect();
+            assert_eq!(hooks.len(), 3, "{set}");
+            for (p, a) in hooks {
                 assert!(a.melody >= TOO_CLOSE_MELODY, "{set}/{}: {a:?}", p.fixture);
             }
         }
     }
 
     /// No foreign pair (hard negatives with the same drums, tempo and key;
-    /// unrelated tracks; the templates against each other) reaches either
-    /// threshold, in both sets; the harmony test keeps the full margin.
+    /// unrelated tracks; the templates against each other) comes within the
+    /// margin of either threshold, in any set.
     #[test]
     fn every_foreign_pair_is_clear() {
-        for set in ["a", "b"] {
+        for set in SETS {
             for (p, a) in measured(set) {
                 if p.expect == "copy" {
                     continue;
                 }
                 assert!(a.score() < 1.0, "{set}/{}: {a:?}", p.fixture);
                 assert!(a.harmony <= TOO_CLOSE_HARMONY - MARGIN, "{set}/{}: {a:?}", p.fixture);
+                assert!(a.melody <= TOO_CLOSE_MELODY - MARGIN, "{set}/{}: {a:?}", p.fixture);
             }
         }
     }
 
-    /// `CALIBRATED` may only be switched on when every gap — both tests, both
-    /// sets — is at least twice the margin. Prints the numbers.
+    /// `CALIBRATED` may only be on when, in every set, both tests keep every
+    /// copy and every foreign track at least `MARGIN` away from their
+    /// threshold. Prints the calibration table.
     #[test]
     fn calibration_flag_matches_the_measured_gaps() {
-        let mut gaps = Vec::new();
-        for set in ["a", "b"] {
+        let mut ok = true;
+        for set in SETS {
             let b = bounds(&measured(set));
             eprintln!(
-                "set {set}: harmony copies >= {:.3}, foreign <= {:.3}; melody hooks >= {:.3}, foreign <= {:.3}",
-                b.copies_harmony_min, b.foreign_harmony_max, b.hooks_melody_min, b.foreign_melody_max
+                "set {set}: harmony copies >= {:.3}, foreign <= {:.3} (gap {:.3}); melody hooks >= {:.3}, foreign <= {:.3} (gap {:.3})",
+                b.copies_harmony_min,
+                b.foreign_harmony_max,
+                b.copies_harmony_min - b.foreign_harmony_max,
+                b.hooks_melody_min,
+                b.foreign_melody_max,
+                b.hooks_melody_min - b.foreign_melody_max,
             );
-            gaps.push(b.copies_harmony_min - b.foreign_harmony_max);
-            gaps.push(b.hooks_melody_min - b.foreign_melody_max);
+            ok &= b.copies_harmony_min >= TOO_CLOSE_HARMONY + MARGIN
+                && b.foreign_harmony_max <= TOO_CLOSE_HARMONY - MARGIN
+                && b.hooks_melody_min >= TOO_CLOSE_MELODY + MARGIN
+                && b.foreign_melody_max <= TOO_CLOSE_MELODY - MARGIN;
         }
-        let all = bounds(&[measured("a"), measured("b")].concat());
-        let melody_gap = all.hooks_melody_min - all.foreign_melody_max;
-        eprintln!("melody gap over both sets: {melody_gap:.3} (needs {:.3})", 2.0 * MARGIN);
-        let ok = gaps.iter().all(|g| *g >= 2.0 * MARGIN) && melody_gap >= 2.0 * MARGIN;
-        assert!(!CALIBRATED || ok, "CALIBRATED is on, but a gap is below 2 x MARGIN");
-        assert!(gaps[0] >= 2.0 * MARGIN && gaps[2] >= 2.0 * MARGIN, "the harmony test lost its margin");
+        assert!(!CALIBRATED || ok, "CALIBRATED is on, but a calibration pair is within MARGIN of a threshold");
     }
 }

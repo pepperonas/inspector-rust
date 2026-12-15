@@ -42,13 +42,31 @@ KEY_NAMES = (
 CHROMA_FMIN_HZ = 65.406
 CHROMA_OCTAVES = 5
 
-# Melody: CQT from C4 upwards; a beat has a melody note only when its upper
-# register holds real energy and one pitch class dominates it.
+# Melody: a contour tracker over the CQT from C4 upwards (four octaves). Per
+# frame the power of each semitone, relative to the frame's loudest, weighted
+# towards the top (MELODY_HEIGHT_BIAS: the lead usually sits above chords and
+# bass), is the evidence; a Viterbi path over "which semitone, or none" with a
+# preference for staying on a note follows the line through a held note's
+# decay, where a per-beat "highest strong partial" rule fell to a chord tone.
+# Per beat the note is the most frequent one of the path in the beat's first
+# half (a note is struck on or after the beat; the second half already sees
+# the next note's attack), or none when the path is silent for most of it.
+# Notes are MIDI numbers (octave kept): the comparison transposes the whole
+# line, it does not fold octaves per note.
 MELODY_FMIN_MIDI = 60
 MELODY_OCTAVES = 4
-MELODY_MIN_LEVEL = 0.12   # of the loud beats' upper-register energy (90th pct.)
-MELODY_MIN_SHARE = 0.20   # share of the chosen partial in that register's energy
-MELODY_SKYLINE = 0.60     # candidates: partials with >= 60 % of the loudest's energy
+MELODY_MIN_LEVEL = 0.12    # frame level vs the loud frames' (90th pct.) for evidence
+MELODY_HEIGHT_BIAS = 32.0  # top bin weighs (1 + bias) x the bottom bin
+MELODY_UNVOICED = 0.02     # evidence of "no note" per frame
+MELODY_STAY = 0.9          # transition: stay on the note
+MELODY_SWITCH = 0.02       # transition: note <-> no note
+MELODY_JUMP_TAU = 2.0      # transition: a jump of d semitones weighs exp(-d / tau)
+MELODY_BEAT_SHARE = 0.5    # part of a beat (from its start) a note is read from
+MELODY_VOICED = 0.5        # share of those frames that must carry a note
+# Version of the melody encoding (`Features.version`): 2 = MIDI notes from
+# the contour tracker. Version 1 (unversioned) was pitch classes from the
+# skyline rule; the Rust check never compares two different versions.
+FEATURES_VERSION = 2
 
 # A tempo hint narrows the beat tracker to +-HINT_WIDTH around it.
 HINT_WIDTH = 0.12
@@ -216,15 +234,85 @@ def boundaries(y, beats, beat_times, duration, phase, rms):
 
 # --- similarity features --------------------------------------------------
 
+def melody_contour(cqt):
+    """Per frame the MIDI note of the melody line, or -1 (no note).
+
+    Viterbi over K semitone states plus one "no note" state. Evidence of a
+    semitone = its power relative to the frame's loudest, times the height
+    weight, times how loud the frame is (quiet frames carry no evidence);
+    "no note" has a constant evidence. Pure numpy, a few ms per minute."""
+    import numpy as np
+
+    power = np.asarray(cqt, dtype=np.float64) ** 2
+    k, t = power.shape
+    if t == 0:
+        return np.zeros(0, dtype=int)
+    peak = power.max(axis=0, keepdims=True)
+    peak[peak <= 0] = 1.0
+    level = power.sum(axis=0)
+    ref = float(np.percentile(level, 90))
+    loud = np.clip(level / (MELODY_MIN_LEVEL * ref + 1e-12), 0.0, 1.0) if ref > 0 else np.zeros(t)
+    height = (1.0 + MELODY_HEIGHT_BIAS * np.arange(k) / max(k - 1, 1)) / (1.0 + MELODY_HEIGHT_BIAS)
+    evidence = np.vstack([(power / peak) * height[:, None] * loud, np.full((1, t), MELODY_UNVOICED)])
+    log_e = np.log(evidence + 1e-6)
+
+    dist = np.abs(np.arange(k)[:, None] - np.arange(k)[None, :])
+    jump = np.exp(-dist / MELODY_JUMP_TAU)
+    np.fill_diagonal(jump, 0.0)
+    jump *= (1.0 - MELODY_STAY - MELODY_SWITCH) / jump.sum(axis=1, keepdims=True)
+    np.fill_diagonal(jump, MELODY_STAY)
+    trans = np.zeros((k + 1, k + 1))
+    trans[:k, :k] = jump
+    trans[:k, k] = MELODY_SWITCH
+    trans[k, :k] = MELODY_SWITCH / k
+    trans[k, k] = 1.0 - MELODY_SWITCH
+    log_t = np.log(trans + 1e-12)
+
+    score = log_e[:, 0].copy()
+    back = np.zeros((k + 1, t), dtype=np.int32)
+    cols = np.arange(k + 1)
+    for i in range(1, t):
+        cand = score[:, None] + log_t
+        back[:, i] = np.argmax(cand, axis=0)
+        score = cand[back[:, i], cols] + log_e[:, i]
+    path = np.zeros(t, dtype=np.int32)
+    path[-1] = int(np.argmax(score))
+    for i in range(t - 1, 0, -1):
+        path[i - 1] = back[path[i], i]
+    return np.where(path < k, path + MELODY_FMIN_MIDI, -1)
+
+
+def melody_per_beat(contour, beats):
+    """The most frequent note of the contour in the first part of each beat
+    (`MELODY_BEAT_SHARE`), or None when most of it has no note."""
+    import numpy as np
+
+    out = []
+    n = len(contour)
+    edges = [int(b) for b in beats] + [n]
+    for i in range(len(beats)):
+        a = edges[i]
+        b = max(a + 1, edges[i + 1])
+        end = max(a + 1, a + int((b - a) * MELODY_BEAT_SHARE))
+        seg = np.asarray(contour[a:min(end, n)])
+        notes = seg[seg >= 0]
+        if seg.size == 0 or notes.size < MELODY_VOICED * seg.size:
+            out.append(None)
+            continue
+        vals, counts = np.unique(notes, return_counts=True)
+        out.append(int(vals[int(np.argmax(counts))]))
+    return out
+
+
 def features(y, beats, onset):
-    """Beat-synchronous chroma (harmonic part), melody pitch class and
+    """Beat-synchronous chroma (harmonic part), melody note (MIDI) and
     rhythm (onset strength at four sub-beat positions)."""
     import librosa
     import numpy as np
 
     n = len(beats)
     if n < 2:
-        return {"chroma": [], "melody": [], "rhythm": []}
+        return {"chroma": [], "melody": [], "rhythm": [], "version": FEATURES_VERSION}
     harm = librosa.effects.hpss(y)[0]
     chroma = librosa.feature.chroma_cqt(y=harm, sr=SR, hop_length=HOP, norm=None,
                                         fmin=CHROMA_FMIN_HZ, n_octaves=CHROMA_OCTAVES)
@@ -239,23 +327,7 @@ def features(y, beats, onset):
     fmin = librosa.midi_to_hz(MELODY_FMIN_MIDI)
     cqt = np.abs(librosa.cqt(harm, sr=SR, hop_length=HOP, fmin=fmin,
                              n_bins=12 * MELODY_OCTAVES, bins_per_octave=12))
-    per_beat = []
-    for i in range(n):
-        a, b = int(edges[i]), max(int(edges[i]) + 1, int(edges[i + 1]))
-        bins = np.max(cqt[:, a:min(b, cqt.shape[1])], axis=1) if a < cqt.shape[1] else np.zeros(cqt.shape[0])
-        per_beat.append(bins ** 2)
-    levels = np.array([float(p.sum()) for p in per_beat])
-    ref = float(np.percentile(levels, 90)) if levels.size else 0.0
-    melody = []
-    for p, lvl in zip(per_beat, levels):
-        if ref <= 0 or lvl < MELODY_MIN_LEVEL * ref:
-            melody.append(None)
-            continue
-        # The top line ("skyline"): of the partials within MELODY_SKYLINE of
-        # the loudest, the highest. Chord tones spread over several pitch
-        # classes and sit below a lead line, which is one strong tone.
-        top = int(np.max(np.nonzero(p >= MELODY_SKYLINE * p.max())[0]))
-        melody.append((MELODY_FMIN_MIDI + top) % 12 if p[top] >= MELODY_MIN_SHARE * lvl else None)
+    melody = melody_per_beat(melody_contour(cqt), edges[:-1])
 
     rhythm = []
     for i in range(n):
@@ -270,7 +342,7 @@ def features(y, beats, onset):
         v = np.asarray(v)
         norm = float(np.linalg.norm(v))
         rhythm.append([_round(x) for x in (v / norm if norm > 1e-9 else np.zeros(4))])
-    return {"chroma": ch_out, "melody": melody, "rhythm": rhythm}
+    return {"chroma": ch_out, "melody": melody, "rhythm": rhythm, "version": FEATURES_VERSION}
 
 
 def analyze(path, want_features, tempo_hint=None):

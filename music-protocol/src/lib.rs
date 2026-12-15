@@ -177,8 +177,22 @@ pub enum Phase {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Features {
     pub chroma: Vec<[f32; 12]>,
+    /// The melody note per beat. Version 2: a MIDI note number from the
+    /// contour tracker; version 1 (no `version` field): a pitch class 0..11
+    /// from the old skyline rule. The check never compares two versions.
     pub melody: Vec<Option<u8>>,
     pub rhythm: Vec<[f32; 4]>,
+    /// Encoding of `melody` (see there). Missing in data from before stage
+    /// 3b, which reads as 1.
+    #[serde(default = "features_v1")]
+    pub version: u8,
+}
+
+/// The current melody encoding of [`Features`].
+pub const FEATURES_VERSION: u8 = 2;
+
+fn features_v1() -> u8 {
+    1
 }
 
 /// Measured numbers of one audio file — never the audio itself.

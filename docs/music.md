@@ -5,16 +5,16 @@ locally on Apple Silicon with ACE-Step 1.5 — no cloud, no upload, no licence
 fees. Design: `docs/superpowers/specs/2026-12-11-music-design.md`; plan:
 `docs/superpowers/plans/2026-12-11-music.md`.
 
-**Status (v0.300.0, stage 4 of 5):** the engine is set up on first use and
-checked; **text mode works** — a style text gives 2–4 variants side by side.
-**File modes** (`--like`, `--meta`, a dropped file, the Finder selection) analyse
-a template locally and build the prompt from its numbers; every variant is then
-compared with the template. The melody part of that check is **not calibrated
-yet**, so no file-mode variant is cleared and their export stays blocked
-(fail closed, see *Similarity check*). **Export** works for text-mode
-variants: WAV/M4A/MP3 normalised to −14 LUFS, seamless loops on bar lines and
-a licence receipt next to every file (see *Export*); `music library` lists
-earlier jobs.
+**Status (v0.301.0, stage 4 of 5 + 3b):** the engine is set up on first use
+and checked; **text mode works** — a style text gives 2–4 variants side by
+side. **File modes** (`--like`, `--meta`, a dropped file, the Finder selection)
+analyse a template locally and build the prompt from its numbers; every
+variant is then compared with the template. Since 0.301.0 the check is
+**calibrated** (a melody contour tracker replaced the per-beat skyline, see
+*Similarity check*): a variant under both thresholds is **clear** and can be
+exported, a variant over one is **too close** and cannot. **Export**:
+WAV/M4A/MP3 normalised to −14 LUFS, seamless loops on bar lines and a licence
+receipt next to every file (see *Export*); `music library` lists earlier jobs.
 
 ## Use
 
@@ -170,22 +170,35 @@ After a file-mode job, each finished variant is analysed (same analyze
 process, the template's tempo as a prior) and compared with the template
 (`similarity.rs`, pure Rust):
 
-- beat-synchronous features: chroma (from C2, so kick leakage stays out),
-  a skyline top-line melody (highest strong pitch ≥ C4 per beat) and a
-  4-steps-per-beat onset pattern;
+- beat-synchronous features: chroma (from C2, so kick leakage stays out), the
+  **melody note per beat** and a 4-steps-per-beat onset pattern;
+- the melody comes from a **contour tracker** over the CQT from C4 upwards
+  (`analyze.py`, numpy only): per frame the power of each semitone relative to
+  the frame's loudest, weighted towards the top (the lead usually sits above
+  chords and bass), is the evidence; a Viterbi path over "which semitone, or
+  none" with a preference for staying on a note follows the line through a
+  held note's decay. Per beat the note is the most frequent one in the beat's
+  first half. Notes are MIDI numbers (`Features.version = 2`);
 - windows of 32 beats, hop 8; each variant window is matched against the
   whole template with subsequence DTW (one missed or doubled beat is absorbed,
   a shuffle is not);
 - **harmony** = squared Pearson correlation of the chroma, best of 12
   transpositions, gated by rhythm (`h × (0.7 + 0.3 × rhythm)` — matching drums
   alone never make a copy);
-- **melody** = pitch-class agreement of note pairs (note and previous note),
-  best of 12 transpositions;
+- **melody** = agreement of the note line under the best whole-line
+  transposition of −24…+24 semitones (another key or another octave is the same
+  line; pitch classes scattered over other octaves are not): a matching step
+  (note and previous note, the line moves) costs 0, a matching note alone or a
+  matching *held* note 0.5, a missing note 0.9, a different note 1. Held notes
+  earn note credit only — two drones always match under some shift;
 - each arm has its own threshold; `score = max(melody / T_m, harmony / T_h)`,
   **1.0 = too close**.
 
 The verdict is **too close** (score ≥ 1), **clear**, or **unverified**
-(template under 16 beats, or the check not calibrated). Export is gated in
+(template or variant under 16 beats, or features of the old pitch-class
+encoding from before 0.301.0 on either side — those are compared on harmony
+only and never cleared; a job repeated from the library keeps its old template
+measurement, so start a new job from the template file). Export is gated in
 Rust by `export::export_allowed`: text mode passes; a file-mode variant passes
 only when it is **clear** — too close gives `music.too_close`, unverified or
 missing gives `music.not_checked`.
@@ -196,28 +209,48 @@ missing gives `music.not_checked`.
 (chords, bass, top line, drums) and analyses them with the real `analyze.py`:
 copies (identical, transposed +3/−2, tempo ±5 %, an 8-bar hook copied into
 foreign material) and foreign pieces (other progressions sharing at most two
-bars, other tempi, hard negatives with the template's drums and sound).
-Set **a** sets the thresholds (midpoints between the highest foreign and the
-lowest copy score), set **b** (other tempi, keys, seeds) is held out. The
-feature fixtures live in `core/rust-lib/src/music/fixtures/calibration/{a,b}/`
-and the tests read them.
+bars, other tempi, hard negatives with the template's drums and sound). Set
+**a** sets the thresholds (midpoints between the highest foreign and the
+lowest copy score); sets **b**, **c** and **d** (other tempi, keys, drums,
+seeds and hook positions) only check them, each pair at least 0.05 away from
+its threshold. **b** and **c** were looked at while the melody method was
+developed (see the plan, *Decisions during stage 3b*); **d** was made after
+the method was fixed and never used to choose anything. Feature fixtures:
+`core/rust-lib/src/music/fixtures/calibration/{a,b,c,d}/`.
 
 | | copies (lowest) | foreign (highest) | gap |
 |---|---|---|---|
 | harmony, set a | 0.881 | 0.554 | 0.327 |
 | harmony, set b | 0.860 | 0.570 | 0.290 |
-| melody (hook), set a | 0.519 | 0.388 | 0.131 |
-| melody (hook), set b | 0.503 | 0.416 | **0.087** |
+| harmony, set c | 0.796 | 0.592 | 0.205 |
+| harmony, set d | 0.914 | 0.579 | 0.335 |
+| melody (hook), set a | 0.531 | 0.234 | 0.297 |
+| melody (hook), set b | 0.484 | 0.222 | 0.262 |
+| melody (hook), set c | 0.675 | 0.259 | 0.416 |
+| melody (hook), set d | 0.637 | 0.250 | 0.387 |
 
-Thresholds: harmony **0.718**, melody **0.454**; required margin 0.05 on each
-side (gap ≥ 0.1). Harmony separates clearly on both sets; the melody arm misses
-the margin on the held-out set (0.087 < 0.100). Per the plan, a threshold
-that does not hold on unseen material is not shipped: `CALIBRATED = false`,
-every verdict is at best **unverified**, and file-mode exports stay blocked.
-The copies are still flagged **too close** (every copy pair scores ≥ 1, the
-hook copy too), and every foreign pair stays under 1 — the tests pin both.
-Better melody extraction (a real pitch tracker instead of the CQT skyline) is
-the open item before the flag can turn on.
+Thresholds: harmony **0.718**, melody **0.383**. Smallest distance to a
+threshold in any set: 0.078 (harmony copies, set c) and 0.101 (melody hooks,
+set b) — every pair keeps the 0.05 margin, so `CALIBRATED = true`. The tests
+pin every bound above, that the thresholds come from set a alone, and that
+every set on disk is checked.
+
+**Limits.** The sets are synthetic: one note per beat, a lead an octave above
+the chords. On real music the evidence is thinner — the spike renders (all
+foreign to each other) scored 0.74–0.79 against a deep-house template (clear),
+the template itself 1.58; no real copy was available. Without the held-note
+rule, two of those foreign renders scored 1.13–1.16 ("too close"), which is
+why it exists. A melody played much quieter than the chords, mostly
+syncopated lines, or a copy in a different rhythm can be missed; the receipt
+states the check as a residual risk.
+
+How the melody arm got here (stage 3b), measured as correct notes per beat
+against the synthesiser's score (copies and hard negatives of sets a/b):
+`librosa.pyin` on the harmonic part of the mix got 46 % of the pitch classes
+on a sample of set a (it is a monophonic tracker and follows the chords) and
+was rejected; the stage-3 skyline 81 %/79 %, the contour tracker 93 %/93 %
+(exact MIDI notes). Octave-aware matching and the held-note rule moved the melody
+gap from 0.087 to ≥ 0.26 on every set.
 
 ## Where things live
 
@@ -495,7 +528,7 @@ a new measurement, no Windows/Linux/Intel.
   `IR_MUSIC_TEST_ROOT=<root> IR_MUSIC_LIVE_OUT=<dir> cargo test -p inspector-rust-core --lib music_live_generate -- --ignored --nocapture --test-threads=1`
   (`IR_MUSIC_LIVE_ONCE=1` skips the same-seed rerun). Also runs
   `music_live_generate_refuses_analyze`.
-- Re-make the calibration fixtures (needs an env with librosa):
+- Re-make the calibration fixtures (needs an env with librosa; sets a, b, c, d):
   `<env>/bin/python music-helper/tools/make_calibration.py --set a --out core/rust-lib/src/music/fixtures/calibration/a`
   (same for `b`), then `cargo test -p inspector-rust-core --lib music::similarity -- --nocapture`
   prints the bounds and gaps.

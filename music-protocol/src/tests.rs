@@ -97,8 +97,9 @@ fn every_event_roundtrips_on_one_line() {
         section_energy: vec![0.2, 0.7],
         features: Some(Features {
             chroma: vec![[0.1; 12]],
-            melody: vec![Some(3), None],
+            melody: vec![Some(63), None],
             rhythm: vec![[0.25; 4]],
+            version: FEATURES_VERSION,
         }),
     };
     let evs = vec![
@@ -206,4 +207,12 @@ fn keys_spell_like_acestep_expects() {
         assert!(note.len() <= 2 && "ABCDEFG".contains(&note[..1]));
         assert!(note.len() == 1 || note.ends_with('#'));
     }
+}
+
+#[test]
+fn features_without_a_version_read_as_the_old_pitch_class_encoding() {
+    let old: Features = serde_json::from_str(r#"{"chroma":[],"melody":[3,null],"rhythm":[]}"#).unwrap();
+    assert_eq!(old.version, 1);
+    let new: Features = serde_json::from_str(r#"{"chroma":[],"melody":[63],"rhythm":[],"version":2}"#).unwrap();
+    assert_eq!(new.version, FEATURES_VERSION);
 }

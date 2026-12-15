@@ -6159,7 +6159,7 @@
   "music.sim.clear": "✓ frei · {score}",
   "music.sim.none": "nicht geprüft",
   "music.sim.tooltip": "Melodie {melody}, Harmonie {harmony} (1,0 = Schwelle)",
-  "music.sim.uncalibrated": "Der Melodie-Teil des Ähnlichkeits-Checks ist noch nicht kalibriert, deshalb wird keine Variante freigegeben — der Export von Datei-Modus-Varianten bleibt gesperrt.",
+  "music.sim.uncalibrated": "Von einer früheren Version des Ähnlichkeits-Checks geprüft, die nichts freigeben konnte — der Export bleibt gesperrt. Für eine Prüfung mit der aktuellen Version einen neuen Auftrag aus der Vorlagen-Datei starten (ein aus der Bibliothek wiederholter Auftrag behält die alte Messung der Vorlage).",
   "music.export.button": "Exportieren",
   "music.export.format": "Format",
   "music.export.loop": "Nahtloser Loop",

@@ -21,6 +21,8 @@ never committed.
 Usage (needs an environment with the locked librosa):
     python tools/make_calibration.py --set a --out core/rust-lib/src/music/fixtures/calibration/a
     python tools/make_calibration.py --set b --out core/rust-lib/src/music/fixtures/calibration/b
+    python tools/make_calibration.py --set c --out core/rust-lib/src/music/fixtures/calibration/c
+    python tools/make_calibration.py --set d --out core/rust-lib/src/music/fixtures/calibration/d
     python tools/make_calibration.py --set a --out /tmp/x --keep-wavs /tmp/wavs
 """
 
@@ -198,8 +200,9 @@ def write_wav(path, x):
         w.writeframes(pcm.tobytes())
 
 
-# Two sets with the same structure: "a" sets the threshold, "b" (other
-# seeds, keys, tempos, drum loops and hook position) only checks it.
+# Four sets with the same structure: "a" sets the thresholds, "b", "c" and
+# "d" (other seeds, keys, tempos, drum loops and hook positions) only check
+# them. "d" is the one no decision was made with.
 SETS = {
     "a": dict(templates=[("t1", 120, 57, "i-VI-III-VII", True, "four", 11),
                          ("t2", 120, 50, "I-vi-IV-V", False, "break", 22),
@@ -215,6 +218,24 @@ SETS = {
                          ("u2", 132, 56, "i-v-VI-iv", True, "break", 572),
                          ("u3", 86, 52, "i-VII-VI-V", True, "half", 573)],
               hook_at=12),
+    # Set "c" was added in stage 3b as a fresh held-out set: "b" was looked at
+    # while the melody tracker was developed, so it no longer counts as unseen.
+    "c": dict(templates=[("t1", 112, 54, "i-VI-III-VII", True, "half", 811),
+                         ("t2", 128, 51, "I-vi-IV-V", False, "four", 822),
+                         ("t3", 104, 49, "i-iv-v-i", True, "break", 833)],
+              unrelated=[("u1", 94, 56, "I-V-ii-vi", False, "break", 871),
+                         ("u2", 136, 50, "i-v-VI-iv", True, "half", 872),
+                         ("u3", 118, 53, "i-VII-VI-V", True, "four", 873)],
+              hook_at=28),
+    # Set "d" was added after the repeated-note rule (stage 3b, after "c" and
+    # the spike renders had been looked at): the fresh held-out set again.
+    "d": dict(templates=[("t1", 108, 50, "i-VI-III-VII", True, "four", 911),
+                         ("t2", 122, 56, "I-vi-IV-V", False, "half", 922),
+                         ("t3", 98, 53, "i-iv-v-i", True, "break", 933)],
+              unrelated=[("u1", 104, 51, "I-V-ii-vi", False, "half", 971),
+                         ("u2", 126, 57, "i-v-VI-iv", True, "four", 972),
+                         ("u3", 90, 48, "i-VII-VI-V", True, "break", 973)],
+              hook_at=4),
 }
 
 
@@ -294,7 +315,8 @@ def main(argv=None):
         r = analyze.analyze(os.path.join(wav_dir, name + ".wav"), True, hint)
         f = r["features"]
         fixture = {"name": out_name, "bpm": r["bpm"], "beats": len(r["beats_s"]),
-                   "chroma": f["chroma"], "melody": f["melody"], "rhythm": f["rhythm"]}
+                   "chroma": f["chroma"], "melody": f["melody"], "rhythm": f["rhythm"],
+                   "version": f["version"]}
         with open(os.path.join(a.out, out_name + ".json"), "w") as fh:
             json.dump(fixture, fh, separators=(",", ":"))
         print(f"{out_name}: bpm {r['bpm']:.1f}, {len(r['beats_s'])} beats, key {r['key']}", file=sys.stderr)

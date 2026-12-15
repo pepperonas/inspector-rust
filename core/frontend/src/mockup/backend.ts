@@ -989,8 +989,8 @@ const MUSIC_LIKE_JOB = {
     index: i, seed, state: "done", file: `v${i}.wav`, path: `/mock/music/library/m20261211-150010-b7c2/v${i}.wav`,
     duration_s: 60, gen_ms: 50_100, peaks: MUSIC_PEAKS(i + 4),
     similarity: i === 0
-      ? { score: 1.18, threshold: 1, melody: 0.535, harmony: 0.41, window_beat: 24, verdict: "too_close", calibrated: false }
-      : { score: 0.62, threshold: 1, melody: 0.28, harmony: 0.44, window_beat: 8, verdict: "unverified", calibrated: false },
+      ? { score: 1.18, threshold: 1, melody: 0.452, harmony: 0.41, window_beat: 24, verdict: "too_close", calibrated: true }
+      : { score: 0.62, threshold: 1, melody: 0.21, harmony: 0.44, window_beat: 8, verdict: "clear", calibrated: true },
   })),
 };
 /** Invented library rows built from the two jobs above. */

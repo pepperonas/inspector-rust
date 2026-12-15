@@ -6159,7 +6159,7 @@
   "music.sim.clear": "✓ clear · {score}",
   "music.sim.none": "not checked",
   "music.sim.tooltip": "Melody {melody}, harmony {harmony} (1.0 = threshold)",
-  "music.sim.uncalibrated": "The melody part of the similarity check is not calibrated yet, so no variant is cleared — export of file-mode variants stays blocked.",
+  "music.sim.uncalibrated": "Checked by an earlier version of the similarity check, which could not clear anything — export stays blocked. To check with the current version, start a new job from the template file (a job repeated from the library keeps the old measurement of the template).",
   "music.export.button": "Export",
   "music.export.format": "Format",
   "music.export.loop": "Seamless loop",

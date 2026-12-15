@@ -6,6 +6,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.301.0] — 2026-12-13
+
+### Added
+- `music` file modes can now export: the similarity check is calibrated. A variant under both thresholds is cleared (✓) and exports like a text-mode variant; a variant that is too close stays blocked.
+
+### Changed
+- The melody of the similarity check comes from a contour tracker that follows the top line of the mix through held notes (93 % of the notes right on the calibration tracks, the old per-beat rule 81 %). Melodies are compared as note lines in any key and octave, not as pitch classes; a held note counts as a note, not as a matching step.
+- Calibration uses four synthetic sets: one sets the thresholds, three check them, one of which was made only after the method was fixed. Every copy and every foreign track keeps a margin of at least 0.05 from its threshold.
+
+### Fixed
+- A Python docstring ending at the end of a text line hid the code after it from the source checks that keep the analysis process free of PyTorch.
+
+### Known limitations
+- Variants checked by an earlier version stay blocked. A job repeated from the library keeps its old template measurement and is never cleared — start a new job from the template file.
+- The calibration tracks are synthetic; on real music a quiet or heavily syncopated melody, or a copy in a different rhythm, can be missed. The receipt states the check as a residual risk.
+
 ## [0.300.0] — 2026-12-11
 
 ### Added

@@ -415,6 +415,25 @@ describe("MusicPanel — file modes", () => {
     expect(reasons[1].textContent).toMatch(/not cleared|blocked/i);
   });
 
+  it("a cleared file-mode variant shows ✓ and can be exported; a too-close one next to it cannot", async () => {
+    const j = doneJob(2);
+    j.mode = "like";
+    j.template = { file_name: "ref.wav", sha256: "ab" };
+    j.variants[0].similarity = { ...sim("clear", 0.62), calibrated: true };
+    j.variants[1].similarity = { ...sim("too_close", 1.12), calibrated: true };
+    jobs = { running: null, waiting: [], recent: [j] };
+    render(<MusicPanel arg="" runSignal={0} />);
+    await flush();
+    const badges = screen.getAllByTestId("music-sim");
+    expect(badges[0].getAttribute("data-kind")).toBe("clear");
+    expect(badges[0].textContent).toContain("0.62");
+    const exports = screen.getAllByTestId("music-export") as HTMLButtonElement[];
+    expect(exports[0].disabled).toBe(false);
+    expect(exports[1].disabled).toBe(true);
+    expect(screen.getAllByTestId("music-export-reason")).toHaveLength(1);
+    expect(screen.queryByTestId("music-uncalibrated")).toBeNull();
+  });
+
   it("text-mode variants carry no badge and no block reason", async () => {
     jobs = { running: null, waiting: [], recent: [doneJob(2)] };
     render(<MusicPanel arg="" runSignal={0} />);

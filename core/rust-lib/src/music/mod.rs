@@ -220,6 +220,23 @@ mod tests {
         assert!(MAIN_PY.contains("\"analyze\": protocol.CMD_ANALYZE"));
     }
 
+    /// The analysis writes the melody encoding the Rust check understands
+    /// (MIDI notes from the contour tracker), and every feature dict it
+    /// returns carries that version — data without it reads as the old
+    /// pitch-class encoding and is never cleared.
+    #[test]
+    fn analyze_py_writes_the_current_melody_encoding() {
+        let c = code(ANALYZE_PY);
+        let want = format!("FEATURES_VERSION = {}", music_protocol::FEATURES_VERSION);
+        assert!(c.contains(&want), "analyze.py lacks `{want}`");
+        let returns: Vec<&str> = c.lines().filter(|l| l.trim_start().starts_with("return {\"chroma\"")).collect();
+        assert_eq!(returns.len(), 2, "{returns:?}");
+        for r in returns {
+            assert!(r.contains("\"version\": FEATURES_VERSION"), "{r}");
+        }
+        assert!(c.contains("melody_per_beat(melody_contour(cqt)"), "the melody comes from the contour tracker");
+    }
+
     /// Code lines only (comments and the docstring would otherwise satisfy or
     /// trip the pins with prose).
     fn code(src: &str) -> String {
@@ -227,14 +244,20 @@ mod tests {
         let mut in_doc = false;
         for line in src.lines() {
             let t = line.trim();
-            if t.starts_with("\"\"\"") {
-                let closes = t.len() > 3 && t.ends_with("\"\"\"");
-                if !closes {
-                    in_doc = !in_doc;
+            if in_doc {
+                // A docstring ends on the line that ends with the quotes
+                // (also when the text runs up to them).
+                if t.ends_with("\"\"\"") {
+                    in_doc = false;
                 }
                 continue;
             }
-            if in_doc || t.starts_with('#') {
+            if t.starts_with("\"\"\"") {
+                let closes = t.len() > 3 && t.ends_with("\"\"\"");
+                in_doc = !closes;
+                continue;
+            }
+            if t.starts_with('#') {
                 continue;
             }
             out.push_str(line.split(" #").next().unwrap_or(""));

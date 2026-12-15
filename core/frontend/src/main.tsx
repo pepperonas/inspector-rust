@@ -77,6 +77,9 @@ const ColorLoupe = React.lazy(() =>
 const TranscribeTicker = React.lazy(() =>
   import("./components/TranscribeTicker").then((m) => ({ default: m.TranscribeTicker })),
 );
+const DictationOverlay = React.lazy(() =>
+  import("./components/DictationOverlay").then((m) => ({ default: m.DictationOverlay })),
+);
 const IrisOverlay = React.lazy(() =>
   import("./components/IrisOverlay").then((m) => ({ default: m.IrisOverlay })),
 );
@@ -117,6 +120,7 @@ function Mount() {
   if (label.startsWith("screenshot-pin-")) return <ScreenshotPin />;
   if (label.startsWith("iris-overlay-")) return <IrisOverlay />;
   if (label.startsWith("transcribe-ticker-")) return <TranscribeTicker />;
+  if (label.startsWith("dictation-overlay-")) return <DictationOverlay />;
   if (label === "snap-overlay") return <SnapOverlay />;
   if (label === "window-palette") return <WindowPalette />;
   return <App />;

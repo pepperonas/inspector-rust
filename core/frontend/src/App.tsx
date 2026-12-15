@@ -4366,7 +4366,7 @@ function App() {
       "transcribe",
       d.ok,
       t("trx.live.toast"),
-      d.ok ? t("trx.live.toast_copied") : (d.error ?? ""),
+      d.ok ? t(d.insert ? "trx.live.toast_inserted" : "trx.live.toast_copied") : (d.error ?? ""),
     );
   });
   // Start a dictation: the command flips to `transcribe --stop`, so the next

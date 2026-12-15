@@ -93,7 +93,7 @@ pub fn display_names(app: &AppHandle) -> Vec<String> {
 }
 
 #[cfg(target_os = "macos")]
-fn float_above_everything(win: &tauri::WebviewWindow) {
+pub(crate) fn float_above_everything(win: &tauri::WebviewWindow) {
     use objc2::msg_send;
     use objc2::runtime::AnyObject;
     let Ok(ns) = win.ns_window() else {
@@ -118,7 +118,7 @@ fn float_above_everything(win: &tauri::WebviewWindow) {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn float_above_everything(win: &tauri::WebviewWindow) {
+pub(crate) fn float_above_everything(win: &tauri::WebviewWindow) {
     let _ = win.show();
 }
 

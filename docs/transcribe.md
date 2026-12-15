@@ -126,6 +126,14 @@ microphone lowers the system output to 10 % and restores it afterwards (not if
 you changed the volume meanwhile). Off by default: the music is never touched
 unless you ask for it, and never in song mode.
 
+## Dictation by hotkey (v0.303.0)
+
+Press **⌃⇧⌥D** (rebind in Settings → Global shortcuts → "Start / stop dictation") in any app. The popup stays closed; a small pill appears at the bottom centre of the screen under the pointer with the input level, the recorded time and a stop button. It never takes the focus, so you keep typing where you were, and it is click-through except while the pointer is over it.
+
+Stop with the button or the same keys again. The text is recognised (and corrected by the AI, as any dictation), copied, and then inserted at the cursor of the app you were in: Inspector Rust hands the focus back (a click on the pill may have taken it), waits until the hotkey's modifier keys are up and presses the paste shortcut. It is not inserted when the dictation was cancelled, produced no text, or while the Inspector Rust popup is in front (the text would land in its search field) — the clipboard still holds it then.
+
+A dictation started from the `transcribe --start` command keeps the old behaviour: clipboard only, no pill. macOS on Apple Silicon only, like all transcription.
+
 ## AI correction (v0.285.0)
 
 Whisper mishears names, technical terms and words that sound alike. With an

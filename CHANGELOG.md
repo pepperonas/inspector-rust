@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.303.0] — 2026-12-15
+
+### Added
+- Dictation by hotkey: ⌃⇧⌥D (Settings → Global shortcuts) starts a microphone dictation from any app without opening the popup. A small pill at the bottom of the screen shows the level, the time and a stop button; it never takes the focus and only catches clicks while the pointer is over it. The button or the same keys again stop the recording, and the recognised text is inserted at the cursor (it is also on the clipboard).
+
 ## [0.302.0] — 2026-12-15
 
 ### Fixed

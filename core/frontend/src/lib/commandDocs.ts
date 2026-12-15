@@ -1160,6 +1160,7 @@ export const COMMAND_DOCS: CommandDoc[] = [
       "The preview shows each file's progress. Esc closes it — the batch keeps running; type transcribe again to look in.",
       "Dictation keeps running when the popup closes (red light in the footer); the bin icon discards it without copying.",
       "For a song that's in the lyrics catalogue, `lyrics` (shazam) gives the exact text; `transcribe --song` hears it — also for songs that aren't listed.",
+      "Dictate into any app without opening the popup: press ⌃⇧⌥D (change it in Settings → Global shortcuts). A small pill with level, time and a stop button appears at the bottom of the screen; the button or the same keys again stop, and the text goes in at the cursor (and to the clipboard).",
     ],
     caveats: ["Apple Silicon Macs only. Needs the speech model downloaded once (meeting → download, ~574 MB). German and English only. wav, m4a, mp3, aac, flac and mp4 are read directly; mov, mkv, webm, ogg and opus need ffmpeg. No speaker labels. Subtitle times are those of Whisper's segments (a few seconds to 15 s each), not per word. A link is downloaded first — Cancel takes effect once the download is done. Dictation stops after 60 min. `--song` needs the Screen Recording permission (macOS) and only hears this Mac — for a song from another device use --room (microphone, less exact than the system audio); instrumental passages stay empty. Song recognition sends a short audio fingerprint to Shazam."],
     related: ["2pdf", "trim"],

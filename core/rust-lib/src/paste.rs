@@ -132,7 +132,7 @@ fn focus_settle_delay() -> Duration {
     }
 }
 
-fn send_paste_shortcut() -> Result<()> {
+pub(crate) fn send_paste_shortcut() -> Result<()> {
     let mut enigo = Enigo::new(&enigo_settings())
         .map_err(|e| anyhow!("enigo init failed: {e:?}"))?;
 

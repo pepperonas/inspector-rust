@@ -80,6 +80,7 @@ mod transcribe;
 mod transcribe_out;
 mod tts;
 mod music;
+mod dictation_overlay;
 mod live_transcribe;
 mod meeting;
 mod meeting_ui;

@@ -415,6 +415,8 @@ export interface LiveDone {
   cancelled: boolean;
   text: string;
   error: string | null;
+  /** Started by the hotkey: the text is inserted at the cursor too. */
+  insert?: boolean;
 }
 
 /** Start dictating; `arg` is the command argument (`--start [--language xx]`).

@@ -310,6 +310,10 @@ pub struct LiveDone {
     pub cancelled: bool,
     pub text: String,
     pub error: Option<String>,
+    /// Started by the hotkey: the text goes in at the cursor, not only to
+    /// the clipboard.
+    #[serde(default)]
+    pub insert: bool,
 }
 
 // ── Song recognition ────────────────────────────────────────────────────────
@@ -369,6 +373,33 @@ static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 static JOB: parking_lot::Mutex<Option<LiveJob>> = parking_lot::Mutex::new(None);
 static STOP: AtomicBool = AtomicBool::new(false);
 static CANCEL: AtomicBool = AtomicBool::new(false);
+/// The running dictation came from the hotkey: show the stop pill and insert
+/// the text at the cursor when it ends.
+static INSERT: AtomicBool = AtomicBool::new(false);
+
+/// Does the finished text go in at the cursor? Only for a hotkey dictation
+/// that produced and copied text, and not while our own popup is in front —
+/// the paste would land in its search field. Pure.
+pub fn should_insert(insert: bool, cancelled: bool, copied: bool, popup_visible: bool) -> bool {
+    insert && !cancelled && copied && !popup_visible
+}
+
+/// Hotkey: start a microphone dictation, or stop the running one. A started
+/// one shows the stop pill and inserts its text at the cursor.
+pub fn toggle_from_hotkey(app: &tauri::AppHandle) {
+    use crate::i18n::t;
+    if is_active() {
+        stop();
+        return;
+    }
+    match start_with(app.clone(), None, LiveSource::Mic, true) {
+        Ok(_) => crate::dictation_overlay::show(app),
+        Err(e) => {
+            let msg = if e == ERR_BUSY { t("trx.live.busy") } else { e };
+            crate::meeting_ui::toast(app, false, t("dict.start_failed"), msg);
+        }
+    }
+}
 
 fn now_ms() -> u64 {
     std::time::SystemTime::now()
@@ -403,6 +434,10 @@ fn update(f: impl FnOnce(&mut LiveJob)) {
 /// Start dictating. Errors with [`ERR_BUSY`] while one (or a file job, or a
 /// meeting) runs, and with a readable sentence when the engine can't start.
 pub fn start(app: tauri::AppHandle, language: Option<String>, source: LiveSource) -> Result<LiveJob, String> {
+    start_with(app, language, source, false)
+}
+
+fn start_with(app: tauri::AppHandle, language: Option<String>, source: LiveSource, insert: bool) -> Result<LiveJob, String> {
     if !crate::transcribe_client::supported() {
         return Err(crate::transcribe::user_error(crate::transcribe_client::ERR_UNSUPPORTED));
     }
@@ -432,6 +467,7 @@ pub fn start(app: tauri::AppHandle, language: Option<String>, source: LiveSource
     };
     STOP.store(false, Ordering::SeqCst);
     CANCEL.store(false, Ordering::SeqCst);
+    INSERT.store(insert, Ordering::SeqCst);
     publish(&app);
     let id = job.id;
     std::thread::Builder::new()
@@ -812,6 +848,10 @@ fn correct_dictation(app: &tauri::AppHandle, text: String, lang: Option<&str>) -
 fn finish(app: &tauri::AppHandle, error: Option<String>, dir: Option<&Path>) {
     tracing::info!("transcribe live: finish (error: {error:?})");
     restore_output();
+    let insert = INSERT.swap(false, Ordering::SeqCst);
+    if insert {
+        crate::dictation_overlay::close(app);
+    }
     if let Some(d) = dir {
         let _ = std::fs::remove_dir_all(d);
     }
@@ -846,17 +886,63 @@ fn finish(app: &tauri::AppHandle, error: Option<String>, dir: Option<&Path>) {
         }
     });
     publish(app);
-    use tauri::Emitter;
+    use tauri::{Emitter, Manager};
+    let popup_visible = app
+        .get_webview_window(crate::hotkey::POPUP_LABEL)
+        .is_some_and(|w| w.is_visible().unwrap_or(false));
+    let will_insert = should_insert(insert, cancelled, copied, popup_visible);
     let id = status().map(|j| j.id).unwrap_or(0);
     let _ = app.emit(
         LIVE_DONE_EVENT,
-        LiveDone { id, ok: error.is_none() && !cancelled, cancelled, text, error },
+        LiveDone { id, ok: error.is_none() && !cancelled, cancelled, text, error, insert: will_insert },
     );
+    if will_insert {
+        insert_at_cursor(app);
+    }
+}
+
+/// Put the copied text in at the cursor of the app the user dictated into.
+/// A click on the stop pill may have activated us, so hand focus back first
+/// (as the status toast does), wait for the hotkey's modifiers, then press
+/// the paste shortcut — the clipboard already holds the text.
+fn insert_at_cursor(app: &tauri::AppHandle) {
+    let app2 = app.clone();
+    let _ = app.run_on_main_thread(move || crate::status_toast::release_focus(&app2));
+    std::thread::sleep(Duration::from_millis(150));
+    crate::keys::wait_for_modifiers_released();
+    let _ = app.run_on_main_thread(|| {
+        if let Err(e) = crate::paste::send_paste_shortcut() {
+            tracing::warn!("transcribe live: paste at cursor failed: {e:#}");
+        }
+    });
 }
 
 #[cfg(test)]
 mod duck_tests {
     use super::*;
+
+    #[test]
+    fn only_a_hotkey_dictation_with_copied_text_is_inserted() {
+        assert!(should_insert(true, false, true, false));
+        assert!(!should_insert(false, false, true, false), "panel dictation: clipboard only");
+        assert!(!should_insert(true, true, true, false), "cancelled");
+        assert!(!should_insert(true, false, false, false), "nothing copied");
+        assert!(!should_insert(true, false, true, true), "our popup is in front");
+    }
+
+    #[test]
+    fn the_hotkey_path_shows_the_pill_and_finish_removes_it() {
+        let code = include_str!("live_transcribe.rs").split("#[cfg(test)]").next().unwrap().to_string();
+        let toggle = &code[code.find("pub fn toggle_from_hotkey").unwrap()..];
+        let toggle = &toggle[..toggle.find("\n}\n").unwrap()];
+        assert!(toggle.contains("start_with(app.clone(), None, LiveSource::Mic, true)"));
+        assert!(toggle.contains("dictation_overlay::show"));
+        let finish = &code[code.find("fn finish(").unwrap()..];
+        assert!(finish.contains("INSERT.swap(false"), "the flag is consumed once");
+        assert!(finish.contains("dictation_overlay::close"));
+        // The panel's start never inserts.
+        assert!(code.contains("start_with(app, language, source, false)"));
+    }
 
     #[test]
     fn music_is_only_lowered_on_request_and_never_in_song_mode() {

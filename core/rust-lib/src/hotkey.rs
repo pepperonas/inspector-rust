@@ -649,10 +649,11 @@ pub enum ActionId {
     GestureUnintended,
     MeetingToggle,
     TickerToggle,
+    DictationToggle,
 }
 
 impl ActionId {
-    pub const ALL: [ActionId; 15] = [
+    pub const ALL: [ActionId; 16] = [
         ActionId::Ocr,
         ActionId::Screenshot,
         ActionId::Color,
@@ -668,6 +669,7 @@ impl ActionId {
         ActionId::GestureUnintended,
         ActionId::MeetingToggle,
         ActionId::TickerToggle,
+        ActionId::DictationToggle,
     ];
 
     pub fn key(self) -> &'static str {
@@ -687,6 +689,7 @@ impl ActionId {
             ActionId::GestureUnintended => "gestureunintended",
             ActionId::MeetingToggle => "meeting_toggle",
             ActionId::TickerToggle => "ticker_toggle",
+            ActionId::DictationToggle => "dictation_toggle",
         }
     }
 
@@ -712,6 +715,7 @@ impl ActionId {
             ActionId::GestureUnintended => "action.gestureunintended",
             ActionId::MeetingToggle => "action.meeting_toggle",
             ActionId::TickerToggle => "action.ticker_toggle",
+            ActionId::DictationToggle => "action.dictation_toggle",
         })
     }
 
@@ -742,6 +746,7 @@ impl ActionId {
             // icon turns red while recording — never a silent recording.
             ActionId::MeetingToggle => "Ctrl+Shift+Alt+KeyL",
             ActionId::TickerToggle => "Ctrl+Shift+Alt+KeyK",
+            ActionId::DictationToggle => "Ctrl+Shift+Alt+KeyD",
         }
     }
 
@@ -985,6 +990,10 @@ pub fn dispatch_action(app: &AppHandle, id: ActionId) {
             let app = app.clone();
             std::thread::spawn(move || crate::meeting_ui::toggle_ticker(&app));
         }
+        ActionId::DictationToggle => {
+            let app = app.clone();
+            std::thread::spawn(move || crate::live_transcribe::toggle_from_hotkey(&app));
+        }
     }
 }
 
@@ -998,7 +1007,7 @@ pub fn dispatch_action(app: &AppHandle, id: ActionId) {
 /// other apps instead of being swallowed by a no-op (the action and its
 /// setting stay, so the binding survives a later port).
 pub fn action_registers_on(id: ActionId, os: &str) -> bool {
-    let mac_only = matches!(id, ActionId::Record | ActionId::MeetingToggle | ActionId::TickerToggle);
+    let mac_only = matches!(id, ActionId::Record | ActionId::MeetingToggle | ActionId::TickerToggle | ActionId::DictationToggle);
     !(mac_only && os != "macos")
 }
 
@@ -1490,7 +1499,7 @@ mod tests {
         assert!(action_registers_on(ActionId::Record, "macos"));
         assert!(!action_registers_on(ActionId::Record, "windows"));
         assert!(!action_registers_on(ActionId::Record, "linux"));
-        let mac_only = [ActionId::Record, ActionId::MeetingToggle, ActionId::TickerToggle];
+        let mac_only = [ActionId::Record, ActionId::MeetingToggle, ActionId::TickerToggle, ActionId::DictationToggle];
         for id in ActionId::ALL.into_iter().filter(|i| !mac_only.contains(i)) {
             assert!(action_registers_on(id, "linux"), "{} stays registered", id.key());
         }
@@ -1498,7 +1507,7 @@ mod tests {
 
     #[test]
     fn meeting_hotkeys_exist_only_where_transcription_does() {
-        for id in [ActionId::MeetingToggle, ActionId::TickerToggle] {
+        for id in [ActionId::MeetingToggle, ActionId::TickerToggle, ActionId::DictationToggle] {
             assert!(action_registers_on(id, "macos"));
             assert!(!action_registers_on(id, "windows"), "{}", id.key());
             assert!(!action_registers_on(id, "linux"), "{}", id.key());
@@ -1625,7 +1634,7 @@ mod tests {
         // so it must be a deliberate decision. Bump consciously, never
         // reflexively — and never restate the number in the message, or the
         // two drift apart (the `commands.test.ts` lesson).
-        assert_eq!(keys.len(), 15, "action-hotkey count changed — is the new binding really free?");
+        assert_eq!(keys.len(), 16, "action-hotkey count changed — is the new binding really free?");
         assert_eq!(ActionId::from_key("nope"), None);
     }
 

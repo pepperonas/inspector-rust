@@ -1138,7 +1138,7 @@ Entwurfsentscheidungen, Fehlerbilder und die Fallen, die es gekostet hat.
 | [tab-completion.md](./docs/tab-completion.md) | Tab-Vervollständigung der Befehlsparameter: Werte, Tippfehler-Korrektur, Gewohnheiten zuerst |
 | [social-download.md](./docs/social-download.md) | Unterstützte Video-Links, X/Twitter-Erkennung, QR-Priorität, gemischte Stapel und Fehlerbehebung |
 | [spotify.md](./docs/spotify.md) | `spotify` — lokaler Hörverlauf, Export und Steuerung der Spotify-App (macOS) |
-| [macos-services.md](./docs/macos-services.md) | macOS-Dienste — Einträge „IR: …“ im Rechtsklick-Menü des Finders: PDF aus Dokumenten, Songtexte für Audiodateien |
+| [macos-services.md](./docs/macos-services.md) | macOS-Dienste — Einträge „IR: …“ im Rechtsklick-Menü des Finders: PDF aus Dokumenten, Songtexte für Audiodateien, [Finder-Schnellaktion](./docs/macos-services.md#extract-audio-in-finder) zum Speichern der Tonspur eines Videos als M4A |
 | [modifier-keys.md](./docs/modifier-keys.md) | Sondertasten — zweimal tippen, Feststelltaste als Hyper-Taste, Fenster mit Sondertasten verschieben |
 | [mouse-rules.md](./docs/mouse-rules.md) | Maus-Regeln — Taste oder Rad-Schritt, allein oder mit Sondertasten, löst eine Aktion aus, überall oder in einem Programm |
 | [keyboard-rules.md](./docs/keyboard-rules.md) | Tastatur-Regeln — ein eigener Kurzbefehl löst eine Aktion aus, überall oder in einem Programm |

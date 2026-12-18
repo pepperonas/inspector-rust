@@ -35,6 +35,20 @@ Entries that open a window take the first selected file. Pictures are png, jpg, 
 
 Up to 50 files per call. Existing files are never replaced; a taken name gets a number.
 
+## Extract audio in Finder
+
+Select one or more videos in Finder, right-click and choose **Quick Actions → Tonspur als M4A sichern**. The action saves the first audio track alongside each video. For example, `Clip.mp4` produces `Clip.m4a`, then `Clip (2).m4a` if the first name is taken. The original video stays untouched.
+
+This optional [Automator workflow](../macos/quick-actions/Tonspur%20als%20M4A%20sichern.workflow) runs independently of Inspector Rust. Install it separately on each Mac.
+
+1. Install FFmpeg if needed (`brew install ffmpeg`).
+2. In Finder, open `macos/quick-actions` in the repository. Double-click **Tonspur als M4A sichern.workflow** and confirm installation.
+3. If the action is missing, check **Services** in the Finder context menu and enable it under **System Settings → Keyboard → Keyboard Shortcuts → Services**.
+
+FFmpeg copies compatible audio such as AAC without re-encoding. If copying fails, it retries with AAC at 256 kbit/s. A video without an audio track produces an error and no output file. The action continues with the remaining videos.
+
+To uninstall, remove `~/Library/Services/Tonspur als M4A sichern.workflow`.
+
 ## Lyrics
 
 Three sources, in this order:

@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+
+- Optional macOS [Finder Quick Action](./docs/macos-services.md#extract-audio-in-finder) to extract the first audio track from one or more videos as M4A. Requires FFmpeg and separate installation.
+
 ## [0.304.0] — 2026-12-15
 
 ### Changed

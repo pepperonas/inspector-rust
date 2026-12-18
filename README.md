@@ -1140,7 +1140,7 @@ decisions, failure modes, and the traps found the hard way.
 | [tab-completion.md](./docs/tab-completion.md) | Tab completion of command arguments: values, typo correction, habits first |
 | [social-download.md](./docs/social-download.md) | Supported video links, X/Twitter detection, QR priority, mixed batches and troubleshooting |
 | [spotify.md](./docs/spotify.md) | `spotify` — local play history, export and control of the Spotify app (macOS) |
-| [macos-services.md](./docs/macos-services.md) | macOS services — "IR: …" entries in the Finder's context menu: PDF from documents, lyrics for audio files |
+| [macos-services.md](./docs/macos-services.md) | macOS services — "IR: …" entries in the Finder's context menu: PDF from documents, lyrics for audio files, [Finder Quick Action](./docs/macos-services.md#extract-audio-in-finder) to save video audio as M4A |
 | [modifier-keys.md](./docs/modifier-keys.md) | Modifier keys — tap a modifier twice, Caps Lock as hyper key, move windows with modifiers |
 | [mouse-rules.md](./docs/mouse-rules.md) | Mouse rules — a button or wheel step, alone or with modifier keys, runs an action, everywhere or in one app |
 | [keyboard-rules.md](./docs/keyboard-rules.md) | Keyboard rules — a shortcut of your own runs an action, everywhere or in one app |

@@ -64,6 +64,7 @@
   - 🎨 **Color picker / eyedropper** (`Ctrl+Shift+C`) — a custom screen loupe with the **live hex shown under the magnifier** (macOS) / GDI overlay (Windows); hex straight to the clipboard.
   - 🖼️ **Image tools** — Recolor (logo tint), ML **cut-out** (U²-Net ONNX, 4.5 MB embedded), Lanczos3 **resize** (`rz`) + **optimise** (`optim`, oxipng) on the Finder selection or the clipboard image.
   - 📁 **Finder selection actions** (`Ctrl+Shift+F`, macOS) — batch resize / optim / cut-out / open on whatever you have selected in Finder.
+  - 🎵 [Extract audio as M4A](./docs/macos-services.md#extract-audio-in-finder) (macOS) — Select one or more videos in Finder to save the first audio track alongside each video. Requires FFmpeg and a separately installed Quick Action.
   - 📄 **Files → PDF** (`Ctrl+Shift+M` / `2pdf`, macOS) — converts the files selected in Finder to PDF in-process: Markdown (clickable links, bookmarks), Word, Excel, CSV, HTML, JSON, logs and source code with line numbers; `2pdf --dark` for the dark theme. Word files use pandoc when it is installed.
   - 🚀 **App launcher** (Spotlight-like, macOS) — fuzzy-match an app name, real icon in the row, Enter launches. Activates an already-running instance instead of spawning a duplicate.
   - 🔳 **QR code** (`qr <text>`) — live preview in the panel; Enter copies the PNG to the clipboard.

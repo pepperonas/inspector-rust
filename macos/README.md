@@ -2,6 +2,10 @@
 
 This directory contains the macOS-specific Tauri shell for Inspector Rust. The shared app logic lives in [`../core`](../core); this shell only owns the bundle config (DMG / `.app`), entitlements, and a thin `main.rs` that boots the shared lib.
 
+## Optional Finder Quick Action
+
+[Extract audio as M4A](../docs/macos-services.md#extract-audio-in-finder) runs independently of the app. Installing the DMG does not install this workflow. See also the [German setup guide](./quick-actions/README.md).
+
 ## Prerequisites (macOS)
 
 - [Rust toolchain](https://rustup.rs/) (`aarch64-apple-darwin`) — with `clippy`: `rustup component add clippy`

@@ -65,6 +65,7 @@
   - 🎨 **Farbpipette** (`Ctrl+Shift+C`) — eigene Bildschirm-Lupe mit **Live-Hex unter der Vergrößerung** (macOS) / GDI-Overlay (Windows); Hex direkt ins Clipboard.
   - 🖼️ **Bild-Tools** — Recolor (Logo-Tint), ML-**Freisteller** (U²-Net ONNX, 4,5 MB eingebettet), Lanczos3-**Resize** (`rz`) + **Optimieren** (`optim`, oxipng) auf die Finder-Auswahl oder das Clipboard-Bild.
   - 📁 **Finder-Auswahl-Aktionen** (`Ctrl+Shift+F`, macOS) — Batch-Resize / -Optim / -Freisteller / -Öffnen auf alles, was du im Finder ausgewählt hast.
+  - 🎵 [Tonspur als M4A sichern](./macos/quick-actions/README.md) (macOS) — Ein oder mehrere Videos im Finder auswählen und die erste Tonspur jeweils neben dem Video speichern. Benötigt FFmpeg und eine separat installierte Schnellaktion.
   - 📄 **Dateien → PDF** (`Ctrl+Shift+M` / `2pdf`, macOS) — wandelt die im Finder ausgewählten Dateien in-process in PDF um: Markdown (klickbare Links, Lesezeichen), Word, Excel, CSV, HTML, JSON, Logs und Quelltext mit Zeilennummern; `2pdf --dark` für das dunkle Farbschema. Word-Dateien laufen über pandoc, wenn es installiert ist.
   - 🚀 **App-Launcher** (Spotlight-artig, macOS) — App-Name fuzzy matchen, echtes Icon in der Zeile, Enter startet. Aktiviert eine bereits laufende Instanz statt ein Duplikat zu starten.
   - 🔳 **QR-Code** (`qr <text>`) — Live-Vorschau im Panel; Enter kopiert das PNG ins Clipboard.

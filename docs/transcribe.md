@@ -137,7 +137,8 @@ soon as it is recognised (about a second after a pause of 0.8 s, at the latest
 after 15 s of talking). The words still being spoken show in a pill at the
 bottom of the screen — they change with every pass, so they are never typed.
 After the stop the AI corrects the whole text in context and the changed part
-is replaced in place. The clipboard stays yours; the text is in the history.
+is replaced in place. This needs a provider chosen under **Settings → AI** (an
+API key, or the installed Claude Code); without one the text stays as heard. The clipboard stays yours; the text is in the history.
 
 **Without a text field** (or in a password field, or without the Accessibility
 permission) the same window becomes a card that collects the text. After the
@@ -164,8 +165,8 @@ the change is made with the backspace key (at most 800 characters).
 app in front. Electron apps keep their accessibility tree off until asked
 (`AXManualAccessibility`); the dictation asks and looks again for 0.6 s.
 `cargo test -p inspector-rust-core --lib dictation_focus_live -- --ignored --nocapture`
-prints what the app in front reports; `dictation_types_live` types into a
-TextEdit document and corrects it there.
+prints what the app in front reports; `dictation_types_live` (with
+`--test-threads=1`) types into a TextEdit document and corrects it there.
 
 **Settings → Dictation:** the language (German by default, English, automatic)
 and **your vocabulary** — names and terms, separated by commas. They go to
@@ -192,9 +193,9 @@ the popup, then clipboard. macOS on Apple Silicon only, like all transcription.
 ## AI correction (v0.285.0)
 
 Whisper mishears names, technical terms and words that sound alike. With an
-AI provider set up under **Settings → AI** (the same choice the AI tasks use; without an
-API key pick the installed Claude Code there), every finished transcript goes through the model
-once — from the `transcribe` command, from the Finder's **Services** menu and
+AI provider set up under **Settings → AI** (the same choice the AI tasks use; without
+an API key pick the installed Claude Code there), every finished transcript goes
+through the model once — from the `transcribe` command, from the Finder's **Services** menu and
 from dictation (`transcribe --start`). The model fixes what was evidently
 misheard, judged from the context, plus punctuation and capitalisation. It
 doesn't summarise, reorder or add anything.
@@ -207,15 +208,16 @@ doesn't summarise, reorder or add anything.
   (`--song`, `--room`) are not corrected — that text is lyrics.
 - **Safety net:** long texts go in chunks of about 6000 characters, each with
   the end of the previous one as context. An answer that is much shorter or
-  longer than the input, empty, or starts with chatter keeps the original
-  chunk. If the provider fails, the transcript stays as heard and the row says
+  longer than the input, empty, starts with chatter, or shares too few words
+  with it (an answer to a dictated question) keeps the original chunk. If the provider fails, the transcript stays as heard and the row says
   why. A missing provider is named too ("no AI provider set up").
 - **Privacy:** the text goes to the chosen provider. Switch it off under
   Settings → AI → *Correct transcripts with AI*.
 
 Measured with Claude Code: "Rast" → "Rust", "gemörscht" → "gemergt",
-"Gelaxy S24 ultra" → "Galaxy S24 Ultra", rest unchanged, 5.8 s for a short
-paragraph. Live check:
+"Gelaxy S24 ultra" → "Galaxy S24 Ultra", rest unchanged. A short
+text takes about 2 s since v0.305.0 (11 s before): Claude Code runs without
+plugins and personal settings for it. Live check:
 `cargo test -p inspector-rust-core --lib transcript_fix_live -- --ignored --nocapture`.
 
 ## Formats: `--format txt|srt|vtt|md` (v0.294.0)

@@ -12,7 +12,7 @@ use crate::dedupe::{EchoGate, FinalSeg, Release};
 use crate::protocol::session::{Line, SessionMeta, SessionStatus, META_VERSION};
 use crate::protocol::{DedupeMode, Event, Mode, SessionConfig, Source, SourceStatus};
 use crate::queue::{Job, JobKind, JobQueue};
-use crate::segment::{Segmenter, MAX_SEG, RATE, VAD_FRAME};
+use crate::segment::{Segmenter, MAX_SEG, MIN_SILENCE, MIN_SILENCE_DICTATION, RATE, VAD_FRAME};
 use crate::text::Agreement;
 use crate::vad::Vad;
 use crate::writer::{spawn_writer, Writer, WriterMsg, WriterReport};
@@ -94,12 +94,19 @@ pub const VAD_TRIES: u32 = 5;
 /// Audio kept per source for song recognition (`Command::Window`).
 pub const WINDOW_KEEP: usize = RATE * 30;
 pub const PROMPT_CHARS: usize = 200;
+/// Vocabulary beyond this is cut (Whisper takes ~224 prompt tokens in all).
+pub const VOCABULARY_CHARS: usize = 400;
 
 pub fn max_seg_for(mode: Mode) -> usize {
     match mode {
         Mode::Room | Mode::Song => RATE * 20,
         _ => MAX_SEG,
     }
+}
+
+/// The pause that closes a segment.
+pub fn min_silence_for(mode: Mode) -> usize {
+    if mode == Mode::Dictation { MIN_SILENCE_DICTATION } else { MIN_SILENCE }
 }
 
 /// Song and room sessions transcribe music, not speech.
@@ -110,11 +117,19 @@ pub fn is_music(mode: Mode) -> bool {
 /// The text handed to a decode as context. Previews get none. Music gets
 /// none either: on a stretch it cannot make out, Whisper answers with the
 /// prompt itself, and the repeat then feeds the next prompt.
-pub fn prompt_for(music: bool, kind: JobKind, tail: &str) -> String {
+///
+/// The speaker's vocabulary comes first, the last words said come last:
+/// Whisper weighs the end of the prompt most and drops its beginning when it
+/// gets too long.
+pub fn prompt_for(music: bool, kind: JobKind, vocabulary: &str, tail: &str) -> String {
     if music || kind != JobKind::Final {
-        String::new()
-    } else {
-        tail.to_string()
+        return String::new();
+    }
+    let vocab: String = vocabulary.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(VOCABULARY_CHARS).collect();
+    match (vocab.is_empty(), tail.trim().is_empty()) {
+        (true, _) => tail.to_string(),
+        (false, true) => vocab,
+        (false, false) => format!("{vocab} {}", tail.trim_start()),
     }
 }
 
@@ -227,6 +242,7 @@ impl Pipeline {
                 vad: deps.vad.clone(),
                 sink: sink.clone(),
                 max_seg,
+                min_silence: min_silence_for(cfg.mode),
                 music: is_music(cfg.mode),
                 timing: deps.timing,
             };
@@ -253,6 +269,7 @@ impl Pipeline {
             transcriber: deps.transcriber,
             threads: deps.threads,
             music: is_music(cfg.mode),
+            vocabulary: cfg.vocabulary.clone(),
             gate: EchoGate::new(threshold, gate_on),
             wtx,
             wrx,
@@ -333,8 +350,15 @@ struct SourceCtx {
     vad: VadFactory,
     sink: Sink,
     max_seg: usize,
+    min_silence: usize,
     music: bool,
     timing: Timing,
+}
+
+impl SourceCtx {
+    fn segmenter(&self) -> Segmenter {
+        Segmenter::new(self.max_seg).with_min_silence(self.min_silence)
+    }
 }
 
 struct Stream {
@@ -363,7 +387,7 @@ fn source_loop(c: SourceCtx) {
     }
     let mut stream = match vad {
         Ok(vad) => Stream {
-            seg: Segmenter::new(c.max_seg),
+            seg: c.segmenter(),
             vad,
             pending: Vec::new(),
             origin_ms: None,
@@ -449,7 +473,7 @@ fn source_loop(c: SourceCtx) {
                 on = true;
                 retries = 0;
                 state(SourceStatus::Starting, None);
-                reset(&mut stream, c.max_seg);
+                reset(&mut stream, c.segmenter());
                 match start(&mut input) {
                     Ok(()) => {
                         last_data = Instant::now();
@@ -488,7 +512,7 @@ fn source_loop(c: SourceCtx) {
         }
         if on && input.is_none() && retry_at.is_some_and(|at| Instant::now() >= at) {
             retries += 1;
-            reset(&mut stream, c.max_seg);
+            reset(&mut stream, c.segmenter());
             match start(&mut input) {
                 Ok(()) => {
                     retry_at = None;
@@ -525,8 +549,8 @@ fn source_loop(c: SourceCtx) {
     c.shared.cv.notify_all();
 }
 
-fn reset(s: &mut Stream, max_seg: usize) {
-    s.seg = Segmenter::new(max_seg);
+fn reset(s: &mut Stream, seg: Segmenter) {
+    s.seg = seg;
     s.pending.clear();
     s.origin_ms = None;
 }
@@ -625,6 +649,7 @@ struct InferenceCtx {
     transcriber: Box<dyn Transcriber>,
     threads: usize,
     music: bool,
+    vocabulary: String,
     gate: EchoGate,
     wtx: mpsc::Sender<WriterMsg>,
     wrx: mpsc::Receiver<WriterReport>,
@@ -731,7 +756,7 @@ fn run_job(c: &mut InferenceCtx, st: &mut [SrcState; 2], audio: &mut HashMap<(So
         kind: job.kind,
         lang: *c.shared.lang.lock().unwrap_or_else(|e| e.into_inner()),
         last_lang: s.last_lang.clone(),
-        prompt: prompt_for(c.music, job.kind, &s.tail),
+        prompt: prompt_for(c.music, job.kind, &c.vocabulary, &s.tail),
         threads: c.threads,
         careful: c.music,
     };
@@ -914,6 +939,7 @@ mod tests {
             dedupe: DedupeMode::Auto,
             dedupe_threshold: 0.75,
             mode: Mode::Meeting,
+            vocabulary: String::new(),
         }
     }
 
@@ -1221,9 +1247,9 @@ mod tests {
 
     #[test]
     fn music_decodes_get_no_prompt() {
-        assert_eq!(prompt_for(false, JobKind::Final, "so far"), "so far");
-        assert_eq!(prompt_for(false, JobKind::Hypothesis, "so far"), "");
-        assert_eq!(prompt_for(true, JobKind::Final, "so far"), "");
+        assert_eq!(prompt_for(false, JobKind::Final, "", "so far"), "so far");
+        assert_eq!(prompt_for(false, JobKind::Hypothesis, "Tauri", "so far"), "");
+        assert_eq!(prompt_for(true, JobKind::Final, "Tauri", "so far"), "");
         assert!(is_music(Mode::Room) && is_music(Mode::Song) && !is_music(Mode::Dictation));
     }
 
@@ -1342,5 +1368,32 @@ mod tests {
         p.stop();
         let ev = r.events.lock().unwrap();
         assert!(ev.iter().any(|e| matches!(e, Event::Stopped { error: Some(_), .. })), "{ev:?}");
+    }
+
+    #[test]
+    fn the_vocabulary_leads_the_prompt_and_is_capped() {
+        assert_eq!(prompt_for(false, JobKind::Final, " Tauri,\n Kleene Petze ", ""), "Tauri, Kleene Petze");
+        assert_eq!(prompt_for(false, JobKind::Final, "Tauri", "zuletzt gesagt"), "Tauri zuletzt gesagt");
+        let long = "wort ".repeat(500);
+        let p = prompt_for(false, JobKind::Final, &long, "Ende");
+        assert!(p.chars().count() <= VOCABULARY_CHARS + 5 && p.ends_with("Ende"));
+    }
+
+    #[test]
+    fn a_dictation_waits_longer_before_it_cuts() {
+        assert!(min_silence_for(Mode::Dictation) > min_silence_for(Mode::Meeting));
+        // Speech, 0.7 s of thinking, speech: one segment when dictating, two in a meeting.
+        let speech = vec![0.3f32; VAD_FRAME * 20];
+        let pause = vec![0.0f32; RATE * 7 / 10 / VAD_FRAME * VAD_FRAME];
+        let end = vec![0.0f32; RATE * 2];
+        for (mode, want) in [(Mode::Dictation, 1), (Mode::Meeting, 2)] {
+            let mut seg = Segmenter::new(MAX_SEG).with_min_silence(min_silence_for(mode));
+            let mut n = 0;
+            for part in [&speech, &pause, &speech, &end] {
+                let probs: Vec<f32> = part.as_chunks::<VAD_FRAME>().0.iter().map(|c| if c[0] > 0.0 { 0.9 } else { 0.0 }).collect();
+                n += seg.push(&part[..probs.len() * VAD_FRAME], &probs).len();
+            }
+            assert_eq!(n, want, "{mode:?}");
+        }
     }
 }

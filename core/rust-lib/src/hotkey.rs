@@ -729,7 +729,8 @@ impl ActionId {
             ActionId::Markdown => "Ctrl+Shift+KeyM",
             ActionId::Record => "Ctrl+Shift+Alt+KeyS",
             ActionId::AudioSwap => "Ctrl+Shift+Alt+KeyM",
-            ActionId::Timesheet => "Ctrl+Shift+KeyT",
+            // H for hours; Ctrl+Shift+T went to the dictation in v0.305.0.
+            ActionId::Timesheet => "Ctrl+Shift+Alt+KeyH",
             // Every toggle fires a status toast, so an accidental press is
             // visible (never silent background recording).
             ActionId::TrackToggle => "Ctrl+Shift+Alt+KeyT",
@@ -746,7 +747,8 @@ impl ActionId {
             // icon turns red while recording — never a silent recording.
             ActionId::MeetingToggle => "Ctrl+Shift+Alt+KeyL",
             ActionId::TickerToggle => "Ctrl+Shift+Alt+KeyK",
-            ActionId::DictationToggle => "Ctrl+Shift+Alt+KeyD",
+            // T for text / talk.
+            ActionId::DictationToggle => "Ctrl+Shift+KeyT",
         }
     }
 

@@ -101,6 +101,10 @@ pub struct SessionConfig {
     pub dedupe: DedupeMode,
     pub dedupe_threshold: f32,
     pub mode: Mode,
+    /// Names and terms the speaker uses, given to Whisper as context so it
+    /// spells them right (v0.305.0). Additive: absent = none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub vocabulary: String,
 }
 
 /// One recognised word. `start_ms`/`end_ms` are milliseconds of the file;

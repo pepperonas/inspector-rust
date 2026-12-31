@@ -16,6 +16,9 @@ pub const CUT_SEARCH: usize = RATE * 3;
 pub const SPEECH_ON: f32 = 0.5;
 pub const SPEECH_OFF: f32 = 0.35;
 pub const MIN_SILENCE: usize = RATE * 6 / 10;
+/// Dictation waits longer: people pause to think in the middle of a sentence,
+/// and a segment cut there loses the context that decides its words.
+pub const MIN_SILENCE_DICTATION: usize = RATE * 8 / 10;
 pub const MIN_SPEECH: usize = RATE / 4;
 
 /// Absolute sample indices `[start, end)` of the stream.
@@ -36,6 +39,7 @@ pub struct Segmenter {
     silence: usize,
     last_speech_end: u64,
     max_seg: usize,
+    min_silence: usize,
 }
 
 impl Default for Segmenter {
@@ -62,7 +66,14 @@ impl Segmenter {
             silence: 0,
             last_speech_end: 0,
             max_seg: max_seg.max(CUT_SEARCH + VAD_FRAME),
+            min_silence: MIN_SILENCE,
         }
+    }
+
+    /// How long a pause closes a segment.
+    pub fn with_min_silence(mut self, samples: usize) -> Self {
+        self.min_silence = samples.max(VAD_FRAME);
+        self
     }
 
     fn end(&self) -> u64 {
@@ -119,7 +130,7 @@ impl Segmenter {
                 self.silence += n;
             }
 
-            if self.silence >= MIN_SILENCE {
+            if self.silence >= self.min_silence {
                 let end = (self.last_speech_end + PAD as u64).min(frame_end);
                 if self.speech >= MIN_SPEECH {
                     out.push((Seg { start: self.start, end }, self.slice(self.start, end)));

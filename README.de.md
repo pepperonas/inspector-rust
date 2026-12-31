@@ -47,7 +47,7 @@
   - 🎥 **Bildschirmaufnahme** (`record` / `Ctrl+Shift+Alt+S`, macOS 14+ auf Apple Silicon) — Bildschirm oder Fenster per ScreenCaptureKit wählen, Systemton + separate Mikrofon-Spur, Countdown, **Pause/Fortsetzen**, Notizfenster → **nachbearbeitbares Projekt** in `~/Movies/Inspector Rust/` (Bildschirmvideo, Mikro-Spur, Zeigerdaten). Die eigenen Fenster der App erscheinen nie in der Aufnahme. Seit v0.229.0 öffnet sich die Aufnahme in einem **Editor** (Apple Silicon): Live-Vorschau, Clips schneiden/kürzen, Tempo 0,25–16×, Zuschneide-Presets, Mikro-Pegel, Rückgängig — und **Export als MP4** (H.264/HEVC, bis Quellauflösung, 24/30/60 fps) **oder GIF** nach `~/Downloads`, gerendert vom vendorten OpenScreen-Compositor in einem eigenen Hilfsprozess. Seit v0.230.0 gestaltet der Editor auch die Szene (Wallpaper, Verläufe, eigenes Bild, Abstand, Schatten, Geräterahmen), den aufgezeichneten Zeiger (Themes, eigenes PNG, Klick-Ton) und **Zooms** — von Hand auf einer Zoom-Spur oder **automatisch bei jedem Klick**. Seit v0.231.0 kommen **Annotationen** (Text in fünf mitgelieferten Schriften mit Animationen, Bilder, Pfeile, Unschärfe oder Mosaik in jeder Form), **Musik und Voiceover** mit Tonwellen, Clips umsortieren und duplizieren, andere Aufnahmen als Clips, Bereiche kopieren/einfügen, **Stil-Presets** und frei belegbare Tasten dazu; die `record`-Liste zeigt alle Projekte mit Vorschaubild, sucht nach Name oder Datum, benennt direkt um und öffnet Projekte aus jedem Ordner. Seit v0.232.0 lässt sich außerdem eine **Webcam** als eigene Spur aufnehmen und im Editor anordnen (Bild-in-Bild, Zweiteilung, Hochkant, nur Kamera), mit freigestelltem, weichgezeichnetem oder eigenem Kamera-Hintergrund.
   - 🔍 **Bildschirm-OCR** (`Ctrl+Shift+O`) — Apple Vision (macOS) / WinRT (Windows) / Tesseract (Linux). PDF-Qualität-Texterkennung ins Clipboard.
   - 🎬 **Medien-Tools** — **Download** von YouTube / Instagram / TikTok / Facebook / X (Twitter) / ZDF / SoundCloud (Video oder Audio — einfach eine URL einfügen; Tab toggelt bei YouTube; SoundCloud nur Audio, ein ganzes Set Track für Track in einen eigenen Ordner), mit optionalem **Ausschnitt** unter den Buttons: gelbe Griffe im QuickTime-Stil, per Ohr über einen kleinen Audio-Proxy scrubben — der Download lädt dann **nur den Schnitt** (framegenau; 20 s aus einem 83-Minuten-Set kommen als ~1,2 MiB statt Hunderter MB); **Audio-Swap** (`Ctrl+Shift+Alt+M`) ersetzt oder mischt den Ton eines Videos mit einer lokalen Datei oder einem YouTube-Track; **Trim** von Audio/Video (`trim`) verlustfrei-schnell oder frame-genau. Brauchen ffmpeg / yt-dlp.
-  - ⏱️ **Zeiterfassung / Timesheet** (`track on/off`; `track` oder **`Ctrl+Shift+T`**; macOS) — opt-in, event-basierte App-Nutzungserfassung per Fensterfokus mit rückwirkender Idle-Auto-Pause; ein editierbarer **Timesheet-Tab** mit Tages-/Wochen-Ansicht, Inline-SVG-Charts (Timeline · App-Donut · Kategorien · Projekte), **manueller Pause/Weiter-Taste**, CSV- + eigenständigem HTML-Export im sichtbaren Umfang (Tag oder Mo–So-Woche), **wochenweitem Aufräumen** und globalem **Tracking-Hotkey** (`Ctrl+Shift+Alt+T`, umbelegbar); erkennt **Claude-Code**-Nutzung pro Projekt (Zeit + Tokens); optionale **Browser-Extension** (nur Loopback-Socket). Fenstertitel + URLs at-rest verschlüsselt.
+  - ⏱️ **Zeiterfassung / Timesheet** (`track on/off`; `track` oder **`Ctrl+Shift+Alt+H`**; macOS) — opt-in, event-basierte App-Nutzungserfassung per Fensterfokus mit rückwirkender Idle-Auto-Pause; ein editierbarer **Timesheet-Tab** mit Tages-/Wochen-Ansicht, Inline-SVG-Charts (Timeline · App-Donut · Kategorien · Projekte), **manueller Pause/Weiter-Taste**, CSV- + eigenständigem HTML-Export im sichtbaren Umfang (Tag oder Mo–So-Woche), **wochenweitem Aufräumen** und globalem **Tracking-Hotkey** (`Ctrl+Shift+Alt+T`, umbelegbar); erkennt **Claude-Code**-Nutzung pro Projekt (Zeit + Tokens); optionale **Browser-Extension** (nur Loopback-Socket). Fenstertitel + URLs at-rest verschlüsselt.
   - 📊 **System-Stats** (`stats`) — Live-Inline-Dashboard: CPU (gesamt + pro Kern), Speicher + Swap, **Akku & Leistungsaufnahme in Watt**, Temperaturen + **Lüfter-RPM** (SMC / hwmon), Disks, Live-Netzwerk-Durchsatz, Uptime. **Live ↔ History**-Umschalter mit Linien-Charts pro Metrik (1 h / 6 h / 24 h / 7 d).
   - 📈 **KI-Nutzungslimits — `limits` / `quota`** *(v0.190.0+)* — die Limits deines **Claude**-Abos wie auf claude.ai (Sitzung, Woche, Woche je Modell, zusätzliche Nutzung, Wochenanteil je Bereich), je mit Balken, Prozent und Rücksetzzeit (relativ + Berliner Zeit). Darunter **Codex** (5-Stunden-Fenster und Woche aus seinen lokalen Session-Dateien — ohne Netz) und **Antigravity** (Kontingent erschöpft / wieder frei ab, aus seinen Logs). Der Claude-Code-Login wird **nur gelesen** — nie erneuert, nie zurückgeschrieben; fragt alle 5 Min. nur bei offenem Panel, bei 429 mit Backoff. [Details](./docs/claude-limits.md)
   - 🤖 **KI-Tasks — `task` / `ki`** *(v0.191.0+)* — beschreibe in eigenen Worten, was passieren soll; **Claude** (API-Schlüssel oder das lokale Claude Code), **Gemini** oder **ChatGPT** schreibt das Skript (zsh, Bash, Python, AppleScript — unter Windows PowerShell), du prüfst es (riskante Zeilen markiert, Überarbeitungen als Diff) und **gibst genau diese Fassung frei**. Danach läuft es von selbst — alle N Minuten, zur Uhrzeit an gewählten Wochentagen, wenn Dateien in einem Ordner landen, beim App-Start oder nach dem Aufwachen — mit Zeitlimit, Lauf-Protokoll und einem Schalter, der alles pausiert. Schlüssel bleiben im Schlüsselbund. [Details](./docs/ai-tasks.md)
@@ -89,16 +89,16 @@
 
   ### 🧰 Tech-Stack
 
-  Tauri 2 (WebView2 / WKWebView) · Rust-Workspace (`core/rust-lib` geteilt, 2-Zeilen-Per-OS-Bundle-Shells) · React 19 + TypeScript 5 + Tailwind v4 + Vite 7 · Helligkeit via CoreGraphics/GDI-Gamma + DDC/CI (`ddc-hi`). **8652 Unit-Tests (3654 Rust + 4998 Frontend).** MIT-lizenziert.
+  Tauri 2 (WebView2 / WKWebView) · Rust-Workspace (`core/rust-lib` geteilt, 2-Zeilen-Per-OS-Bundle-Shells) · React 19 + TypeScript 5 + Tailwind v4 + Vite 7 · Helligkeit via CoreGraphics/GDI-Gamma + DDC/CI (`ddc-hi`). **8693 Unit-Tests (3681 Rust + 5012 Frontend).** MIT-lizenziert.
 
   <!-- ── Headline-Kennzahlen — XXL Hero-Badges ─────────────────── -->
   <p>
     <a href="https://github.com/pepperonas/inspector-rust" title="Codezeilen (Rust + TypeScript Quellcode)">
-      <img src="https://img.shields.io/badge/lines%20of%20code-~370k-2b3137?style=for-the-badge&logo=rust&logoColor=white" height="64" alt="Lines of code" />
+      <img src="https://img.shields.io/badge/lines%20of%20code-~371k-2b3137?style=for-the-badge&logo=rust&logoColor=white" height="64" alt="Lines of code" />
     </a>
     &nbsp;
-    <a href="https://github.com/pepperonas/inspector-rust/actions/workflows/ci.yml" title="Unit-Tests — 3654 Rust + 4998 Frontend, alle grün">
-      <img src="https://img.shields.io/badge/unit%20tests-8652%20passing-2ea043?style=for-the-badge&logo=vitest&logoColor=white" height="64" alt="Unit tests" />
+    <a href="https://github.com/pepperonas/inspector-rust/actions/workflows/ci.yml" title="Unit-Tests — 3681 Rust + 5012 Frontend, alle grün">
+      <img src="https://img.shields.io/badge/unit%20tests-8693%20passing-2ea043?style=for-the-badge&logo=vitest&logoColor=white" height="64" alt="Unit tests" />
     </a>
   </p>
 
@@ -120,22 +120,22 @@
   [![Issues](https://img.shields.io/github/issues/pepperonas/inspector-rust?style=flat-square)](https://github.com/pepperonas/inspector-rust/issues)
   [![Stars](https://img.shields.io/github/stars/pepperonas/inspector-rust?style=flat-square)](https://github.com/pepperonas/inspector-rust/stargazers)
   [![Maintenance](.github/badges/maintained-yes-brightgreen-f6453ee2.svg)](https://github.com/pepperonas/inspector-rust/commits/main)
-  [![Unit tests](https://img.shields.io/badge/unit%20tests-8652%20(3654%20Rust%20%2B%204998%20TS)-success?style=flat-square)](https://github.com/pepperonas/inspector-rust/actions/workflows/ci.yml)
+  [![Unit tests](https://img.shields.io/badge/unit%20tests-8693%20(3681%20Rust%20%2B%205012%20TS)-success?style=flat-square)](https://github.com/pepperonas/inspector-rust/actions/workflows/ci.yml)
   [![PRs welcome](.github/badges/prs-welcome-brightgreen-bf350bde.svg)](./CONTRIBUTING.md)
   [![Code Style](.github/badges/code-style-clippy-eslint-orange-216d70a2.svg)](./scripts/check.sh)
   [![Commands](https://img.shields.io/badge/commands-86-4f46e5?style=flat-square)](#commands)
   [![Docs](https://img.shields.io/badge/docs-49%20pages-0ea5e9?style=flat-square)](./docs)
-  [![Rust modules](https://img.shields.io/badge/rust%20modules-130-CE422B?style=flat-square&logo=rust&logoColor=white)](./core/rust-lib/src)
+  [![Rust modules](https://img.shields.io/badge/rust%20modules-131-CE422B?style=flat-square&logo=rust&logoColor=white)](./core/rust-lib/src)
   [![Crates](https://img.shields.io/badge/crates-953-brightgreen?style=flat-square&logo=rust&logoColor=white)](./Cargo.lock)
   [![IPC commands](https://img.shields.io/badge/IPC%20commands-630-7c3aed?style=flat-square&logo=tauri&logoColor=white)](./core/rust-lib/src/lib.rs)
-  [![UI components](https://img.shields.io/badge/UI%20components-152-61DAFB?style=flat-square&logo=react&logoColor=black)](./core/frontend/src/components)
-  [![Test suites](https://img.shields.io/badge/test%20suites-545-2ea043?style=flat-square&logo=vitest&logoColor=white)](#testing)
-  [![Settings sections](https://img.shields.io/badge/settings%20sections-55-6366F1?style=flat-square)](./core/frontend/src/lib/settings-sections.ts)
+  [![UI components](https://img.shields.io/badge/UI%20components-153-61DAFB?style=flat-square&logo=react&logoColor=black)](./core/frontend/src/components)
+  [![Test suites](https://img.shields.io/badge/test%20suites-547-2ea043?style=flat-square&logo=vitest&logoColor=white)](#testing)
+  [![Settings sections](https://img.shields.io/badge/settings%20sections-56-6366F1?style=flat-square)](./core/frontend/src/lib/settings-sections.ts)
   [![Tab completion](https://img.shields.io/badge/Tab%20completion-26%20commands-e11d48?style=flat-square)](./core/frontend/src/lib/arg-complete.ts)
   [![Rebindable hotkeys](https://img.shields.io/badge/rebindable%20hotkeys-16-0ea5e9?style=flat-square)](./core/rust-lib/src/hotkey.rs)
   [![Hidden triggers](https://img.shields.io/badge/hidden%20triggers-11-ff69b4?style=flat-square)](./core/frontend/src/lib/feature-extras.ts)
   [![Frontend modules](https://img.shields.io/badge/frontend%20modules-178-3178C6?style=flat-square&logo=typescript&logoColor=white)](./core/frontend/src/lib)
-  [![Releases](https://img.shields.io/badge/releases-696-8957e5?style=flat-square)](./CHANGELOG.md)
+  [![Releases](https://img.shields.io/badge/releases-697-8957e5?style=flat-square)](./CHANGELOG.md)
   [![License](.github/badges/license-mit-blue-d5dc0172.svg)](./LICENSE)
   [![Tauri](.github/badges/tauri-2-24c8db-31b76b30.svg)](https://tauri.app)
   [![Offline first](.github/badges/offline-first-334155-52fd5d0d.svg)](#privacy)
@@ -206,8 +206,8 @@
   <!-- ── Quality ─────────────────────────────────────────────── -->
   [![ESLint](.github/badges/eslint-flat-config-4b32c3-cc02ea79.svg)](https://eslint.org)
   [![Vitest](.github/badges/vitest-3-6e9f18-d14e6138.svg)](https://vitest.dev)
-  [![cargo test](https://img.shields.io/badge/cargo%20test-3654%20passing-success?style=flat-square&logo=rust&logoColor=white)](#)
-  [![vitest](https://img.shields.io/badge/vitest-4998%20passing-success?style=flat-square&logo=vitest&logoColor=white)](#)
+  [![cargo test](https://img.shields.io/badge/cargo%20test-3681%20passing-success?style=flat-square&logo=rust&logoColor=white)](#)
+  [![vitest](https://img.shields.io/badge/vitest-5012%20passing-success?style=flat-square&logo=vitest&logoColor=white)](#)
   [![cargo clippy](.github/badges/cargo-clippy-d-warnings-success-0e95b602.svg)](#)
   [![tsc strict](.github/badges/tsc-strict-3178c6-8998462e.svg)](#)
   [![Prettier](.github/badges/code-style-prettier-f7b93e-52e0150f.svg)](https://prettier.io)
@@ -240,11 +240,11 @@
   [![exe size](.github/badges/exe-14-mb-blue-2fcaaf46.svg)](#)
 
   <!-- ── Features (numerical) ────────────────────────────────── -->
-  [![Tests](https://img.shields.io/badge/tests-8652%20passing-success?style=flat-square)](#)
+  [![Tests](https://img.shields.io/badge/tests-8693%20passing-success?style=flat-square)](#)
   [![IPC commands](https://img.shields.io/badge/IPC%20commands-630-blueviolet?style=flat-square)](./core/rust-lib/src/commands.rs)
   [![Search-bar commands](https://img.shields.io/badge/search--bar%20commands-86-blueviolet?style=flat-square)](./core/rust-lib/src/commands.rs)
   [![Tauri events](https://img.shields.io/badge/events-77-blueviolet?style=flat-square)](#)
-  [![Rust modules](https://img.shields.io/badge/Rust%20modules-130-CE422B?style=flat-square&logo=rust&logoColor=white)](./core/rust-lib/src)
+  [![Rust modules](https://img.shields.io/badge/Rust%20modules-131-CE422B?style=flat-square&logo=rust&logoColor=white)](./core/rust-lib/src)
   [![Snippets](.github/badges/ai-prompts-27-bundled-blueviolet-3f4859ed.svg)](./docs/ai-prompts.md)
   [![Media](.github/badges/media-download-trim-swap-ce422b-3b415ca7.svg)](#)
   [![Motion](.github/badges/motion-material-3-expressive-blueviolet-8a8ecfba.svg)](#)
@@ -255,9 +255,9 @@
   [![Image formats](.github/badges/image-formats-5-blueviolet-73e0101a.svg)](#)
   [![Time tracking](.github/badges/timesheet-event-based-encrypted-ce422b-9f407ee0.svg)](./docs/timesheet.md)
   [![Privacy](.github/badges/privacy-offline-no-telemetry-success-1b1e254a.svg)](./docs/encryption.md)
-  [![Rust LoC](https://img.shields.io/badge/Rust-~198k%20LoC-CE422B?style=flat-square&logo=rust&logoColor=white)](./core/rust-lib/src)
+  [![Rust LoC](https://img.shields.io/badge/Rust-~200k%20LoC-CE422B?style=flat-square&logo=rust&logoColor=white)](./core/rust-lib/src)
   [![TS LoC](https://img.shields.io/badge/TypeScript-~172k%20LoC-3178C6?style=flat-square&logo=typescript&logoColor=white)](./core/frontend/src)
-  [![Features](https://img.shields.io/badge/features-267-0ea5e9?style=flat-square)](./features.txt)
+  [![Features](https://img.shields.io/badge/features-268-0ea5e9?style=flat-square)](./features.txt)
   [![EDR headroom](.github/badges/xdr-up-to-1600-nits-ffb300-683a54d2.svg)](#)
   [![Audio presets](.github/badges/boom-20-eq-presets-1db954-38c8049c.svg)](#)
   [![Material colours](.github/badges/snippets-255-colours-blueviolet-b1f62fa5.svg)](#)
@@ -448,7 +448,7 @@
   [![Espresso-betrieben](.github/badges/angetrieben-von-espresso-6f4e37-265ae0ef.svg)](#)
   [![Zero Config](.github/badges/setup-zero-config-brightgreen-a0d242b5.svg)](#)
   [![Kein Account](.github/badges/account-nicht-no-tig-brightgreen-2069ea26.svg)](#)
-  [![100+ Features](https://img.shields.io/badge/features-267%2B-e11d48?style=flat-square)](./features.txt)
+  [![100+ Features](https://img.shields.io/badge/features-268%2B-e11d48?style=flat-square)](./features.txt)
   [![Retro-Games](.github/badges/versteckt-pong-snake-invaders-flappy-ff69b4-5d4c2958.svg)](#)
   [![Auf LinkedIn teilen](.github/badges/teilen-auf-linkedin-0a66c2-c957a7ef.svg)](https://www.linkedin.com/)
 
@@ -581,7 +581,8 @@ Alle Daten liegen in einer SQLite-Datei — `~/Library/Application Support/Inspe
 | `Ctrl+Shift+F` *(v0.30.0+)* | **Finder-Selektion** → Popup mit gerade selektierten Dateien + Actions (Resize, Optim, Cut-Out, …) | Automation → Finder |
 | `Ctrl+Shift+M` *(v0.46.0+, macOS)* | **Markdown → PDF** — im Finder gewählte `.md`-Dateien in-process zu PDF konvertieren | Automation → Finder |
 | `Ctrl+Shift+Alt+M` *(v0.84.22+, macOS)* | **Audio ersetzen / überlagern** — Video im Finder wählen → Overlay zum Ersetzen oder Mischen einer lokalen Audiodatei oder eines yt-dlp-YouTube-Tracks an gewählter Position | Automation → Finder |
-| `Ctrl+Shift+T` *(v0.84.85+, macOS)* | **Timesheet** — Zeiterfassungs-Übersicht öffnen (der Timesheet-Tab) | keine |
+| `Ctrl+Shift+T` *(v0.305.0+, macOS)* | **Diktat** — in jede App sprechen: Text Satz für Satz am Cursor, am Ende im Zusammenhang korrigiert; ohne Textfeld ein kleines Fenster zum Bearbeiten und Kopieren | Mikrofon, Bedienungshilfen |
+| `Ctrl+Shift+Alt+H` *(v0.84.85+, macOS)* | **Timesheet** — Zeiterfassungs-Übersicht öffnen (der Timesheet-Tab) | keine |
 | `Ctrl+Shift+Alt+T` *(v0.84.204+, macOS)* | **Zeiterfassung umschalten** — Session von überall starten/stoppen (Status-Toast bestätigt) | keine |
 | `Alt+1` *(Default, konfigurierbar, opt-in)* | Snippet-Abbreviation in-place expandieren | Bedienungshilfen |
 | *(user-konfigurierbar)* | **Direct hotkey → snippet** — bestimmten Snippet-Body pasten | Bedienungshilfen |
@@ -687,7 +688,7 @@ Englisch.)
 | `speedtest` | v0.199.0 | Download, Upload, Latenz und Jitter messen — mit lokalem Verlauf. |
 | `pulse` | v0.200.0 | Speicherdruck, Swap und SSD-Schreiblast — live und als Verlauf, mit Verursachern und Lebensdauer-Prognose (macOS). |
 | `echo` | v0.201.0 | Text in eine Datei schreiben, wie in der Shell — Formatierung bleibt exakt. |
-| `transcribe` | v0.205.0 | Audio/Video lokal oder ein Videolink → TXT, SRT, VTT oder Markdown, oder Live-Diktat vom Mikrofon. |
+| `transcribe` <sub>(alias: `ts`)</sub> | v0.205.0 | Audio/Video lokal oder ein Videolink → TXT, SRT, VTT oder Markdown, oder Live-Diktat vom Mikrofon. |
 | `spotify` | v0.206.0 | Spotify: läuft gerade, lokaler Verlauf, Export, Steuerung. |
 | `github` | v0.209.0 | GitHub-Statistik: Kontoalter, Follower, Sterne und Forks seit Erstellung, Repository-Insights. |
 | `record` | v0.228.0 | Bildschirm oder Fenster als nachbearbeitbares Projekt aufnehmen. |
@@ -1045,8 +1046,8 @@ Volle Feature-Referenz: [`docs/notes.md`](./docs/notes.md). Backup-Datei-Schema 
 Inspector Rust hält seine **pure Logik** — Parser, Mathematik, State-Machines, Arg-Builder, Formatierer — als freie Funktionen und testet sie erschöpfend (Verhalten, Edge-Cases, Fehlerpfade), während die unreine OS/FFI-Kante (CoreAudio/Vision/CGEvent-FFI, Tauri-Fenster, `ffmpeg`/`yt-dlp`/`osascript`-Spawns, Web Audio) manuell/per Integration getestet wird — sie braucht ein Live-System. Der deterministisch testbare Code ist daher gut abgedeckt — **Frontend `src/lib` ≈ 83 % stmt / 95 % Branch** (gemessen 2026-07-19) und die puren Rust-Kerne neben ihren 0 %-FFI-Shells (z. B. `window_snap/mod.rs` 93 %, `boom/mod.rs` 93 %) — auch wenn der Workspace-Schnitt bescheiden aussieht.
 
 ```bash
-pnpm test               # Frontend-Unit-Tests (vitest + happy-dom) — 4998 Tests
-cargo test --workspace  # Rust-Unit-Tests — 3654 Tests
+pnpm test               # Frontend-Unit-Tests (vitest + happy-dom) — 5012 Tests
+cargo test --workspace  # Rust-Unit-Tests — 3681 Tests
 ```
 
 Ein einzelnes Modul während der Iteration:

@@ -248,13 +248,34 @@ pub fn claude_cli_args(model: &str, system: &str) -> Vec<String> {
     a
 }
 
+/// Like [`claude_cli_args`], but without the user's settings, plugins and MCP
+/// servers: a short text correction needs none of them, and loading them
+/// takes most of the time (measured 2026-12-31: 11 s → 2.3 s).
+pub fn claude_cli_args_quick(model: &str, system: &str) -> Vec<String> {
+    let model = if model.trim().is_empty() { "sonnet" } else { model };
+    let mut a = claude_cli_args(model, system);
+    if let Some(i) = a.iter().position(|s| s == "--setting-sources") {
+        a[i + 1] = String::new();
+        a.insert(i, "--strict-mcp-config".into());
+    }
+    a
+}
+
 // ── Calls (impure) ───────────────────────────────────────────────────────────
+
+/// [`complete`] for short jobs somebody waits for.
+pub fn complete_quick(p: ProviderId, model: &str, system: &str, user: &str) -> Result<String, String> {
+    if p == ProviderId::ClaudeCli {
+        return complete_cli(&claude_cli_args_quick(model, system), user);
+    }
+    complete(p, model, system, user)
+}
 
 /// Ask `p` and return the answer text.
 pub fn complete(p: ProviderId, model: &str, system: &str, user: &str) -> Result<String, String> {
     let model = if model.trim().is_empty() { p.default_model() } else { model.trim() };
     if p == ProviderId::ClaudeCli {
-        return complete_cli(model, system, user);
+        return complete_cli(&claude_cli_args(model, system), user);
     }
     let key = get_key(p).ok_or_else(|| format!("Für {} ist kein API-Schlüssel hinterlegt.", p.label()))?;
     let req = build_request(p, &key, model, system, user).ok_or("kein HTTP-Anbieter")?;
@@ -315,13 +336,13 @@ fn private_cli_dir() -> Result<std::path::PathBuf, String> {
     Ok(dir)
 }
 
-fn complete_cli(model: &str, system: &str, user: &str) -> Result<String, String> {
+fn complete_cli(args: &[String], user: &str) -> Result<String, String> {
     let bin = claude_binary().ok_or("Claude Code ist nicht installiert (Programm `claude` nicht gefunden).")?;
     // An empty working folder: Claude Code reads project files (CLAUDE.md …)
     // from where it starts, and none of the user's projects belong in here.
     let dir = private_cli_dir()?;
     let mut child = Command::new(bin)
-        .args(claude_cli_args(model, system))
+        .args(args)
         .current_dir(&dir)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -445,6 +466,11 @@ mod tests {
         let src = a.iter().position(|x| x == "--setting-sources").unwrap();
         assert_eq!(a[src + 1], "user", "project settings from the cwd must never be loaded");
         assert!(!a.contains(&"--model".to_string()), "empty model = Claude Code's own default");
+        let q = claude_cli_args_quick("", "SYS");
+        let at = q.iter().position(|s| s == "--setting-sources").unwrap();
+        assert_eq!(q[at + 1], "", "no settings at all");
+        assert!(q.contains(&"--strict-mcp-config".to_string()) && q.contains(&"--tools".to_string()));
+        assert_eq!(&q[q.len() - 2..], &["--model".to_string(), "sonnet".to_string()]);
         let b = claude_cli_args("sonnet", "SYS");
         assert_eq!(&b[b.len() - 2..], &["--model".to_string(), "sonnet".to_string()]);
     }

@@ -390,6 +390,8 @@ export interface LiveJob {
   correcting?: boolean;
   /** What the AI correction did. */
   fix_note?: string | null;
+  /** Hotkey dictation: typed at the cursor, or collected in its card. */
+  place?: "cursor" | "card" | null;
   /** The text the session ended with (what was copied). */
   result?: string | null;
 }
@@ -415,7 +417,7 @@ export interface LiveDone {
   cancelled: boolean;
   text: string;
   error: string | null;
-  /** Started by the hotkey: the text is inserted at the cursor too. */
+  /** Started by the hotkey: its overlay says how it ended. */
   insert?: boolean;
 }
 

@@ -4,11 +4,24 @@ All notable changes to Inspector Rust are documented here.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.305.0] — 2026-12-31
 
 ### Added
-
+- `ts` is a short name for `transcribe`.
+- Dictation by hotkey types at the cursor while you speak: every finished sentence goes in as soon as it is recognised, the words still being spoken show in the overlay. After the stop the AI corrects the whole text in context and the correction replaces what was typed. The clipboard is no longer touched; the text is in the history.
+- Without a text field in focus (or in a password field) the text collects in a small window instead. After the stop it can be edited; ⌘↩ copies it, Esc closes it. Text also ends up there when you switch to another app and don't come back.
+- Settings → Dictation: the spoken language (German by default) and your own vocabulary — names and terms that the recognition and the AI correction then spell right.
 - Optional macOS [Finder Quick Action](./docs/macos-services.md#extract-audio-in-finder) to extract the first audio track from one or more videos as M4A. Requires FFmpeg and separate installation.
+
+### Changed
+- Dictation by hotkey is now ⌃⇧T (was ⌃⇧⌥D). The Timesheet moved to ⌃⇧⌥H. Bindings you set yourself stay.
+- Dictation always listens for German unless set otherwise, instead of guessing between German and English, and waits a little longer at a pause before it closes a sentence.
+- Without an API key, the AI correction uses the installed Claude Code; before, it was skipped. Claude Code now runs without plugins and personal settings for it: about 2 s instead of 11 s for a short text.
+- The correction refuses an answer to the text (a dictated question or instruction) and keeps the original.
+
+### Fixed
+- The first words of a dictation were lost while the speech model loaded (up to 10 s after a start). Recording now begins at once.
+- The focused text field is found in apps where macOS refuses the system-wide question; the text expander profits too.
 
 ## [0.304.0] — 2026-12-15
 

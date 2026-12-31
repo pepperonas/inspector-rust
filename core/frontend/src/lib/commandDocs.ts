@@ -1125,7 +1125,7 @@ export const COMMAND_DOCS: CommandDoc[] = [
   },
   {
     command: "transcribe",
-    aliases: [],
+    aliases: ["ts"],
     category: CAT_MEDIA,
     version_added: "0.205.0",
     tagline: "Local audio/video or a video link → TXT, SRT, VTT or Markdown, or live dictation from the microphone.",
@@ -1150,7 +1150,7 @@ export const COMMAND_DOCS: CommandDoc[] = [
       { input: "transcribe --format txt,vtt,md", result: "Finder selection → TXT, WebVTT and a Markdown transcript, side by side." },
       { input: "transcribe https://www.youtube.com/watch?v=… --format srt", result: "Fetches the audio, writes <title>.srt to ~/Downloads." },
       { input: "transcribe ~/Memos/idee.m4a --copy", result: "idee.txt, and the text is in the clipboard." },
-      { input: "transcribe --start --language de", result: "Dictate German; Enter stops, text → clipboard." },
+      { input: "ts --start --language de", result: "Dictate German; Enter stops, text → clipboard." },
       { input: "transcribe --song", result: "Writes down the lyrics of the song playing on this Mac; nothing is turned down." },
       { input: "transcribe --room", result: "Listens to the stereo through the microphone and writes the song down; the recognised song gets a Copy lyrics button." },
     ],
@@ -1160,7 +1160,8 @@ export const COMMAND_DOCS: CommandDoc[] = [
       "The preview shows each file's progress. Esc closes it — the batch keeps running; type transcribe again to look in.",
       "Dictation keeps running when the popup closes (red light in the footer); the bin icon discards it without copying.",
       "For a song that's in the lyrics catalogue, `lyrics` (shazam) gives the exact text; `transcribe --song` hears it — also for songs that aren't listed.",
-      "Dictate into any app without opening the popup: press ⌃⇧⌥D (change it in Settings → Global shortcuts). A small pill with level, time and a stop button appears at the bottom of the screen; the button or the same keys again stop, and the text goes in at the cursor (and to the clipboard).",
+      "Dictate into any app with ⌃⇧T, without opening the popup (change the keys in Settings → Global shortcuts). It understands German; the text appears at the cursor sentence by sentence, and after the stop — the same keys or the button — the AI corrects it in context. Without a text field the text collects in a small window: edit it, ⌘↩ copies.",
+      "Names and terms you say often go into Settings → Dictation → Your vocabulary; both the recognition and the correction then spell them right.",
     ],
     caveats: ["Apple Silicon Macs only. Needs the speech model downloaded once (meeting → download, ~574 MB). German and English only. wav, m4a, mp3, aac, flac and mp4 are read directly; mov, mkv, webm, ogg and opus need ffmpeg. No speaker labels. Subtitle times are those of Whisper's segments (a few seconds to 15 s each), not per word. A link is downloaded first — Cancel takes effect once the download is done. Dictation stops after 60 min. `--song` needs the Screen Recording permission (macOS) and only hears this Mac — for a song from another device use --room (microphone, less exact than the system audio); instrumental passages stay empty. Song recognition sends a short audio fingerprint to Shazam."],
     related: ["2pdf", "trim"],
@@ -2488,7 +2489,7 @@ export const COMMAND_DOCS: CommandDoc[] = [
     tagline_de: "Zeiterfassung — Start/Stopp, opt-in, verschlüsselt (macOS).",
     synopsis: "track on|off",
     description:
-      "Opt-in, offline, encrypted-at-rest time tracking. `track on`/`track off` starts/stops a session (a footer REC LED shows recording/idle); bare `track` (or Ctrl+Shift+T) opens the Timesheet tab. Tracks the frontmost app/window with retroactive idle auto-pause and an optional browser-tab bridge; a per-app breakdown, categories, and CSV/HTML export.",
+      "Opt-in, offline, encrypted-at-rest time tracking. `track on`/`track off` starts/stops a session (a footer REC LED shows recording/idle); bare `track` (or Ctrl+Shift+Alt+H) opens the Timesheet tab. Tracks the frontmost app/window with retroactive idle auto-pause and an optional browser-tab bridge; a per-app breakdown, categories, and CSV/HTML export.",
     arguments: [{ name: "on|off", required: true, description: "Start or stop a tracking session.", default: undefined }],
     flags: [],
     examples: [

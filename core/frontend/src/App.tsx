@@ -4257,7 +4257,7 @@ function App() {
     [refreshNotes],
   );
 
-  // Ctrl+Shift+T global hotkey: open the Timesheet (time-tracking) tab.
+  // Ctrl+Shift+Alt+H global hotkey: open the Timesheet (time-tracking) tab.
   useTauriEvent("open-timesheet-tab", () => {
     setActiveTab("timesheet");
   });
@@ -4361,13 +4361,8 @@ function App() {
     // Song mode stays song mode for the next start.
     const next = `transcribe ${startArg(modeOfSource(liveJobRef.current?.source))}`;
     setQuery((q) => (/^transcribe\s+--stop\b/.test(q.trim()) ? next : q));
-    if (transcribeLiveRef.current) return;
-    void showStatusToast(
-      "transcribe",
-      d.ok,
-      t("trx.live.toast"),
-      d.ok ? t(d.insert ? "trx.live.toast_inserted" : "trx.live.toast_copied") : (d.error ?? ""),
-    );
+    if (d.insert || transcribeLiveRef.current) return;
+    void showStatusToast("transcribe", d.ok, t("trx.live.toast"), d.ok ? t("trx.live.toast_copied") : (d.error ?? ""));
   });
   // Start a dictation: the command flips to `transcribe --stop`, so the next
   // Enter ends it. Errors (busy, bad flag, no Whisper) show in the panel.

@@ -960,6 +960,8 @@ mod platform {
     const AUTOREPEAT_FIELD: u32 = 8;
     /// `kCGEventSourceUnixProcessID`.
     const SOURCE_PID_FIELD: u32 = 41;
+    /// `kCGEventSourceUserData`.
+    const USER_DATA_FIELD: u32 = 42;
     // Modifier flags we treat as "this is a shortcut, not text" → reset.
     const FLAG_MASK_COMMAND: u64 = 0x0010_0000;
     const FLAG_MASK_CONTROL: u64 = 0x0004_0000;
@@ -1061,6 +1063,12 @@ mod platform {
 
         let consume = match event_type {
             EVT_LEFT_MOUSE_DOWN | EVT_RIGHT_MOUSE_DOWN => {
+                on_event(KeyEvent::Reset);
+                false
+            }
+            // Dictated text is neither typing (gesture guard) nor an
+            // abbreviation to expand.
+            EVT_KEY_DOWN if unsafe { CGEventGetIntegerValueField(event, USER_DATA_FIELD) } == crate::dictation::EVENT_TAG => {
                 on_event(KeyEvent::Reset);
                 false
             }

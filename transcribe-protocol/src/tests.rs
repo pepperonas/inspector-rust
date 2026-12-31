@@ -12,6 +12,7 @@ fn cfg() -> SessionConfig {
         dedupe: DedupeMode::Auto,
         dedupe_threshold: 0.75,
         mode: Mode::Meeting,
+        vocabulary: String::new(),
     }
 }
 

@@ -244,6 +244,7 @@ import {
   type AnimationStage,
 } from "../lib/motion-stage";
 import { MEME_ENABLED } from "../lib/meme";
+import { DictationSection } from "./DictationSection";
 import { Md2pdfSection } from "./Md2pdfSection";
 import { TtsSection } from "./TtsSection";
 import { MusicSettingsSection } from "./MusicSettingsSection";
@@ -2970,6 +2971,12 @@ export function SettingsPanel({ onBackupImported, jumpTo }: Props = {}) {
           <div className="mb-6">
             <MemeSection />
           </div>
+    ),
+        /* Hotkey dictation: language + the user's own terms (macOS) */
+    "dictation": IS_MAC && (
+        <div className="mb-6">
+          <DictationSection />
+        </div>
     ),
     "md2pdf": (
         <div className="mb-6">

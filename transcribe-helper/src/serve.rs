@@ -60,14 +60,43 @@ mod engine_side {
         _activity: Option<transcribe_core::activity_macos::Activity>,
     }
 
-    #[derive(Default)]
+    /// Model id and engine.
+    type Loaded = (String, Arc<Engine>);
+
+    /// The loaded model, shared so a dictation can record while it loads.
+    #[derive(Default, Clone)]
     pub struct Engines {
-        loaded: Option<(String, Arc<Engine>)>,
+        loaded: Arc<Mutex<Option<Loaded>>>,
+    }
+
+    /// A dictation starts recording at once and loads the model meanwhile —
+    /// the first load in a process takes seconds, and what was said during it
+    /// used to be lost. The first decode waits for the model.
+    struct LazyTranscriber {
+        engines: Engines,
+        model: String,
+        inner: Option<WhisperTranscriber>,
+    }
+
+    impl transcribe_core::pipeline::Transcriber for LazyTranscriber {
+        fn decode(
+            &mut self,
+            source: transcribe_core::protocol::Source,
+            samples: &[f32],
+            opts: &transcribe_core::decode::DecodeOpts,
+        ) -> Result<transcribe_core::decode::Decoded, String> {
+            if self.inner.is_none() {
+                self.inner = Some(WhisperTranscriber::new(self.engines.get(&self.model)?));
+            }
+            self.inner.as_mut().ok_or("no model")?.decode(source, samples, opts)
+        }
     }
 
     impl Engines {
-        pub fn get(&mut self, id: &str) -> Result<Arc<Engine>, String> {
-            if let Some((loaded_id, e)) = &self.loaded {
+        /// Blocks while another thread loads.
+        pub fn get(&self, id: &str) -> Result<Arc<Engine>, String> {
+            let mut loaded = self.loaded.lock().unwrap_or_else(|p| p.into_inner());
+            if let Some((loaded_id, e)) = &*loaded {
                 if loaded_id == id {
                     return Ok(e.clone());
                 }
@@ -76,20 +105,21 @@ mod engine_side {
             if !model::is_installed(info) {
                 return Err(model::ERR_MISSING.into());
             }
-            self.loaded = None; // free the old model before loading the next
+            *loaded = None; // free the old model before loading the next
             let e = Arc::new(Engine::load(&model::path_of(info))?);
-            self.loaded = Some((id.to_string(), e.clone()));
+            *loaded = Some((id.to_string(), e.clone()));
             Ok(e)
         }
 
         pub fn is_loaded(&self) -> bool {
-            self.loaded.is_some()
+            // Locked = loading right now.
+            self.loaded.try_lock().map_or(true, |l| l.is_some())
         }
 
         /// Frees the model (1–2 GB). A session or job still holding the engine keeps
         /// it alive until it ends; the next `get` loads it again (~0.3 s in this process).
         pub fn unload(&mut self) {
-            self.loaded = None;
+            *self.loaded.lock().unwrap_or_else(|p| p.into_inner()) = None;
         }
     }
 
@@ -98,9 +128,24 @@ mod engine_side {
     }
 
     pub fn start(cfg: SessionConfig, engines: &mut Engines, emit: Emit) -> Result<Session, String> {
-        let engine = engines.get(&cfg.model)?;
+        let transcriber: Box<dyn transcribe_core::pipeline::Transcriber> =
+            if cfg.mode == transcribe_core::protocol::Mode::Dictation {
+                let info = model::find(&cfg.model).ok_or(model::ERR_UNKNOWN)?;
+                if !model::is_installed(info) {
+                    return Err(model::ERR_MISSING.into());
+                }
+                let (warm, id) = (engines.clone(), cfg.model.clone());
+                std::thread::spawn(move || {
+                    if let Err(e) = warm.get(&id) {
+                        eprintln!("ir-transcribe: model load failed: {e}");
+                    }
+                });
+                Box::new(LazyTranscriber { engines: engines.clone(), model: cfg.model.clone(), inner: None })
+            } else {
+                Box::new(WhisperTranscriber::new(engines.get(&cfg.model)?))
+            };
         let deps = Deps {
-            transcriber: Box::new(WhisperTranscriber::new(engine)),
+            transcriber,
             vad: Arc::new(|| {
                 transcribe_core::vad::SileroVad::new().map(|v| Box::new(v) as Box<dyn transcribe_core::vad::Vad>)
             }),

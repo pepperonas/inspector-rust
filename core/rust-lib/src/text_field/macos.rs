@@ -8,7 +8,7 @@
 //! we already require for keystroke synthesis. Granting "Accessibility"
 //! to Inspector Rust in System Settings unlocks both paths.
 
-use anyhow::{anyhow, Result};
+use anyhow::Result;
 use std::ffi::{c_void, CString};
 
 use super::{trim_word, word_start_before_cursor, FieldAccess, ReplaceOutcome};
@@ -78,6 +78,7 @@ const KAX_VALUE_CFRANGE_TYPE: u32 = 4;
 #[link(name = "ApplicationServices", kind = "framework")]
 extern "C" {
     fn AXUIElementCreateSystemWide() -> AXUIElementRef;
+    fn AXUIElementCreateApplication(pid: i32) -> AXUIElementRef;
 
     fn AXUIElementCopyAttributeValue(
         element: AXUIElementRef,
@@ -104,6 +105,7 @@ extern "C" {
     fn AXValueCreate(value_type: u32, value_ptr: *const c_void) -> AXValueRef;
     fn AXValueGetValue(value: AXValueRef, value_type: u32, value_ptr: *mut c_void) -> Boolean;
     fn AXValueGetType(value: AXValueRef) -> u32;
+    fn AXUIElementIsAttributeSettable(element: AXUIElementRef, attribute: CFStringRef, settable: *mut Boolean) -> AXError;
 }
 
 // ── AX attribute name constants (constructed at runtime as CFStrings) ──────
@@ -138,6 +140,8 @@ mod attr {
     cached!(selected_text_range, "AXSelectedTextRange");
     cached!(selected_text, "AXSelectedText");
     cached!(subrole, "AXSubrole");
+    cached!(role, "AXRole");
+    cached!(manual_accessibility, "AXManualAccessibility");
 }
 
 /// Convert a `CFStringRef` to an owned Rust `String`. Returns `None` if
@@ -164,6 +168,51 @@ unsafe fn cf_string_to_rust(cf: CFTypeRef) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 
+unsafe fn copy_attr(el: AXUIElementRef, name: CFStringRef) -> Option<CFTypeRef> {
+    let mut out: CFTypeRef = std::ptr::null();
+    (AXUIElementCopyAttributeValue(el, name, &mut out) == KAX_ERROR_SUCCESS && !out.is_null()).then_some(out)
+}
+
+fn frontmost_pid() -> Option<i32> {
+    use objc2::msg_send;
+    use objc2::runtime::{AnyClass, AnyObject};
+    // SAFETY: plain getters; every object is checked before it is used.
+    unsafe {
+        let ws: *mut AnyObject = msg_send![AnyClass::get(c"NSWorkspace")?, sharedWorkspace];
+        if ws.is_null() {
+            return None;
+        }
+        let app: *mut AnyObject = msg_send![ws, frontmostApplication];
+        if app.is_null() {
+            return None;
+        }
+        let pid: i32 = msg_send![app, processIdentifier];
+        (pid > 0).then_some(pid)
+    }
+}
+
+/// The element that has the keyboard (retained — release it). The system-wide
+/// question comes first; it can fail for every app (`kAXErrorCannotComplete`,
+/// seen on macOS 27.2 with WhatsApp and iTerm2 in front) while the app itself
+/// still answers, so that is asked next.
+unsafe fn focused_element() -> Option<AXUIElementRef> {
+    let system = AXUIElementCreateSystemWide();
+    if !system.is_null() {
+        let el = copy_attr(system, attr::focused_ui_element());
+        CFRelease(system);
+        if el.is_some() {
+            return el;
+        }
+    }
+    let app = AXUIElementCreateApplication(frontmost_pid()?);
+    if app.is_null() {
+        return None;
+    }
+    let el = copy_attr(app, attr::focused_ui_element());
+    CFRelease(app);
+    el
+}
+
 // ── Public impl ─────────────────────────────────────────────────────────────
 
 pub struct AxFieldAccess;
@@ -182,25 +231,10 @@ impl AxFieldAccess {
     /// ones saves ~5 ms per expansion.
     fn read_focused(&self) -> Result<Option<(AXUIElementRef, String, usize)>> {
         unsafe {
-            let system = AXUIElementCreateSystemWide();
-            if system.is_null() {
-                return Err(anyhow!("AXUIElementCreateSystemWide returned null"));
-            }
-
             // 1) Find the focused UI element. (Can't batch with the
             //    subsequent reads — those go to *this* element, not
             //    the system-wide one.)
-            let mut focused_value: CFTypeRef = std::ptr::null();
-            let err = AXUIElementCopyAttributeValue(
-                system,
-                attr::focused_ui_element(),
-                &mut focused_value,
-            );
-            CFRelease(system);
-            if err != KAX_ERROR_SUCCESS || focused_value.is_null() {
-                return Ok(None);
-            }
-            let focused: AXUIElementRef = focused_value;
+            let Some(focused) = focused_element() else { return Ok(None) };
 
             // 2) Batch-read AXValue + AXSelectedTextRange in one call.
             let attrs: [CFTypeRef; 2] = [
@@ -279,21 +313,7 @@ impl AxFieldAccess {
 impl FieldAccess for AxFieldAccess {
     fn is_focused_field_secure(&self) -> Result<bool> {
         unsafe {
-            let system = AXUIElementCreateSystemWide();
-            if system.is_null() {
-                return Ok(false);
-            }
-            let mut focused_value: CFTypeRef = std::ptr::null();
-            let err = AXUIElementCopyAttributeValue(
-                system,
-                attr::focused_ui_element(),
-                &mut focused_value,
-            );
-            CFRelease(system);
-            if err != KAX_ERROR_SUCCESS || focused_value.is_null() {
-                return Ok(false);
-            }
-            let focused: AXUIElementRef = focused_value;
+            let Some(focused) = focused_element() else { return Ok(false) };
 
             // Subrole is the standard way Cocoa text fields signal
             // their security flag. NSSecureTextField sets
@@ -432,6 +452,99 @@ impl FieldAccess for AxFieldAccess {
                 None => Ok(ReplaceOutcome::SelectionActive),
             }
         }
+    }
+}
+
+// ── Dictation: what has the keyboard, and selecting in it ───────────────────
+
+/// The element that has the keyboard, as far as dictation needs to know it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Focus {
+    pub role: String,
+    pub secure: bool,
+    /// Its text can be changed (`AXValue` is settable) — false for labels,
+    /// read-only views and web pages without a field.
+    pub editable: bool,
+}
+
+unsafe fn copy_string(el: AXUIElementRef, name: CFStringRef) -> Option<String> {
+    let v = copy_attr(el, name)?;
+    let s = cf_string_to_rust(v);
+    CFRelease(v);
+    s
+}
+
+/// `None` = nothing focused, or the app doesn't say.
+pub fn focus() -> Option<Focus> {
+    // SAFETY: AX calls on elements we own; every copied object is released.
+    unsafe {
+        let el = focused_element()?;
+        let role = copy_string(el, attr::role()).unwrap_or_default();
+        let secure = copy_string(el, attr::subrole()).as_deref() == Some("AXSecureTextField");
+        let mut settable: Boolean = 0;
+        let ok = AXUIElementIsAttributeSettable(el, attr::value(), &mut settable) == KAX_ERROR_SUCCESS;
+        CFRelease(el);
+        Some(Focus { role, secure, editable: ok && settable != 0 })
+    }
+}
+
+/// Ask the app in front to publish its accessibility tree. Electron apps
+/// (Slack, VS Code, …) keep it off until an assistive app sets this, and
+/// report no focused field until then. Other apps ignore it.
+pub fn wake_accessibility() {
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
+        static kCFBooleanTrue: CFTypeRef;
+    }
+    // SAFETY: as in `focus`.
+    unsafe {
+        let Some(app) = frontmost_pid().map(|p| AXUIElementCreateApplication(p)).filter(|a| !a.is_null()) else { return };
+        let _ = AXUIElementSetAttributeValue(app, attr::manual_accessibility(), kCFBooleanTrue);
+        CFRelease(app);
+    }
+}
+
+/// The text before the cursor of the focused field; `None` when the app
+/// doesn't expose it.
+pub fn text_before_cursor() -> Option<String> {
+    let (el, value, cursor) = AxFieldAccess.read_focused().ok()??;
+    // SAFETY: `read_focused` hands the element over retained.
+    unsafe { CFRelease(el) };
+    Some(value.chars().take(cursor).collect())
+}
+
+/// Select `tail` when it is exactly what stands before the cursor. True only
+/// when the app reports the new selection back.
+pub fn select_before_cursor(tail: &str) -> bool {
+    let Ok(Some((el, value, cursor))) = AxFieldAccess.read_focused() else { return false };
+    let before: String = value.chars().take(cursor).collect();
+    let len = utf16_count(tail) as isize;
+    let end = utf16_count(&before) as isize;
+    // SAFETY: `el` is retained by us until the release below; the CFRange
+    // outlives both calls.
+    unsafe {
+        let mut done = false;
+        if len > 0 && before.ends_with(tail) {
+            let want: CFRange = (end - len, len);
+            let v = AXValueCreate(KAX_VALUE_CFRANGE_TYPE, &want as *const _ as *const c_void);
+            if !v.is_null() {
+                let set = AXUIElementSetAttributeValue(el, attr::selected_text_range(), v) == KAX_ERROR_SUCCESS;
+                CFRelease(v);
+                for _ in 0..12 {
+                    if !set || done {
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                    if let Some(r) = copy_attr(el, attr::selected_text_range()) {
+                        let mut got: CFRange = (0, 0);
+                        done = AXValueGetValue(r, KAX_VALUE_CFRANGE_TYPE, &mut got as *mut _ as *mut c_void) != 0 && got == want;
+                        CFRelease(r);
+                    }
+                }
+            }
+        }
+        CFRelease(el);
+        done
     }
 }
 

@@ -10,6 +10,11 @@
 //! recognition (Shazam windows come from the helper via `Command::Window`)
 //! and the optional ducking of the music.
 //!
+//! The hotkey (`toggle_from_hotkey`) starts the same session with an
+//! [`Insertion`](crate::dictation::Insertion): each finished sentence is typed
+//! at the cursor, or — without an editable field — collected in the overlay
+//! card, where it can be edited and copied.
+//!
 //! The session lives in the backend, so closing the popup never stops it; the
 //! footer shows a REC light and typing `transcribe` reconnects via `status()`.
 
@@ -17,6 +22,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use crate::dictation::{Insertion, Place, Revised};
 use transcribe_protocol::{Command, DedupeMode, Event, Mode, SessionConfig, Source, SourceStatus};
 
 /// Tauri event with the full [`LiveJob`] snapshot after every change.
@@ -58,7 +64,13 @@ pub fn decode_window(pcm_b64: &str) -> Vec<i16> {
 
 /// The session the helper runs for a dictation or song. Nothing of it is
 /// kept: `root` is a private folder deleted at the end. Pure.
-pub fn session_config(source: LiveSource, lang: transcribe_protocol::Lang, cfg: &crate::meeting::MeetingConfig, root: PathBuf) -> SessionConfig {
+pub fn session_config(
+    source: LiveSource,
+    lang: transcribe_protocol::Lang,
+    cfg: &crate::meeting::MeetingConfig,
+    vocabulary: String,
+    root: PathBuf,
+) -> SessionConfig {
     let (mode, sources) = source.session();
     SessionConfig {
         sources,
@@ -70,6 +82,7 @@ pub fn session_config(source: LiveSource, lang: transcribe_protocol::Lang, cfg: 
         dedupe: DedupeMode::Never,
         dedupe_threshold: cfg.dedupe_threshold,
         mode,
+        vocabulary,
     }
 }
 
@@ -187,6 +200,9 @@ pub struct LiveJob {
     pub correcting: bool,
     /// What the correction did, shown under the text.
     pub fix_note: Option<String>,
+    /// Hotkey dictation: where the text goes (`None` = started in the panel,
+    /// or not known yet).
+    pub place: Option<Place>,
     #[serde(skip)]
     last_final_seq: u64,
     #[serde(skip)]
@@ -244,6 +260,7 @@ impl LiveJob {
             result: None,
             correcting: false,
             fix_note: None,
+            place: None,
             last_final_seq: 0,
             partial_seq: 0,
         }
@@ -310,8 +327,7 @@ pub struct LiveDone {
     pub cancelled: bool,
     pub text: String,
     pub error: Option<String>,
-    /// Started by the hotkey: the text goes in at the cursor, not only to
-    /// the clipboard.
+    /// Started by the hotkey: the overlay tells the user how it went.
     #[serde(default)]
     pub insert: bool,
 }
@@ -373,31 +389,29 @@ static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 static JOB: parking_lot::Mutex<Option<LiveJob>> = parking_lot::Mutex::new(None);
 static STOP: AtomicBool = AtomicBool::new(false);
 static CANCEL: AtomicBool = AtomicBool::new(false);
-/// The running dictation came from the hotkey: show the stop pill and insert
-/// the text at the cursor when it ends.
-static INSERT: AtomicBool = AtomicBool::new(false);
 
-/// Does the finished text go in at the cursor? Only for a hotkey dictation
-/// that produced and copied text, and not while our own popup is in front —
-/// the paste would land in its search field. Pure.
-pub fn should_insert(insert: bool, cancelled: bool, copied: bool, popup_visible: bool) -> bool {
-    insert && !cancelled && copied && !popup_visible
-}
-
-/// Hotkey: start a microphone dictation, or stop the running one. A started
-/// one shows the stop pill and inserts its text at the cursor.
+/// Hotkey: start a microphone dictation, or stop the running one. With the
+/// card still open for editing, its text is copied first and a new dictation
+/// starts. Worker thread only (accessibility calls).
 pub fn toggle_from_hotkey(app: &tauri::AppHandle) {
     use crate::i18n::t;
+    use tauri::Manager;
     if is_active() {
         stop();
         return;
     }
-    match start_with(app.clone(), None, LiveSource::Mic, true) {
-        Ok(_) => crate::dictation_overlay::show(app),
-        Err(e) => {
-            let msg = if e == ERR_BUSY { t("trx.live.busy") } else { e };
-            crate::meeting_ui::toast(app, false, t("dict.start_failed"), msg);
-        }
+    crate::dictation_overlay::accept_open_draft(app);
+    let popup_in_front = app
+        .get_webview_window(crate::hotkey::POPUP_LABEL)
+        .is_some_and(|w| w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false));
+    // Before our overlay appears: what has the keyboard now?
+    let insertion = Insertion::begin(popup_in_front);
+    let lang = app.try_state::<crate::db::DbHandle>().map(|db| crate::dictation::lang_setting(&db));
+    crate::dictation_overlay::show(app);
+    if let Err(e) = start_with(app.clone(), lang, LiveSource::Mic, Some(insertion)) {
+        crate::dictation_overlay::close(app);
+        let msg = if e == ERR_BUSY { t("trx.live.busy") } else { e };
+        crate::meeting_ui::toast(app, false, t("dict.start_failed"), msg);
     }
 }
 
@@ -434,18 +448,18 @@ fn update(f: impl FnOnce(&mut LiveJob)) {
 /// Start dictating. Errors with [`ERR_BUSY`] while one (or a file job, or a
 /// meeting) runs, and with a readable sentence when the engine can't start.
 pub fn start(app: tauri::AppHandle, language: Option<String>, source: LiveSource) -> Result<LiveJob, String> {
-    start_with(app, language, source, false)
+    start_with(app, language, source, None)
 }
 
-fn start_with(app: tauri::AppHandle, language: Option<String>, source: LiveSource, insert: bool) -> Result<LiveJob, String> {
+fn start_with(app: tauri::AppHandle, language: Option<String>, source: LiveSource, insertion: Option<Insertion>) -> Result<LiveJob, String> {
     if !crate::transcribe_client::supported() {
         return Err(crate::transcribe::user_error(crate::transcribe_client::ERR_UNSUPPORTED));
     }
     let lang = crate::transcribe::lang_of(language.as_deref())?;
-    let cfg = {
+    let (cfg, vocabulary) = {
         use tauri::Manager;
         app.try_state::<crate::db::DbHandle>()
-            .map(|db| crate::meeting::MeetingConfig::load(&db))
+            .map(|db| (crate::meeting::MeetingConfig::load(&db), crate::dictation::vocabulary(&db)))
             .unwrap_or_default()
     };
     crate::meeting::model_ready(&cfg.model).map_err(|e| crate::transcribe::user_error(&e))?;
@@ -467,12 +481,15 @@ fn start_with(app: tauri::AppHandle, language: Option<String>, source: LiveSourc
     };
     STOP.store(false, Ordering::SeqCst);
     CANCEL.store(false, Ordering::SeqCst);
-    INSERT.store(insert, Ordering::SeqCst);
     publish(&app);
     let id = job.id;
     std::thread::Builder::new()
         .name("ir-transcribe-live".into())
-        .spawn(move || run(app, id, lang, source, cfg))
+        .spawn(move || {
+            let root = private_dir(id);
+            let config = root.map(|dir| session_config(source, lang, &cfg, vocabulary, dir));
+            run(app, id, source, config, insertion)
+        })
         .map_err(|e| format!("transcribe live: {e}"))?;
     Ok(job)
 }
@@ -671,11 +688,12 @@ pub fn step(ev: &Event, source: LiveSource, started: bool) -> Step {
     }
 }
 
-fn run(app: tauri::AppHandle, id: u64, lang: transcribe_protocol::Lang, source: LiveSource, cfg: crate::meeting::MeetingConfig) {
-    let dir = match private_dir(id) {
-        Ok(d) => d,
-        Err(e) => return finish(&app, Some(e), None),
+fn run(app: tauri::AppHandle, id: u64, source: LiveSource, config: Result<SessionConfig, String>, mut insertion: Option<Insertion>) {
+    let config = match config {
+        Ok(c) => c,
+        Err(e) => return finish(&app, Some(e), None, insertion),
     };
+    let dir = config.root.clone();
     let (tx, rx) = std::sync::mpsc::channel::<Event>();
     let tx = parking_lot::Mutex::new(tx);
     let sub = crate::transcribe_client::subscribe(move |ev| {
@@ -687,32 +705,42 @@ fn run(app: tauri::AppHandle, id: u64, lang: transcribe_protocol::Lang, source: 
             let _ = tx.lock().send(ev.clone());
         }
     });
-    let outcome = session(&app, id, lang, source, &cfg, &dir, &rx);
+    let outcome = session(&app, id, source, config, &rx, &mut insertion);
     crate::transcribe_client::unsubscribe(sub);
     restore_output();
     if CANCEL.load(Ordering::SeqCst) {
         update(|j| j.state = LiveState::Cancelled);
-        return finish(&app, None, Some(&dir));
+        return finish(&app, None, Some(&dir), insertion);
     }
-    finish(&app, outcome.err(), Some(&dir));
+    finish(&app, outcome.err(), Some(&dir), insertion);
 }
 
 /// Run one helper session until it is stopped and fully decoded.
 fn session(
     app: &tauri::AppHandle,
     id: u64,
-    lang: transcribe_protocol::Lang,
     source: LiveSource,
-    cfg: &crate::meeting::MeetingConfig,
-    dir: &Path,
+    config: SessionConfig,
     rx: &std::sync::mpsc::Receiver<Event>,
+    insertion: &mut Option<Insertion>,
 ) -> Result<(), String> {
     if duck_wanted(duck_setting(app).as_deref(), source) {
         duck_output(app);
     }
-    crate::transcribe_client::send(&Command::Start(session_config(source, lang, cfg, dir.to_path_buf())))
+    crate::transcribe_client::send(&Command::Start(config))
         .map_err(|e| crate::transcribe::user_error(&e))?;
     tracing::info!("transcribe live: source {source:?}");
+    // The helper starts meanwhile; its events wait in the channel.
+    if let Some(ins) = insertion.as_mut() {
+        let place = ins.resolve();
+        tracing::info!("dictation: text goes to the {place:?}");
+        update(|j| j.place = Some(place));
+        if place == Place::Card {
+            crate::dictation_overlay::show_card(app);
+        }
+        publish(app);
+    }
+    let mut decode_error: Option<String> = None;
 
     let mut started: Option<Instant> = None;
     let mut heard = false;
@@ -733,13 +761,23 @@ fn session(
                         heard = true;
                     }
                     update(|j| j.apply(&ev));
+                    if let (Some(ins), Event::Final { text, .. }) = (insertion.as_mut(), &ev) {
+                        if !is_noise_text(text) && !CANCEL.load(Ordering::SeqCst) {
+                            ins.push(text);
+                        }
+                    }
                 }
                 Step::Fail(e) => {
                     let _ = crate::transcribe_client::send(&Command::Stop);
                     let _ = wait_stopped(rx, Duration::from_secs(10));
                     return Err(crate::transcribe::user_error(&e));
                 }
-                Step::Ended(error) => return error.map_or(Ok(()), |e| Err(crate::transcribe::user_error(&e))),
+                Step::Ended(error) => {
+                    // Nothing came out because the model never answered: say so.
+                    let nothing = status().is_none_or(|j| j.result_text().trim().is_empty());
+                    let error = error.or(decode_error.filter(|_| nothing));
+                    return error.map_or(Ok(()), |e| Err(crate::transcribe::user_error(&e)));
+                }
                 Step::Window(window) => {
                     window_asked = false;
                     if window_has_sound(&window) {
@@ -748,10 +786,19 @@ fn session(
                         spawn_recognize(app.clone(), id, window, recognizing.clone());
                     }
                 }
-                Step::Ignore => {}
+                Step::Ignore => {
+                    if let Event::Warning { code, detail } = &ev {
+                        if code == "decode" {
+                            decode_error = Some(detail.clone());
+                        }
+                    }
+                }
             },
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Err(crate::transcribe_client::ERR_HELPER_DIED.into()),
+        }
+        if let Some(ins) = insertion.as_mut() {
+            ins.tick();
         }
         if let Some(t0) = started {
             let elapsed = t0.elapsed();
@@ -794,6 +841,9 @@ fn session(
             || started.is_some_and(|t| t.elapsed() >= Duration::from_secs(MAX_SECONDS));
         if want_stop && stop_sent.is_none() {
             stop_sent = Some(Instant::now());
+            if let Some(ins) = insertion.as_mut() {
+                ins.stopped();
+            }
             if !CANCEL.load(Ordering::SeqCst) {
                 update(|j| j.state = LiveState::Finalizing);
                 publish(app);
@@ -817,18 +867,30 @@ fn wait_stopped(rx: &std::sync::mpsc::Receiver<Event>, max: Duration) -> bool {
     false
 }
 
+/// Longest wait for the AI correction of a dictation.
+const FIX_WAIT: Duration = Duration::from_secs(30);
+
 /// Run the AI correction on dictated text; the panel shows "correcting"
-/// meanwhile. Any failure keeps the text as heard.
-fn correct_dictation(app: &tauri::AppHandle, text: String, lang: Option<&str>) -> String {
+/// meanwhile. Any failure keeps the text as heard; the second value says why
+/// (not for a provider that was never set up — that is no news each time).
+fn correct_dictation(app: &tauri::AppHandle, text: String, lang: Option<&str>) -> (String, Option<String>) {
     use tauri::Manager;
-    let Some(db) = app.try_state::<crate::db::DbHandle>() else { return text };
+    let Some(db) = app.try_state::<crate::db::DbHandle>() else { return (text, None) };
     let db = db.inner().clone();
     if !crate::transcript_fix::enabled(&db) {
-        return text;
+        return (text, None);
     }
     update(|j| j.correcting = true);
     publish(app);
-    let res = crate::transcript_fix::fix_with_settings(&db, &text, lang);
+    // Somebody waits for this text: a provider that hangs must not hold it.
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (heard, language) = (text.clone(), lang.map(str::to_string));
+    std::thread::spawn(move || {
+        use crate::transcript_fix::{fix_with_settings, Kind};
+        let _ = tx.send(fix_with_settings(&db, &heard, language.as_deref(), Kind::Dictation));
+    });
+    let res = rx.recv_timeout(FIX_WAIT).unwrap_or_else(|_| Err(crate::i18n::t("dict.fix_timeout")));
+    let failed = matches!(&res, Err(e) if e != "transcribe.ai_fix.no_provider");
     let (out, note) = match res {
         Ok(Some((fixed, r))) if r.changed > 0 => (fixed, Some(crate::i18n::t("trx.ai.fixed_live"))),
         Ok(Some((fixed, r))) => (fixed, crate::transcribe::fix_note(Ok(Some(r)))),
@@ -837,21 +899,17 @@ fn correct_dictation(app: &tauri::AppHandle, text: String, lang: Option<&str>) -
     };
     update(|j| {
         j.correcting = false;
-        j.fix_note = note;
+        j.fix_note = note.clone();
     });
-    out
+    (out, note.filter(|_| failed))
 }
 
 /// End of a session: copy the text (unless cancelled), settle the state,
 /// clean up, announce. `error` = the session failed (the text so far is
 /// still copied — dictated words are never lost to a crash).
-fn finish(app: &tauri::AppHandle, error: Option<String>, dir: Option<&Path>) {
+fn finish(app: &tauri::AppHandle, error: Option<String>, dir: Option<&Path>, insertion: Option<Insertion>) {
     tracing::info!("transcribe live: finish (error: {error:?})");
     restore_output();
-    let insert = INSERT.swap(false, Ordering::SeqCst);
-    if insert {
-        crate::dictation_overlay::close(app);
-    }
     if let Some(d) = dir {
         let _ = std::fs::remove_dir_all(d);
     }
@@ -865,12 +923,16 @@ fn finish(app: &tauri::AppHandle, error: Option<String>, dir: Option<&Path>) {
             job.and_then(|j| j.language.clone()),
         )
     };
+    let mut not_corrected = None;
     // Spoken text goes through the AI correction before it is copied; song
     // and room mode copy lyrics or music, which have nothing to "mishear".
     if !cancelled && source == LiveSource::Mic && !text.trim().is_empty() {
-        text = correct_dictation(app, text, language.as_deref());
+        (text, not_corrected) = correct_dictation(app, text, language.as_deref());
     }
-    let copied = !cancelled
+    // A hotkey dictation leaves the clipboard alone (unless its text could
+    // not be put in place, see `deliver`).
+    let copied = insertion.is_none()
+        && !cancelled
         && !text.trim().is_empty()
         && crate::commands::commit_transformed_text(app.clone(), text.clone(), None, None).is_ok();
     update(|j| {
@@ -886,35 +948,100 @@ fn finish(app: &tauri::AppHandle, error: Option<String>, dir: Option<&Path>) {
         }
     });
     publish(app);
-    use tauri::{Emitter, Manager};
-    let popup_visible = app
-        .get_webview_window(crate::hotkey::POPUP_LABEL)
-        .is_some_and(|w| w.is_visible().unwrap_or(false));
-    let will_insert = should_insert(insert, cancelled, copied, popup_visible);
+    use tauri::Emitter;
     let id = status().map(|j| j.id).unwrap_or(0);
     let _ = app.emit(
         LIVE_DONE_EVENT,
-        LiveDone { id, ok: error.is_none() && !cancelled, cancelled, text, error, insert: will_insert },
+        LiveDone {
+            id,
+            ok: error.is_none() && !cancelled,
+            cancelled,
+            text: text.clone(),
+            error: error.clone(),
+            insert: insertion.is_some(),
+        },
     );
-    if will_insert {
-        insert_at_cursor(app);
+    if let Some(ins) = insertion {
+        if cancelled {
+            crate::dictation_overlay::close(app);
+        } else {
+            deliver(app, ins, &text, error.or(not_corrected));
+        }
     }
 }
 
-/// Put the copied text in at the cursor of the app the user dictated into.
-/// A click on the stop pill may have activated us, so hand focus back first
-/// (as the status toast does), wait for the hotkey's modifiers, then press
-/// the paste shortcut — the clipboard already holds the text.
-fn insert_at_cursor(app: &tauri::AppHandle) {
-    let app2 = app.clone();
-    let _ = app.run_on_main_thread(move || crate::status_toast::release_focus(&app2));
-    std::thread::sleep(Duration::from_millis(150));
-    crate::keys::wait_for_modifiers_released();
-    let _ = app.run_on_main_thread(|| {
-        if let Err(e) = crate::paste::send_paste_shortcut() {
-            tracing::warn!("transcribe live: paste at cursor failed: {e:#}");
+/// How a hotkey dictation ends for the user.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ending {
+    /// Nothing was understood.
+    Nothing,
+    /// The text stands at the cursor, corrected where needed.
+    Placed,
+    /// The text stands there as heard; the corrected version is copied.
+    Copied,
+    /// The card opens for editing.
+    Edit,
+}
+
+/// `revised` = what [`Insertion::revise`] did, only asked for text that was
+/// typed completely. Pure.
+pub fn ending(has_text: bool, place: Option<Place>, all_typed: bool, revised: impl FnOnce() -> Revised) -> Ending {
+    if !has_text {
+        Ending::Nothing
+    } else if place != Some(Place::Cursor) || !all_typed {
+        Ending::Edit
+    } else if revised() == Revised::Refused {
+        Ending::Copied
+    } else {
+        Ending::Placed
+    }
+}
+
+fn deliver(app: &tauri::AppHandle, mut ins: Insertion, text: &str, error: Option<String>) {
+    use crate::dictation_overlay as overlay;
+    use crate::i18n::t;
+    use tauri::{Emitter, Manager};
+    // A click on the stop button may have made us the active app.
+    if ins.resolve() == Place::Cursor {
+        let app2 = app.clone();
+        let _ = app.run_on_main_thread(move || crate::status_toast::release_focus(&app2));
+        std::thread::sleep(Duration::from_millis(150));
+        ins.tick();
+    }
+    let all_typed = ins.all_typed();
+    let place = Some(ins.resolve());
+    let end = ending(!text.trim().is_empty(), place, all_typed, || ins.revise(text));
+    tracing::info!("dictation: {end:?}");
+    match end {
+        Ending::Nothing => match &error {
+            Some(e) => overlay::note(app, false, e.clone()),
+            None => overlay::note(app, false, t("trx.live.nothing")),
+        },
+        Ending::Placed => {
+            // Findable in the history, without touching the clipboard.
+            if let Some(db) = app.try_state::<crate::db::DbHandle>() {
+                let clip = crate::models::NewClip {
+                    content_type: crate::models::ContentType::Text,
+                    content_text: text.to_string(),
+                    content_data: text.to_string(),
+                    byte_size: text.len() as i64,
+                };
+                if let Err(e) = crate::db::upsert_clip(&db, &clip) {
+                    tracing::warn!("dictation: history: {e:#}");
+                }
+                let _ = app.emit("clipboard-changed", ());
+            }
+            match &error {
+                Some(e) => overlay::note(app, false, e.clone()),
+                None => overlay::note(app, true, t("dict.note.placed")),
+            }
         }
-    });
+        Ending::Copied => {
+            let ok = crate::commands::commit_transformed_text(app.clone(), text.to_string(), None, None).is_ok();
+            overlay::note(app, ok, t(if ok { "dict.note.copied_fix" } else { "dict.note.copy_failed" }));
+        }
+        Ending::Edit => overlay::edit(app, text, error),
+    }
 }
 
 #[cfg(test)]
@@ -922,26 +1049,26 @@ mod duck_tests {
     use super::*;
 
     #[test]
-    fn only_a_hotkey_dictation_with_copied_text_is_inserted() {
-        assert!(should_insert(true, false, true, false));
-        assert!(!should_insert(false, false, true, false), "panel dictation: clipboard only");
-        assert!(!should_insert(true, true, true, false), "cancelled");
-        assert!(!should_insert(true, false, false, false), "nothing copied");
-        assert!(!should_insert(true, false, true, true), "our popup is in front");
+    fn a_dictation_ends_where_its_text_can_go() {
+        let not_asked = || -> Revised { panic!("nothing typed, nothing to revise") };
+        assert_eq!(ending(false, Some(Place::Cursor), true, not_asked), Ending::Nothing);
+        assert_eq!(ending(true, Some(Place::Card), false, not_asked), Ending::Edit);
+        assert_eq!(ending(true, Some(Place::Cursor), false, not_asked), Ending::Edit, "the app never came back");
+        assert_eq!(ending(true, Some(Place::Cursor), true, || Revised::Same), Ending::Placed);
+        assert_eq!(ending(true, Some(Place::Cursor), true, || Revised::Replaced), Ending::Placed);
+        assert_eq!(ending(true, Some(Place::Cursor), true, || Revised::Refused), Ending::Copied, "no correction is lost");
     }
 
     #[test]
-    fn the_hotkey_path_shows_the_pill_and_finish_removes_it() {
+    fn the_hotkey_looks_at_the_focus_before_its_overlay_appears() {
         let code = include_str!("live_transcribe.rs").split("#[cfg(test)]").next().unwrap().to_string();
         let toggle = &code[code.find("pub fn toggle_from_hotkey").unwrap()..];
         let toggle = &toggle[..toggle.find("\n}\n").unwrap()];
-        assert!(toggle.contains("start_with(app.clone(), None, LiveSource::Mic, true)"));
-        assert!(toggle.contains("dictation_overlay::show"));
-        let finish = &code[code.find("fn finish(").unwrap()..];
-        assert!(finish.contains("INSERT.swap(false"), "the flag is consumed once");
-        assert!(finish.contains("dictation_overlay::close"));
-        // The panel's start never inserts.
-        assert!(code.contains("start_with(app, language, source, false)"));
+        let at = |s: &str| toggle.find(s).unwrap_or_else(|| panic!("{s}"));
+        assert!(at("Insertion::begin") < at("dictation_overlay::show"));
+        assert!(at("dictation::lang_setting") < at("start_with(app.clone(), lang, LiveSource::Mic, Some(insertion))"));
+        // The panel's start never types anywhere.
+        assert!(code.contains("start_with(app, language, source, None)"));
     }
 
     #[test]
@@ -1017,7 +1144,8 @@ mod tests {
         assert_eq!(LiveSource::System.session(), (Mode::Song, vec![Source::Sys]));
         assert_eq!(LiveSource::Room.session(), (Mode::Room, vec![Source::Mic]));
         let cfg = crate::meeting::MeetingConfig::default();
-        let c = session_config(LiveSource::Mic, transcribe_protocol::Lang::De, &cfg, "/tmp/x".into());
+        let c = session_config(LiveSource::Mic, transcribe_protocol::Lang::De, &cfg, "Tauri".into(), "/tmp/x".into());
+        assert_eq!(c.vocabulary, "Tauri");
         assert!(!c.keep_audio, "a dictation never keeps audio");
         assert_eq!(c.dedupe, DedupeMode::Never);
         assert_eq!(c.root, PathBuf::from("/tmp/x"));

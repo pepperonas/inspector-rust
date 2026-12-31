@@ -43,6 +43,7 @@ fn ready_first_errors_keep_it_running_and_eof_ends_it() {
         dedupe: transcribe_protocol::DedupeMode::Auto,
         dedupe_threshold: 0.75,
         mode: transcribe_protocol::Mode::Meeting,
+        vocabulary: String::new(),
     };
     stdin.write_all(encode(&transcribe_protocol::Command::Start(cfg)).as_bytes()).unwrap();
     match next(&mut out) {
@@ -96,6 +97,7 @@ fn live_session_transcribes_say() {
         dedupe: transcribe_protocol::DedupeMode::Auto,
         dedupe_threshold: 0.75,
         mode: transcribe_protocol::Mode::Meeting,
+        vocabulary: String::new(),
     };
     stdin.write_all(encode(&transcribe_protocol::Command::Start(cfg)).as_bytes()).unwrap();
     // Loading the model (Metal) takes a few seconds on the first session.
@@ -283,4 +285,68 @@ fn words_with_an_unknown_model_are_refused() {
     assert!(matches!(next(&mut out), Event::Devices { .. }));
     drop(stdin);
     let _ = child.wait();
+}
+
+/// A dictation in a cold helper: what is said while the model still loads is
+/// in the text (the microphone used to open only after the load).
+/// `cargo test --release -p transcribe-helper --test helper_protocol cold_dictation -- --ignored --nocapture`
+#[test]
+#[ignore = "needs the installed model and audio capture permission"]
+fn cold_dictation_keeps_what_was_said_during_the_load() {
+    let root = tempfile::tempdir().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_ir-transcribe"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let mut out = BufReader::new(child.stdout.take().unwrap());
+    let cfg = transcribe_protocol::SessionConfig {
+        sources: vec![transcribe_protocol::Source::Sys],
+        mic_device: None,
+        model: "large-v3-turbo-q5".into(),
+        lang: transcribe_protocol::Lang::De,
+        root: root.path().to_path_buf(),
+        keep_audio: false,
+        dedupe: transcribe_protocol::DedupeMode::Never,
+        dedupe_threshold: 0.75,
+        mode: transcribe_protocol::Mode::Dictation,
+        vocabulary: "Inspector Rust, Tauri, Kleene Petze.".into(),
+    };
+    let t = Instant::now();
+    stdin.write_all(encode(&transcribe_protocol::Command::Start(cfg)).as_bytes()).unwrap();
+    while !matches!(next(&mut out), Event::SourceState { state: transcribe_protocol::SourceStatus::Running, .. }) {}
+    let running = t.elapsed();
+    eprintln!("recording after {} ms", running.as_millis());
+    let say = std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_millis(300));
+        Command::new("say")
+            .args(["-v", "Anna", "Apfelkuchen steht am Anfang. Danach baue ich die Kleene Petze mit Tauri."])
+            .status()
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(1500));
+    });
+    say.join().unwrap();
+    stdin.write_all(encode(&transcribe_protocol::Command::Stop).as_bytes()).unwrap();
+    let mut text = String::new();
+    loop {
+        match next(&mut out) {
+            Event::Final { text: line, .. } => {
+                eprintln!("{} ms: {line}", t.elapsed().as_millis());
+                text.push_str(&line);
+                text.push(' ');
+            }
+            Event::Stopped { error, .. } => {
+                assert_eq!(error, None);
+                break;
+            }
+            _ => {}
+        }
+    }
+    drop(stdin);
+    let _ = child.wait();
+    assert!(running < Duration::from_secs(3), "the model load delays the recording");
+    assert!(text.contains("Apfelkuchen"), "{text}");
+    assert!(text.contains("Kleene Petze") && text.contains("Tauri"), "{text}");
 }

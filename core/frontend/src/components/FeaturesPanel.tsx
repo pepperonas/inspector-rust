@@ -158,8 +158,13 @@ export function FeaturesPanel() {
           note: t("feat.convert_the_md_files_selected"),
         },
         {
-          name: t("feat.timesheet"),
+          name: t("feat.dictation"),
           trigger: formatHotkey("Ctrl+Shift+T"),
+          note: t("feat.dictation_note"),
+        },
+        {
+          name: t("feat.timesheet"),
+          trigger: formatHotkey("Ctrl+Shift+Alt+H"),
           note: t("feat.open_the_time_tracking_overview"),
         },
         {

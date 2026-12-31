@@ -940,6 +940,15 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
     requiresArg: false,
     platform: ["mac"],
   },
+  {
+    kind: "transcribe",
+    keyword: "ts",
+    syntax: "ts [pfad | link | --start | --stop] [--language de] [--format srt] [--copy]",
+    description: "Alias for transcribe",
+    description_de: "Alias für transcribe",
+    requiresArg: false,
+    platform: ["mac"],
+  },
   // ── Files → PDF ────────────────────────────────────────────────────
   {
     kind: "md2pdf",

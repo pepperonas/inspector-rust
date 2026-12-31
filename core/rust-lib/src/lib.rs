@@ -80,6 +80,7 @@ mod transcribe;
 mod transcribe_out;
 mod tts;
 mod music;
+mod dictation;
 mod dictation_overlay;
 mod live_transcribe;
 mod meeting;
@@ -1167,6 +1168,12 @@ pub fn run(context: tauri::Context<Wry>) {
             commands::adb_wifi_disconnect,
             transcript_fix::transcript_fix_status,
             transcript_fix::set_transcript_fix,
+            dictation::dictation_config,
+            dictation::set_dictation_config,
+            dictation_overlay::dictation_overlay_view,
+            dictation_overlay::dictation_overlay_draft,
+            dictation_overlay::dictation_overlay_accept,
+            dictation_overlay::dictation_overlay_discard,
             adb::ipc::adb_overview,
             adb::tools_ipc::adb_controls,
             adb::tools_ipc::adb_control_set,

@@ -187,6 +187,7 @@ impl MeetingConfig {
             dedupe: self.dedupe,
             dedupe_threshold: self.dedupe_threshold,
             mode,
+            vocabulary: String::new(),
         }
     }
 }

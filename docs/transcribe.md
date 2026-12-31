@@ -126,19 +126,72 @@ microphone lowers the system output to 10 % and restores it afterwards (not if
 you changed the volume meanwhile). Off by default: the music is never touched
 unless you ask for it, and never in song mode.
 
-## Dictation by hotkey (v0.303.0)
+## Dictation by hotkey (⌃⇧T, v0.305.0)
 
-Press **⌃⇧⌥D** (rebind in Settings → Global shortcuts → "Start / stop dictation") in any app. The popup stays closed; a small pill appears at the bottom centre of the screen under the pointer with the input level, the recorded time and a stop button. It never takes the focus, so you keep typing where you were, and it is click-through except while the pointer is over it.
+Press **⌃⇧T** in any app and talk; press it again (or click the stop button) to
+end. Rebind it in Settings → Global shortcuts → "Start / stop dictation". The
+popup stays closed.
 
-Stop with the button or the same keys again. The text is recognised (and corrected by the AI, as any dictation), copied, and then inserted at the cursor of the app you were in: Inspector Rust hands the focus back (a click on the pill may have taken it), waits until the hotkey's modifier keys are up and presses the paste shortcut. It is not inserted when the dictation was cancelled, produced no text, or while the Inspector Rust popup is in front (the text would land in its search field) — the clipboard still holds it then.
+**With a text field in focus** each finished sentence is typed at the cursor as
+soon as it is recognised (about a second after a pause of 0.8 s, at the latest
+after 15 s of talking). The words still being spoken show in a pill at the
+bottom of the screen — they change with every pass, so they are never typed.
+After the stop the AI corrects the whole text in context and the changed part
+is replaced in place. The clipboard stays yours; the text is in the history.
 
-A dictation started from the `transcribe --start` command keeps the old behaviour: clipboard only, no pill. macOS on Apple Silicon only, like all transcription.
+**Without a text field** (or in a password field, or without the Accessibility
+permission) the same window becomes a card that collects the text. After the
+stop it is an editor: **⌘↩** copies the text, **Esc** closes it. ⌃⇧T while it is
+open copies the text and starts the next dictation.
+
+| Situation | What happens |
+|---|---|
+| You switch to another app while talking | The text waits and goes in when you are back; if you don't come back, the editor opens |
+| You type or click before the correction arrives | The text stays as typed, the corrected version is copied and the pill says so |
+| The field changed the text itself (autocorrect) | the same |
+| Nothing was understood | The pill says so, nothing is typed |
+
+**Why the correction is careful.** Replacing text means deleting characters in
+another app's window. `dictation::Insertion::revise` only does it when no key or
+click came since the text went in (`InputWatch`), the same app is in front, and
+— where the app shows its text — exactly our text stands before the cursor.
+Terminals show the screen, not the input, so there only the first two count and
+the change is made with the backspace key (at most 800 characters).
+
+**How the field is found.** `text_field::macos::focus` asks the system, then the
+app in front. Electron apps keep their accessibility tree off until asked
+(`AXManualAccessibility`); the dictation asks and looks again for 0.6 s.
+`cargo test -p inspector-rust-core --lib dictation_focus_live -- --ignored --nocapture`
+prints what the app in front reports; `dictation_types_live` types into a
+TextEdit document and corrects it there.
+
+**Settings → Dictation:** the language (German by default, English, automatic)
+and **your vocabulary** — names and terms, separated by commas. They go to
+Whisper as context (the first 400 characters) and to the AI correction.
+
+### Which model
+
+Measured 2026-12-31 with the engine's own decode on 70 recorded German
+sentences (FLEURS, 870 s of speech), word error rate:
+
+| Model | Errors |
+|---|---|
+| large-v3-turbo q5 (used) | 5.1 % |
+| large-v3-turbo-german q5 | 5.2 % |
+| large-v3 q5 (twice the size) | 5.6 % |
+
+So a bigger or German-only model brings nothing; many of the remaining errors
+are foreign names, which is what the vocabulary is for. Repeat it with
+`cargo run --release -p transcribe-core --example wer -- <model.bin> <clips.tsv>`.
+
+A dictation started with `transcribe --start` keeps its behaviour: preview in
+the popup, then clipboard. macOS on Apple Silicon only, like all transcription.
 
 ## AI correction (v0.285.0)
 
 Whisper mishears names, technical terms and words that sound alike. With an
-AI provider set up under **Settings → AI** (the same key the AI tasks use,
-or the local Claude Code), every finished transcript goes through the model
+AI provider set up under **Settings → AI** (the same key the AI tasks use) or,
+without one, the installed Claude Code, every finished transcript goes through the model
 once — from the `transcribe` command, from the Finder's **Services** menu and
 from dictation (`transcribe --start`). The model fixes what was evidently
 misheard, judged from the context, plus punctuation and capitalisation. It
@@ -147,7 +200,8 @@ doesn't summarise, reorder or add anything.
 - **Files:** the corrected text is written to `<name>.txt`; the text as heard
   stays next to it as `<name>.raw.txt` (only when something changed). The row
   in the panel says "AI is correcting…" and afterwards what happened.
-- **Dictation:** corrected before it is copied. Song and room mode
+- **Dictation:** corrected before it is copied, or in place at the cursor (see
+  *Dictation by hotkey*). Hesitation sounds and stumbles go too. Song and room mode
   (`--song`, `--room`) are not corrected — that text is lyrics.
 - **Safety net:** long texts go in chunks of about 6000 characters, each with
   the end of the previous one as context. An answer that is much shorter or

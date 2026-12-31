@@ -155,7 +155,9 @@ open copies the text and starts the next dictation.
 another app's window. `dictation::Insertion::revise` only does it when no key or
 click came since the text went in (`InputWatch`), the same app is in front, and
 — where the app shows its text — exactly our text stands before the cursor.
-Terminals show the screen, not the input, so there only the first two count and
+Typed text is always one line (`one_line`): a line break would run a command
+in a terminal or send a chat message. The app in front is checked again before
+every key event. Terminals show the screen, not the input, so there only the first two count and
 the change is made with the backspace key (at most 800 characters).
 
 **How the field is found.** `text_field::macos::focus` asks the system, then the
@@ -190,8 +192,8 @@ the popup, then clipboard. macOS on Apple Silicon only, like all transcription.
 ## AI correction (v0.285.0)
 
 Whisper mishears names, technical terms and words that sound alike. With an
-AI provider set up under **Settings → AI** (the same key the AI tasks use) or,
-without one, the installed Claude Code, every finished transcript goes through the model
+AI provider set up under **Settings → AI** (the same choice the AI tasks use; without an
+API key pick the installed Claude Code there), every finished transcript goes through the model
 once — from the `transcribe` command, from the Finder's **Services** menu and
 from dictation (`transcribe --start`). The model fixes what was evidently
 misheard, judged from the context, plus punctuation and capitalisation. It

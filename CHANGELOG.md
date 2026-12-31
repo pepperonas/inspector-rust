@@ -16,7 +16,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ### Changed
 - Dictation by hotkey is now ⌃⇧T (was ⌃⇧⌥D). The Timesheet moved to ⌃⇧⌥H. Bindings you set yourself stay.
 - Dictation always listens for German unless set otherwise, instead of guessing between German and English, and waits a little longer at a pause before it closes a sentence.
-- Without an API key, the AI correction uses the installed Claude Code; before, it was skipped. Claude Code now runs without plugins and personal settings for it: about 2 s instead of 11 s for a short text.
+- With Claude Code as the AI provider, a correction takes about 2 s instead of 11 s for a short text: it runs without plugins and personal settings.
 - The correction refuses an answer to the text (a dictated question or instruction) and keeps the original.
 
 ### Fixed

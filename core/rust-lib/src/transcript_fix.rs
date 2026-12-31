@@ -33,8 +33,9 @@ pub fn enabled(db: &DbHandle) -> bool {
     settings::get(db, KEY_ENABLED).ok().flatten().as_deref() != Some("0")
 }
 
-/// The provider to use, or why there is none: the AI tasks' choice, else a
-/// local Claude Code — with no key stored the correction otherwise never ran.
+/// The provider to use, or why there is none. Same choice as the AI tasks —
+/// never a substitute for it: the text leaves the Mac, so where to is the
+/// user's decision.
 pub fn provider(db: &DbHandle) -> Result<(ProviderId, String), String> {
     let cfg = crate::ai_tasks::get_config(db);
     let p = cfg.provider;
@@ -42,17 +43,10 @@ pub fn provider(db: &DbHandle) -> Result<(ProviderId, String), String> {
         ProviderId::ClaudeCli => crate::ai_tasks::provider::claude_binary().is_some(),
         _ => crate::ai_tasks::provider::get_key(p).is_some(),
     };
-    pick_provider(p, ready, crate::ai_tasks::provider::claude_binary().is_some())
-        .map(|p| (p, cfg.model_for(p)))
-        .ok_or_else(|| "transcribe.ai_fix.no_provider".into())
-}
-
-fn pick_provider(chosen: ProviderId, ready: bool, claude_installed: bool) -> Option<ProviderId> {
-    if ready {
-        Some(chosen)
-    } else {
-        claude_installed.then_some(ProviderId::ClaudeCli)
+    if !ready {
+        return Err("transcribe.ai_fix.no_provider".into());
     }
+    Ok((p, cfg.model_for(p)))
 }
 
 /// What the text is, which decides how freely it may be corrected.
@@ -92,11 +86,12 @@ pub fn keeps_words(original: &str, fixed: &str) -> bool {
     };
     let a = words(original);
     let mut b = words(fixed);
-    if a.len() < 5 {
+    // One word can be the misheard one.
+    if a.len() < 2 {
         return true;
     }
     let kept = a.iter().filter(|w| b.iter().position(|x| x == *w).map(|i| b.swap_remove(i)).is_some()).count();
-    kept * 10 >= a.len() * 6
+    if a.len() == 2 { kept >= 1 } else { kept * 10 >= a.len() * 6 }
 }
 
 /// What the model is told. `lang` = the language Whisper detected ("de"/"en").
@@ -337,7 +332,7 @@ pub fn transcript_fix_status(db: tauri::State<'_, DbHandle>) -> FixStatus {
     FixStatus {
         enabled: enabled(&db),
         ready: provider(&db).is_ok(),
-        provider: provider(&db).map_or(cfg.provider, |(p, _)| p).label().to_string(),
+        provider: cfg.provider.label().to_string(),
     }
 }
 
@@ -446,18 +441,12 @@ mod tests {
     }
 
     #[test]
-    fn without_a_key_the_local_claude_corrects() {
-        assert_eq!(pick_provider(ProviderId::Anthropic, true, true), Some(ProviderId::Anthropic));
-        assert_eq!(pick_provider(ProviderId::Anthropic, false, true), Some(ProviderId::ClaudeCli));
-        assert_eq!(pick_provider(ProviderId::Gemini, false, false), None);
-    }
-
-    #[test]
     fn an_answer_to_the_text_is_not_a_correction() {
         let asked = "Schreib mir bitte eine kurze Funktion, die zwei Zahlen addiert und das Ergebnis zurückgibt.";
         let answer = "Gerne! Hier kommt der Code: fn add(a: i32, b: i32) -> i32 { a + b }. Sag Bescheid, wenn etwas fehlt.";
         assert!(plausible(asked, answer), "the length alone doesn't tell");
         assert!(!keeps_words(asked, answer));
+        assert!(!keeps_words("Wie spät ist es?", "Es ist zehn Uhr.") && keeps_words("Rast nutzen", "Rust nutzen"));
         assert!(keeps_words(asked, &asked.replace("Funktion", "Methode")));
         let (out, r) = fix_text(asked, Some("de"), Kind::Dictation, "", |_, _| Ok(answer.into())).unwrap();
         assert_eq!((out.as_str(), r.rejected), (asked, 1));

@@ -5273,7 +5273,7 @@
   "set.dict.vocab": "Your vocabulary",
   "set.dict.vocab_ph": "Inspector Rust, Tauri, Kleene Petze, Claude Code",
   "set.dict.vocab_hint": "Names and technical terms you say often, separated by commas. Speech recognition and the AI correction then spell them right. Most important first: speech recognition reads the first 400 characters.",
-  "set.dict.fix_hint": "Turn the AI correction on and off under **Settings → AI**. Without an API key it uses the installed Claude Code.",
+  "set.dict.fix_hint": "Turn the AI correction on and off under **Settings → AI**. Without an API key you can choose the installed Claude Code there.",
   "dict.overlay.stop": "Stop dictation",
   "meeting.recovered_title": "{n} transcription(s) were interrupted",
   "meeting.recovered_sub": "Saved up to {time} — the rest of the last segment is missing",

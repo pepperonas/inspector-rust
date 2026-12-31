@@ -132,6 +132,18 @@ pub fn spaced(before: Option<char>, piece: &str) -> String {
     }
 }
 
+/// One line of plain text. A line break typed into a terminal runs the
+/// command, in a chat it sends the message — and the corrected text comes from
+/// a language model. Every control and line-separator character becomes a
+/// space. Pure.
+pub fn one_line(text: &str) -> String {
+    text.split(|c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// The smallest change from `old` to `new` at the end: what to delete before
 /// the cursor and what to type then. Pure.
 pub fn end_edit<'a>(old: &'a str, new: &'a str) -> (&'a str, &'a str) {
@@ -266,7 +278,7 @@ impl Insertion {
             return;
         }
         let gap = if self.held.is_empty() { "" } else { " " };
-        self.held = format!("{}{gap}{}", self.held, piece.trim());
+        self.held = format!("{}{gap}{}", self.held, one_line(piece));
         self.flush();
     }
 
@@ -288,6 +300,18 @@ impl Insertion {
         self.app.is_some() && platform::front_app() == self.app && platform::place(self.app.as_deref()) == Some(Place::Cursor)
     }
 
+    /// Type while the target stays in front; returns the bytes typed.
+    fn type_here(&self, text: &str) -> usize {
+        if !self.can_type() {
+            return 0;
+        }
+        platform::type_text(text, &|| platform::front_app() == self.app)
+    }
+
+    fn erase_here(&self, count: usize) -> bool {
+        self.can_type() && platform::backspace(count, &|| platform::front_app() == self.app)
+    }
+
     fn flush(&mut self) {
         if self.held.is_empty() || self.place != Some(Place::Cursor) || !self.can_type() {
             return;
@@ -302,17 +326,17 @@ impl Insertion {
         };
         let text = spaced(before, &self.held);
         crate::keys::wait_for_modifiers_released();
-        if platform::type_text(&text) {
-            self.typed.push_str(&text);
-            self.held.clear();
-        }
+        let done = self.type_here(&text);
+        self.typed.push_str(&text[..done]);
+        // Interrupted: the rest waits until the app is back.
+        self.held = text[done..].trim_start().to_string();
     }
 
     /// Put the corrected text in place of what was typed.
     pub fn revise(&mut self, corrected: &str) -> Revised {
         self.tick();
         let lead: String = self.typed.chars().take_while(|c| c.is_whitespace()).collect();
-        let new = format!("{lead}{}", corrected.trim());
+        let new = format!("{lead}{}", one_line(corrected));
         if new == self.typed {
             return Revised::Same;
         }
@@ -332,16 +356,16 @@ impl Insertion {
             }
         }
         let cleared = if selected && ins.is_empty() {
-            platform::backspace(1)
+            self.erase_here(1)
         } else if selected || del.is_empty() {
             true
         } else {
-            backspaceable(del) && platform::backspace(del.chars().count())
+            backspaceable(del) && self.erase_here(del.chars().count())
         };
         if !cleared {
             return Revised::Refused;
         }
-        if !ins.is_empty() && !platform::type_text(ins) {
+        if self.type_here(ins) != ins.len() {
             return Revised::Refused;
         }
         self.typed = new;
@@ -427,20 +451,24 @@ mod platform {
         true
     }
 
-    pub fn type_text(text: &str) -> bool {
+    /// `still_there` is asked before every key event: switching apps in the
+    /// middle must not send the rest into the next one.
+    pub fn type_text(text: &str, still_there: &dyn Fn() -> bool) -> usize {
+        let mut done = 0;
         for chunk in key_chunks(text) {
-            if !key(0, Some(&chunk)) {
-                return false;
+            if !still_there() || !key(0, Some(&chunk)) {
+                break;
             }
+            done += String::from_utf16_lossy(&chunk).len();
             // Some apps drop events that arrive faster than they read them.
             std::thread::sleep(Duration::from_millis(4));
         }
-        true
+        done
     }
 
-    pub fn backspace(count: usize) -> bool {
+    pub fn backspace(count: usize, still_there: &dyn Fn() -> bool) -> bool {
         for _ in 0..count {
-            if !key(KEY_BACKSPACE, None) {
+            if !still_there() || !key(KEY_BACKSPACE, None) {
                 return false;
             }
             std::thread::sleep(Duration::from_millis(2));
@@ -469,10 +497,10 @@ mod platform {
     pub fn input_age_ms() -> Option<u64> {
         None
     }
-    pub fn type_text(_: &str) -> bool {
-        false
+    pub fn type_text(_: &str, _: &dyn Fn() -> bool) -> usize {
+        0
     }
-    pub fn backspace(_: usize) -> bool {
+    pub fn backspace(_: usize, _: &dyn Fn() -> bool) -> bool {
         false
     }
 }
@@ -539,6 +567,17 @@ mod tests {
         assert_eq!(spaced(Some('\n'), "Hallo"), "Hallo");
         assert_eq!(spaced(Some('('), "Hallo"), "Hallo");
         assert_eq!(spaced(Some('„'), "Hallo"), "Hallo");
+    }
+
+    #[test]
+    fn typed_text_never_carries_a_line_break_or_control_key() {
+        assert_eq!(one_line("rm -rf x\n"), "rm -rf x");
+        assert_eq!(one_line("Eins.\r\nZwei.\tDrei.\u{2028}Vier.\u{1b}[A \u{85}x"), "Eins. Zwei. Drei. Vier. [A x");
+        assert_eq!(one_line("  ganz normal, 3 €  "), "ganz normal, 3 €");
+        let src = include_str!("dictation.rs");
+        let code = &src[..src.find("#[cfg(test)]").unwrap()];
+        assert!(code.contains("one_line(piece)") && code.contains("one_line(corrected)"), "both ways in are cleaned");
+        assert_eq!(code.matches("platform::type_text(").count(), 1, "only type_here types, and it checks the target");
     }
 
     #[test]

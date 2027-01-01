@@ -53,7 +53,7 @@ interface Section {
 }
 
 
-export function FeaturesPanel() {
+export function FeaturesPanel({ onTryCommand }: { onTryCommand?: (cmd: string) => void } = {}) {
   useT();
   const [popupHotkey, setPopupHotkey] = useState("Ctrl+Space");
   const [historyHotkey, setHistoryHotkey] = useState("");
@@ -283,11 +283,17 @@ export function FeaturesPanel() {
             <div className="overflow-hidden rounded border border-[var(--color-border)]">
               <table className="w-full border-collapse text-[12px]">
                 <tbody>
-                  {sec.rows.map((row, i) => (
+                  {sec.rows.map((row, i) => {
+                    const clickable = Boolean(onTryCommand && row.typed && row.trigger);
+                    const cmdText = row.trigger.split(/[\s/,|]/)[0]?.trim() ?? "";
+                    return (
                     <tr
                       key={row.name + i}
+                      onClick={clickable && cmdText ? () => onTryCommand?.(cmdText) : undefined}
+                      title={clickable ? t("feat.try_hint") : undefined}
                       className={
                         "align-top " +
+                        (clickable ? "cursor-pointer hover:bg-[var(--color-accent)]/10 " : "") +
                         (i % 2 === 0
                           ? "bg-[var(--color-bg)]"
                           : "bg-[var(--color-surface)]")
@@ -303,7 +309,8 @@ export function FeaturesPanel() {
                         <InlineMd text={row.note ?? ""} />
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

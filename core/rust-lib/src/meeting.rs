@@ -378,6 +378,30 @@ fn on_event(ev: &Event) {
         return;
     }
     let was_running = is_running();
+    // Fast path for high-frequency `Event::Level` (~20-50 Hz): apply in-place
+    // under the lock and skip cloning the entire `MeetingState` (up to 200
+    // transcript lines) when the 100 ms emit window hasn't elapsed yet.
+    if matches!(ev, Event::Level { .. }) {
+        let should_emit = {
+            let mut last = LAST_EMIT.lock();
+            if last.is_some_and(|t| t.elapsed() < Duration::from_millis(100)) {
+                false
+            } else {
+                *last = Some(Instant::now());
+                true
+            }
+        };
+        let cloned = {
+            let mut g = STATE.lock();
+            let s = g.get_or_insert_with(MeetingState::default);
+            s.apply(ev, now_ms());
+            if should_emit { Some(s.clone()) } else { None }
+        };
+        if let (Some(app), Some(state)) = (APP.get(), cloned) {
+            let _ = app.emit(EVENT_CHANGED, &state);
+        }
+        return;
+    }
     let state = update(|s| s.apply(ev, now_ms()));
     let Some(app) = APP.get() else { return };
     match ev {
@@ -392,8 +416,7 @@ fn on_event(ev: &Event) {
         }
         _ => {}
     }
-    let force = !matches!(ev, Event::Level { .. });
-    emit_changed(app, &state, force);
+    emit_changed(app, &state, true);
     if was_running && !state.running {
         crate::meeting_ui::on_session_end(app, &state);
     }

@@ -368,8 +368,14 @@ pub fn run(context: tauri::Context<Wry>) {
             app.manage(record::session::RecordState::default());
             // A take still marked `recording` was cut off by a crash/quit.
             {
-                let root = record::RecordConfig::load(&db_handle).root();
-                record::session::mark_interrupted(&root);
+                let db_clone = db_handle.clone();
+                std::thread::Builder::new()
+                    .name("ir-record-recover".into())
+                    .spawn(move || {
+                        let root = record::RecordConfig::load(&db_clone).root();
+                        record::session::mark_interrupted(&root);
+                    })
+                    .ok();
             }
             app.manage(color_loupe::LoupeState::default());
             app.manage(adb::AdbRecordState::default());
@@ -395,9 +401,12 @@ pub fn run(context: tauri::Context<Wry>) {
             // (music/messengers/streaming/… excluded from slots + exports).
             tracking::seed_private_apps(&db_handle);
             app.manage(commands::AudioSwapState::default());
-            // Reap any caffeinate orphaned by a pre-v0.78.0 crash/reinstall so
-            // a stale keep-awake assertion can't outlive the app that set it.
-            wakelock::cleanup_orphans();
+            // Reap any caffeinate orphaned by a pre-v0.78.0 crash/reinstall off
+            // the main thread so startup doesn't pay two full sysinfo scans.
+            std::thread::Builder::new()
+                .name("ir-wakelock-reap".into())
+                .spawn(wakelock::cleanup_orphans)
+                .ok();
             app.manage(timer::TimerRegistry::default());
             // Timers/alarms are stored in the DB and survive a restart; one
             // scheduler fires them against the wall clock.
@@ -1063,6 +1072,7 @@ pub fn run(context: tauri::Context<Wry>) {
             commands::transcribe_cancel,
             commands::show_status_toast,
             commands::get_finder_automation_status,
+            commands::get_pasteboard_access_denied,
             commands::open_finder_automation_settings,
             commands::open_full_disk_access_settings,
             commands::force_reset_finder_automation_grant,

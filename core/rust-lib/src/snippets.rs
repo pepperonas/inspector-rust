@@ -89,7 +89,7 @@ pub fn init_table(db: &DbHandle) -> Result<()> {
             updated_at   INTEGER NOT NULL,
             version      INTEGER NOT NULL DEFAULT 1
         );
-        CREATE INDEX IF NOT EXISTS idx_snippets_abbr ON snippets(abbreviation);
+        DROP INDEX IF EXISTS idx_snippets_abbr;
         CREATE TABLE IF NOT EXISTS snippet_categories (
             id         INTEGER PRIMARY KEY AUTOINCREMENT,
             name       TEXT    NOT NULL UNIQUE,
@@ -166,11 +166,21 @@ pub fn list_all_cached(db: &DbHandle) -> Result<Arc<Vec<Snippet>>> {
 }
 
 pub fn list_all(db: &DbHandle) -> Result<Vec<Snippet>> {
-    let conn = db.lock();
-    let sql = format!("SELECT {SNIPPET_COLS} {SNIPPET_FROM} ORDER BY s.abbreviation ASC");
-    let mut stmt = conn.prepare(&sql)?;
-    let rows = stmt.query_map([], row_to_snippet)?;
-    rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+    // Release `db.lock()` BEFORE AES-256-GCM decryption so snippet reads never
+    // stall clipboard writes or tracking heartbeats.
+    let mut rows = {
+        let conn = db.lock();
+        let sql = format!("SELECT {SNIPPET_COLS} {SNIPPET_FROM} ORDER BY s.abbreviation ASC");
+        let mut stmt = conn.prepare(&sql)?;
+        let collected = stmt
+            .query_map([], row_to_snippet_raw)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        collected
+    };
+    for s in &mut rows {
+        s.body = crate::crypto::decrypt(&s.body);
+    }
+    Ok(rows)
 }
 
 /// How many snippets exist and how much on-disk space they occupy. Bytes are
@@ -798,18 +808,23 @@ pub fn import_from_json_into(
     Ok(result)
 }
 
-fn row_to_snippet(row: &rusqlite::Row<'_>) -> rusqlite::Result<Snippet> {
-    let raw_body: String = row.get(3)?;
+fn row_to_snippet_raw(row: &rusqlite::Row<'_>) -> rusqlite::Result<Snippet> {
     Ok(Snippet {
         id: row.get(0)?,
         abbreviation: row.get(1)?,
         title: row.get(2)?,
-        body: crate::crypto::decrypt(&raw_body),
+        body: row.get(3)?,
         created_at: row.get(4)?,
         updated_at: row.get(5)?,
         category: row.get(6)?,
         version: row.get(7)?,
     })
+}
+
+fn row_to_snippet(row: &rusqlite::Row<'_>) -> rusqlite::Result<Snippet> {
+    let mut s = row_to_snippet_raw(row)?;
+    s.body = crate::crypto::decrypt(&s.body);
+    Ok(s)
 }
 
 #[cfg(test)]

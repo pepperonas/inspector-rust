@@ -1,3 +1,4 @@
+import "./DiskPanel.css";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { fromSearch, hitKey, isTyping, withMod } from "../lib/panel-keys";
 import {

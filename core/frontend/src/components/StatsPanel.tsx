@@ -1,3 +1,4 @@
+import "./StatsPanel.css";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,

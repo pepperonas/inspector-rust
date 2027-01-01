@@ -183,11 +183,25 @@ fn fmt(v: f64) -> String {
     if s.is_empty() || s == "-" { "0".into() } else { s.to_string() }
 }
 
-/// The trimmed-output path: `<stem>-trim.<ext>`. Lossless keeps the source
-/// container; a re-encode normalises to mp4 (video) / m4a (audio).
+/// The trimmed-output path: `<stem>-trim.<ext>`, or `<stem>-audio.m4a` when
+/// extracting audio only from a video. Lossless keeps the source container;
+/// a re-encode normalises to mp4 (video) / m4a (audio).
+#[cfg(test)]
 pub fn output_path_for(input: &Path, lossless: bool, is_video: bool) -> PathBuf {
+    output_path_for_mode(input, lossless, is_video, false)
+}
+
+pub fn output_path_for_mode(
+    input: &Path,
+    lossless: bool,
+    is_video: bool,
+    audio_only: bool,
+) -> PathBuf {
     let stem = input.file_stem().and_then(|s| s.to_str()).unwrap_or("clip");
     let parent = input.parent().unwrap_or_else(|| Path::new("."));
+    if audio_only {
+        return parent.join(format!("{stem}-audio.m4a"));
+    }
     let ext = if lossless {
         input.extension().and_then(|e| e.to_str()).unwrap_or("mp4").to_string()
     } else if is_video {
@@ -204,6 +218,7 @@ pub fn output_path_for(input: &Path, lossless: bool, is_video: bool) -> PathBuf 
 ///   cut snaps to the nearest keyframe so the start can be up to ~1 s early).
 /// * otherwise → output-side seek + re-encode (frame-accurate, slower). Video is
 ///   `libx264`; audio is AAC 256 k. Pure.
+#[cfg(test)]
 pub fn build_trim_args(
     input: &str,
     start_s: f64,
@@ -212,11 +227,33 @@ pub fn build_trim_args(
     is_video: bool,
     out: &str,
 ) -> Vec<String> {
+    build_trim_args_mode(input, start_s, end_s, lossless, is_video, false, out)
+}
+
+pub fn build_trim_args_mode(
+    input: &str,
+    start_s: f64,
+    end_s: f64,
+    lossless: bool,
+    is_video: bool,
+    audio_only: bool,
+    out: &str,
+) -> Vec<String> {
     let mut a: Vec<String> = vec!["-y".into(), "-hide_banner".into()];
     let start = fmt(start_s.max(0.0));
     let end = fmt(end_s.max(0.0));
 
-    if lossless {
+    if audio_only {
+        // Strip video and encode the selected audio range as AAC 256k (.m4a).
+        a.extend([
+            "-i".into(), input.into(),
+            "-ss".into(), start,
+            "-to".into(), end,
+            "-vn".into(),
+            "-c:a".into(), "aac".into(),
+            "-b:a".into(), "256k".into(),
+        ]);
+    } else if lossless {
         // Seek before -i (fast); -c copy keeps both streams as-is.
         a.extend(["-ss".into(), start, "-to".into(), end, "-i".into(), input.into()]);
         a.extend(["-c".into(), "copy".into()]);
@@ -248,19 +285,33 @@ pub fn has_video_stream(file: &Path) -> bool {
 }
 
 /// Trim `input` to `[start, end]`, writing the sibling output. Returns its path.
+#[allow(dead_code)]
 pub fn apply_trim(input: &Path, start_s: f64, end_s: f64, lossless: bool) -> Result<PathBuf, String> {
+    apply_trim_with_mode(input, start_s, end_s, lossless, false)
+}
+
+/// Trim `input` to `[start, end]`, optionally extracting only the audio track
+/// (`audio_only = true` → `<stem>-audio.m4a`).
+pub fn apply_trim_with_mode(
+    input: &Path,
+    start_s: f64,
+    end_s: f64,
+    lossless: bool,
+    audio_only: bool,
+) -> Result<PathBuf, String> {
     let ffmpeg = crate::ffmpeg_util::ffmpeg_path().ok_or_else(|| ERR_NO_FFMPEG.to_string())?;
     if end_s <= start_s {
         return Err("end must be after start".into());
     }
-    let is_video = has_video_stream(input);
-    let out = output_path_for(input, lossless, is_video);
-    let args = build_trim_args(
+    let is_video = if audio_only { false } else { has_video_stream(input) };
+    let out = output_path_for_mode(input, lossless, is_video, audio_only);
+    let args = build_trim_args_mode(
         &input.to_string_lossy(),
         start_s,
         end_s,
         lossless,
         is_video,
+        audio_only,
         &out.to_string_lossy(),
     );
     let result = Command::new(&ffmpeg).args(&args).output().map_err(|e| format!("ffmpeg: {e}"))?;
@@ -466,5 +517,28 @@ mod tests {
         assert!((peaks[1] - 0.25).abs() < 1e-3);
         assert!((peaks[2] - 0.5).abs() < 1e-3);
         assert!((peaks[3] - 1.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn audio_only_mode_strips_video_and_writes_m4a_sibling() {
+        let out = output_path_for_mode(Path::new("/v/talk.mov"), true, true, true);
+        assert_eq!(out, PathBuf::from("/v/talk-audio.m4a"));
+
+        let args = build_trim_args_mode(
+            "/v/talk.mov",
+            12.5,
+            45.0,
+            true,
+            true,
+            true,
+            "/v/talk-audio.m4a",
+        );
+        let j = args.join(" ");
+        assert!(j.contains("-i /v/talk.mov -ss 12.5 -to 45"), "got: {j}");
+        assert!(j.contains("-vn"), "audio_only must strip video with -vn");
+        assert!(j.contains("-c:a aac"), "audio_only encodes to AAC");
+        assert!(!j.contains("-c:v"), "audio_only must not set a video codec");
+        assert!(!j.contains("-c copy"), "audio_only must not stream-copy video");
+        assert_eq!(args.last().unwrap(), "/v/talk-audio.m4a");
     }
 }

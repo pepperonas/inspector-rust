@@ -1,5 +1,5 @@
 import { activeTranscription, appVersion, revealPath, setAudioOutput, setBoomConfig } from "./lib/ipc";
-import { clipRow } from "./lib/stable";
+import { clipRow, Lru } from "./lib/stable";
 import { resumeQuery } from "./lib/meeting";
 import { useAudioRoute } from "./hooks/useAudioRoute";
 import { audioRouteView } from "./lib/audio-route";
@@ -33,6 +33,8 @@ import { useTauriEvent } from "./hooks/useTauriEvent";
 const FeaturesPanel = lazy(() => import("./components/FeaturesPanel").then((m) => ({ default: m.FeaturesPanel })));
 const TimesheetPanel = lazy(() => import("./components/TimesheetPanel").then((m) => ({ default: m.TimesheetPanel })));
 import { Footer } from "./components/Footer";
+import { ErrorBoundary } from "./components/ErrorBoundary";
+import { DelayedFallback } from "./components/DelayedFallback";
 import { HistoryList } from "./components/HistoryList";
 const NotesPanel = lazy(() => import("./components/NotesPanel").then((m) => ({ default: m.NotesPanel })));
 import { PreviewPanel } from "./components/PreviewPanel";
@@ -199,9 +201,9 @@ import {
 } from "./lib/commands";
 import { SHAZAM_VIEWS, shazamView } from "./lib/shazam-view";
 import { filterKillProcesses, KILL_LIST_CAP } from "./lib/kill-filter";
-import { parseHelpQuery, searchDocs, type HelpTarget } from "./lib/commandHelp";
+import { looksLikeHelpQuery } from "./lib/help-trigger";
+import type { HelpTarget } from "./lib/commandHelp";
 import { clownAll, parseClownArg } from "./lib/clown";
-import { lookupDoc } from "./lib/commandDocs";
 import { slugify, generateUuids, sha256Hex, formatJson, decodeJwt } from "./lib/devtools";
 const PongGame = lazy(() => import("./components/PongGame").then((m) => ({ default: m.PongGame })));
 const SnakeGame = lazy(() => import("./components/SnakeGame").then((m) => ({ default: m.SnakeGame })));
@@ -214,7 +216,8 @@ import {
   clearHistory,
   deleteEntry,
   setClipPinned,
-  findSnippets,
+  searchHistory,
+  getPasteboardAccessDenied,
   hidePopup as hidePopupRaw,
   killProcess,
   listProcesses,
@@ -332,10 +335,9 @@ import {
 } from "./lib/resize";
 import { generatePassword, type PwgenMode } from "./lib/pwgen";
 import { matchTotpEntries, totpCommandRows, sameCodes, msUntilNextRollover } from "./lib/totp";
-import { sameSnippetList } from "./lib/snippet-list";
 import { applyTheme, normaliseTheme } from "./lib/theme";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import type { FinderFileView, ListEntry, Snippet } from "./lib/types";
+import type { ClipEntry, FinderFileView, ListEntry, Snippet } from "./lib/types";
 import { invoke } from "@tauri-apps/api/core";
 import { locale, t, tn, useLang, useT, type MessageKey } from "./lib/i18n";
 import { InlineMd } from "./components/InlineMd";
@@ -687,7 +689,29 @@ function App() {
   const [totpCodes, setTotpCodes] = useState<Map<number, import("./lib/totp").TotpCode>>(
     new Map(),
   );
-  const [matchingSnippets, setMatchingSnippets] = useState<Snippet[]>([]);
+  // Filter snippets in memory (zero per-keystroke IPC round-trip and zero 2nd
+  // full App.tsx re-render). Mirrors Rust `snippets::find_by_query`:
+  // abbreviation prefix → title contains → body contains, limit 10.
+  const matchingSnippets = useMemo((): Snippet[] => {
+    const q = query.trim().toLowerCase();
+    if (!q) return [];
+    const LIMIT = 10;
+    const prefixHits: Snippet[] = [];
+    const titleHits: Snippet[] = [];
+    const bodyHits: Snippet[] = [];
+    for (const s of snippets) {
+      if (s.abbreviation.toLowerCase().startsWith(q)) {
+        prefixHits.push(s);
+      } else if (s.title.toLowerCase().includes(q)) {
+        titleHits.push(s);
+      } else if (s.body.toLowerCase().includes(q)) {
+        bodyHits.push(s);
+      }
+    }
+    prefixHits.sort((a, b) => a.abbreviation.localeCompare(b.abbreviation));
+    titleHits.sort((a, b) => a.abbreviation.localeCompare(b.abbreviation));
+    return [...prefixHits, ...titleHits, ...bodyHits].slice(0, LIMIT);
+  }, [query, snippets]);
   const [version, setVersion] = useState<string | undefined>(undefined);
   // Sticky banner shown when a paste fails. `"ax"` = macOS Accessibility
   // not granted (we surface it as a clear "fix this in Settings" CTA);
@@ -714,6 +738,27 @@ function App() {
   // want to show the empty-state hint.
   const [finderFiles, setFinderFiles] = useState<FinderFileView[] | null>(null);
   const [finderAutomationDenied, setFinderAutomationDenied] = useState(false);
+  const [pasteboardDenied, setPasteboardDenied] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    const probe = () => {
+      void getPasteboardAccessDenied()
+        .then((denied) => {
+          if (!cancelled) setPasteboardDenied(denied);
+        })
+        .catch(() => undefined);
+    };
+    probe();
+    let unshow: UnlistenFn | undefined;
+    void listen("window-shown", probe).then((u) => {
+      if (cancelled) u();
+      else unshow = u;
+    });
+    return () => {
+      cancelled = true;
+      unshow?.();
+    };
+  }, []);
   // App launcher (v0.37.0+). Indexed list of installed apps; the
   // backend scans once at startup. We fetch the list on popup mount
   // (cheap — already in memory) and run a fuzzy match per keystroke
@@ -801,10 +846,6 @@ function App() {
   // Editing the selected snippet inline in the preview column (v0.84.265).
   // Holds the snippet id so a selection change can't leave a stale editor open.
   const [snippetEditingId, setSnippetEditingId] = useState<number | null>(null);
-  // Bumped after an inline snippet edit — the snippet-match effect below keys on
-  // `query`, which does NOT change when you save, so without this the preview
-  // would keep showing the pre-edit body.
-  const [snippetRev, setSnippetRev] = useState(0);
   const [snippetPrefill, setSnippetPrefill] = useState<{ body: string; nonce: number } | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const shellRef = useRef<HTMLDivElement>(null);
@@ -964,7 +1005,36 @@ function App() {
     return () => window.clearTimeout(id);
   }, [pasteError]);
 
-  const filteredClips = useFuzzySearch(entries, query);
+  const localFilteredClips = useFuzzySearch(entries, query);
+  // Full-DB search fallback beyond the 1,000-row in-memory window: when the
+  // user has >1,000 stored clips and types a query, fetch matching older rows
+  // asynchronously and merge them after the instant local matches.
+  const [olderMatches, setOlderMatches] = useState<ClipEntry[]>([]);
+  useEffect(() => {
+    const q = query.trim();
+    if (entries.length < 1000 || q.length < 2) {
+      setOlderMatches((prev) => (prev.length === 0 ? prev : []));
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void searchHistory(q, 200)
+        .then((rows) => {
+          if (!cancelled) setOlderMatches(rows);
+        })
+        .catch(() => undefined);
+    }, 180);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [entries.length, query]);
+  const filteredClips = useMemo(() => {
+    if (olderMatches.length === 0) return localFilteredClips;
+    const seen = new Set(localFilteredClips.map((c) => c.id));
+    const extras = olderMatches.filter((c) => !seen.has(c.id));
+    return extras.length === 0 ? localFilteredClips : [...localFilteredClips, ...extras];
+  }, [localFilteredClips, olderMatches]);
 
   // Pinned-only view: a toggle in the history toolbar collapses the list to
   // just the pinned clips (★). While on, the whole custom-command/snippet/
@@ -1073,9 +1143,9 @@ function App() {
     if (activeTab !== "history") return;
     void getLineageHighlight().then(setLineageHighlight).catch(() => undefined);
   }, [activeTab]);
-  const translateCacheRef = useRef<Map<string, { text: string; provider: string; detectedSource: string }>>(
-    new Map(),
-  );
+  const translateCacheRef = useRef<
+    Lru<string, { text: string; provider: string; detectedSource: string }>
+  >(new Lru(100));
   const translateSeqRef = useRef(0);
   // The active translate request as a stable signature (kind + arg), null when
   // the current input isn't a translate command.
@@ -1126,21 +1196,36 @@ function App() {
   }, [translateKey]);
 
   // ── Inline help (`?`): render command docs in the preview column ──────
-  // A trailing `?` on a command/prefix (or `?` alone) asks for help; the
-  // parser rejects a literal `?` (quotes/globs/URLs/args). When active, the
-  // preview shows <CommandHelp> (highest precedence) and the left list is
-  // blanked for the whole-index case so the docs stand alone.
-  const helpTarget: HelpTarget | null = useMemo(() => parseHelpQuery(query), [query]);
+  // `commandHelp` (which pulls the 172 KB `commandDocs` registry) is loaded
+  // lazily on the first `?`-shaped query so popup startup skips parsing it.
+  const [helpMod, setHelpMod] = useState<typeof import("./lib/commandHelp") | null>(null);
+  const maybeHelp = useMemo(() => looksLikeHelpQuery(query), [query]);
+  useEffect(() => {
+    if (!maybeHelp || helpMod) return;
+    let cancelled = false;
+    void import("./lib/commandHelp")
+      .then((m) => {
+        if (!cancelled) setHelpMod(m);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [maybeHelp, helpMod]);
+  const helpTarget: HelpTarget | null = useMemo(
+    () => (maybeHelp && helpMod ? helpMod.parseHelpQuery(query) : null),
+    [maybeHelp, helpMod, query],
+  );
   // `?`-index rows for the LEFT list: every documented command (optionally
   // full-text-filtered via `? <term>`), navigable with ↑/↓ — the preview
   // renders the selected row's full doc live (keyboard-first help, v0.87.2).
   const helpEntries: ListEntry[] = useMemo(() => {
-    if (helpTarget?.kind !== "index") return [];
-    return searchDocs(helpTarget.filter).map((d) => ({
+    if (helpTarget?.kind !== "index" || !helpMod) return [];
+    return helpMod.searchDocs(helpTarget.filter).map((d) => ({
       kind: "help",
       data: { command: d.command, tagline: d.tagline, category: d.category },
     }));
-  }, [helpTarget]);
+  }, [helpTarget, helpMod]);
 
   // ── Kill-mode: live process picker ──────────────────────────────────
   // When the parsed command is `kill`, we override the whole combined
@@ -3488,7 +3573,9 @@ function App() {
     const key = neededSource;
     const load: Promise<readonly ArgOption[]> | null =
       key === argMod.SOURCE_SPOTIFY_ARTISTS
-        ? spotifyTopArtists(300).then((list) => list.map((a) => ({ value: a.artist, hint: `${a.plays}× gehört` })))
+        ? spotifyTopArtists(300).then((list) =>
+            list.map((a) => ({ value: a.artist, hint: t("spotify.plays_hint", { n: a.plays }) })),
+          )
         : key === argMod.SOURCE_GITHUB_REPOS
           ? githubDashboard("all", "stars").then((d) =>
               (d?.rows ?? []).map((r) => ({ value: r.name, hint: `★ ${r.stars}${r.private ? " · private" : ""}` })),
@@ -4002,32 +4089,6 @@ function App() {
     return () => window.removeEventListener("keydown", onKey, true);
   }, [selectedFigletFont, gameMode, parsedCommand, figletParsed.text]);
 
-  // Find matching snippets whenever query changes. The cancelled guard keeps
-  // an out-of-order older response from clobbering a newer query's result.
-  //
-  // Keep the SAME array when the result didn't change: every new array
-  // (even a fresh `[]`) invalidates `combined`, so each keystroke rebuilt
-  // the whole list (+ lineage rails) a second time when the lookup landed.
-  useEffect(() => {
-    const keep = (next: Snippet[]) =>
-      setMatchingSnippets((cur) => (sameSnippetList(cur, next) ? cur : next));
-    if (!query.trim()) {
-      keep([]);
-      return;
-    }
-    let cancelled = false;
-    findSnippets(query)
-      .then((s) => {
-        if (!cancelled) keep(s);
-      })
-      .catch(() => {
-        if (!cancelled) keep([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [query, snippetRev]);
-
   useEffect(() => {
     setSelected(0);
   }, [query, entries.length]);
@@ -4242,7 +4303,6 @@ function App() {
     "snippets-synced",
     () => {
       void refreshSnippets();
-      setSnippetRev((r) => r + 1);
     },
     [refreshSnippets],
   );
@@ -4332,8 +4392,18 @@ function App() {
     }
   }, []);
   useTauriEvent<TranscribeJob>("transcribe-progress", (e) => {
-    if (e.payload) setTranscribeJob(e.payload);
+    // Skip re-rendering the entire 7k-line App while the transcribe panel is
+    // closed; opening the panel re-fetches the latest snapshot below.
+    if (e.payload && transcribeModeRef.current) setTranscribeJob(e.payload);
   });
+  useEffect(() => {
+    if (!transcribeMode) return;
+    void transcribeStatus()
+      .then((j) => {
+        if (j) setTranscribeJob(j);
+      })
+      .catch(() => undefined);
+  }, [transcribeMode]);
   useEffect(() => {
     void transcribeLiveStatus()
       .then((j) => {
@@ -5989,6 +6059,16 @@ function App() {
     setSelected,
     onEnter: (shiftKey, altKey, metaKey) => void activate(selected, shiftKey, altKey, metaKey),
     onEscape: () => {
+      // Standard launcher UX: 1st Esc clears active query or pinned filter;
+      // 2nd Esc hides the popup.
+      if (query.trim().length > 0) {
+        setQuery("");
+        return;
+      }
+      if (pinnedOnly) {
+        setPinnedOnly(false);
+        return;
+      }
       void hidePopup();
     },
     // Shift+↑ / Shift+↓ adjust the system output volume by ±5 points,
@@ -6100,7 +6180,8 @@ function App() {
     return (
       <div className="flex h-screen w-screen p-2">
         <div className="app-shell fade-in flex h-full w-full flex-col">
-          <Suspense fallback={null}>
+          <ErrorBoundary compact onReset={exitGame}>
+          <Suspense fallback={<DelayedFallback />}>
           {gameMode === "pong" ? (
             <PongGame onExit={exitGame} />
           ) : gameMode === "space" ? (
@@ -6111,6 +6192,7 @@ function App() {
             <SnakeGame onExit={exitGame} wrap={gameMode === "snake-wrap"} />
           )}
           </Suspense>
+          </ErrorBoundary>
         </div>
       </div>
     );
@@ -6256,11 +6338,34 @@ function App() {
           </Banner>
         )}
 
+        {pasteboardDenied && (
+          <Banner className="flex items-start gap-2 border-b border-amber-500/40 bg-amber-500/10 px-4 py-2 text-[12px]">
+            <span className="flex-1">
+              <InlineMd text={t("banner.pasteboard_denied")} />
+            </span>
+            <button
+              onClick={() => setActiveTab("settings")}
+              className="rounded bg-amber-500/30 px-2 py-0.5 text-[11px] font-medium hover:bg-amber-500/40"
+            >
+              {t("cmd.settings.label")}
+            </button>
+          </Banner>
+        )}
+
         {ocrPermissionMissing && (
           <Banner className="flex items-start gap-2 border-b border-amber-500/40 bg-amber-500/10 px-4 py-2 text-[12px]">
             <span className="flex-1">
               <InlineMd text={t("banner.ocr")} />
             </span>
+            <button
+              onClick={() => {
+                setActiveTab("settings");
+                setOcrPermissionMissing(false);
+              }}
+              className="rounded bg-amber-500/30 px-2 py-0.5 text-[11px] font-medium hover:bg-amber-500/40"
+            >
+              {t("cmd.settings.label")}
+            </button>
             <button
               onClick={() => setOcrPermissionMissing(false)}
               className="rounded px-1.5 text-[var(--color-muted)] hover:bg-[var(--color-surface)]"
@@ -6386,7 +6491,8 @@ function App() {
         {/* Content — keyed on the active tab so it replays the MD3
             emphasized-decelerate enter transition on every tab switch. */}
         <div key={activeTab} className="panel-enter flex min-h-0 flex-1 flex-col">
-          <Suspense fallback={null}>
+          <ErrorBoundary compact onReset={() => setActiveTab("history")}>
+          <Suspense fallback={<DelayedFallback />}>
           {activeTab === "history" ? (
             <div className="flex min-h-0 flex-1">
               <div
@@ -6412,29 +6518,108 @@ function App() {
                 />
               </div>
               <div className="w-3/5 min-w-0">
-                <Suspense fallback={null}>
-                {helpTarget ? (
-                  <div className="md3-pop-in h-full">
-                    <CommandHelp
-                      target={(() => {
-                        // Index mode: the preview follows the list selection —
-                        // arrow through commands, read their full docs live.
-                        if (helpTarget.kind === "index") {
-                          const sel = combined[selected];
-                          if (sel?.kind === "help") {
-                            const doc = lookupDoc(sel.data.command);
-                            if (doc) return { kind: "doc", doc } as HelpTarget;
-                          }
+                <ErrorBoundary compact onReset={() => { setQuery(""); setSelected(0); }}>
+                <Suspense fallback={<DelayedFallback />}>
+                {(() => {
+                  const previewNode = (
+                    <div ref={previewFadeRef} className="h-full min-h-0">
+                      <PreviewPanel
+                        entry={current}
+                        pwgenMode={pwgenMode}
+                        onPwgenModeChange={(m) => {
+                          setPwgenMode(m);
+                          setPwgenSeed((s) => s + 1);
+                        }}
+                        onPwgenReroll={() => setPwgenSeed((s) => s + 1)}
+                        onPwgenEdit={(value) =>
+                          setPwgenEdit({ seed: pwgenSeed, query, mode: pwgenMode, value })
                         }
-                        return helpTarget;
-                      })()}
-                      onNavigate={(q) => {
-                        setQuery(q);
-                        requestAnimationFrame(() => searchRef.current?.focus());
-                      }}
-                    />
-                  </div>
-                ) : brightnessMode ? (
+                        onPwgenEditingChange={setPwgenEditing}
+                        onPwgenCommit={async () => {
+                          if (current?.kind !== "pwgen") return;
+                          const { writeText } =
+                            await import("@tauri-apps/plugin-clipboard-manager");
+                          await writeText(current.data.password);
+                          await hidePopup();
+                        }}
+                        socialMode={socialMode}
+                        onSocialModeChange={setSocialMode}
+                        socialRunSignal={socialRunSignal}
+                        onAnalyzeRepo={openRepoPanel}
+                        onAutomate={openAutomation}
+                        onEditAutomation={editAutomation}
+                        fakerCatalog={fakerCat}
+                        fakerDefaults={fakerDef}
+                        fakerReroll={fakerReroll}
+                        secCatalog={secCat}
+                        secDefaults={secDef}
+                        figletText={figletParsed.text}
+                        figletOpts={figletOpts}
+                        onFigletOptsChange={(patch) =>
+                          setFigletOptsOverride((prev) => ({ ...prev, ...patch }))
+                        }
+                        liveTranslation={liveTranslation}
+                        onTotpAdd={(issuer) => {
+                          setTotpInitial({ tab: "add", issuer: issuer ?? "" });
+                          setTotpMode(true);
+                        }}
+                        snippetCategories={snippetCategories}
+                        snippetEditing={
+                          current?.kind === "snippet" && snippetEditingId === current.data.id
+                        }
+                        onSnippetEdit={() => {
+                          if (current?.kind === "snippet") setSnippetEditingId(current.data.id);
+                        }}
+                        onSnippetSaved={async () => {
+                          await refreshSnippets();
+                          setSnippetEditingId(null);
+                          // Hand the keyboard back to the list so Enter pastes the
+                          // edited version straight away — the query is untouched.
+                          searchRef.current?.focus();
+                        }}
+                        onSnippetEditCancel={() => {
+                          setSnippetEditingId(null);
+                          searchRef.current?.focus();
+                        }}
+                      />
+                    </div>
+                  );
+                  // When the user arrows off row 0 onto a clipboard clip / snippet /
+                  // app / settings row, never let a show-while-typed command panel
+                  // lock out the selected entry's preview.
+                  const previewSelectedRow =
+                    selected > 0 &&
+                    current != null &&
+                    current.kind !== "command" &&
+                    current.kind !== "command-suggestion" &&
+                    current.kind !== "arg-suggestion" &&
+                    current.kind !== "help";
+                  if (helpTarget) {
+                    return (
+                      <div className="md3-pop-in h-full">
+                        <CommandHelp
+                          target={(() => {
+                            // Index mode: the preview follows the list selection —
+                            // arrow through commands, read their full docs live.
+                            if (helpTarget.kind === "index" && helpMod) {
+                              const sel = combined[selected];
+                              if (sel?.kind === "help") {
+                                const doc = helpMod.lookupDoc(sel.data.command);
+                                if (doc) return { kind: "doc", doc } as HelpTarget;
+                              }
+                            }
+                            return helpTarget;
+                          })()}
+                          onNavigate={(q) => {
+                            setQuery(q);
+                            requestAnimationFrame(() => searchRef.current?.focus());
+                          }}
+                        />
+                      </div>
+                    );
+                  }
+                  if (previewSelectedRow) return previewNode;
+                  return brightnessMode ? (
                   <div className="md3-pop-in h-full">
                     <BrightnessPanel
                       focused={brightnessFocus}
@@ -7066,71 +7251,10 @@ function App() {
                       }}
                     />
                   </div>
-                ) : (
-                  <div ref={previewFadeRef} className="h-full min-h-0">
-                  <PreviewPanel
-                    entry={current}
-                    pwgenMode={pwgenMode}
-                    onPwgenModeChange={(m) => {
-                      setPwgenMode(m);
-                      setPwgenSeed((s) => s + 1);
-                    }}
-                    onPwgenReroll={() => setPwgenSeed((s) => s + 1)}
-                    onPwgenEdit={(value) =>
-                      setPwgenEdit({ seed: pwgenSeed, query, mode: pwgenMode, value })
-                    }
-                    onPwgenEditingChange={setPwgenEditing}
-                    onPwgenCommit={async () => {
-                      if (current?.kind !== "pwgen") return;
-                      const { writeText } =
-                        await import("@tauri-apps/plugin-clipboard-manager");
-                      await writeText(current.data.password);
-                      await hidePopup();
-                    }}
-                    socialMode={socialMode}
-                    onSocialModeChange={setSocialMode}
-                    socialRunSignal={socialRunSignal}
-                    onAnalyzeRepo={openRepoPanel}
-                    onAutomate={openAutomation}
-                    onEditAutomation={editAutomation}
-                    fakerCatalog={fakerCat}
-                    fakerDefaults={fakerDef}
-                    fakerReroll={fakerReroll}
-                    secCatalog={secCat}
-                    secDefaults={secDef}
-                    figletText={figletParsed.text}
-                    figletOpts={figletOpts}
-                    onFigletOptsChange={(patch) =>
-                      setFigletOptsOverride((prev) => ({ ...prev, ...patch }))
-                    }
-                    liveTranslation={liveTranslation}
-                    onTotpAdd={(issuer) => {
-                      setTotpInitial({ tab: "add", issuer: issuer ?? "" });
-                      setTotpMode(true);
-                    }}
-                    snippetCategories={snippetCategories}
-                    snippetEditing={
-                      current?.kind === "snippet" && snippetEditingId === current.data.id
-                    }
-                    onSnippetEdit={() => {
-                      if (current?.kind === "snippet") setSnippetEditingId(current.data.id);
-                    }}
-                    onSnippetSaved={async () => {
-                      await refreshSnippets();
-                      setSnippetRev((r) => r + 1); // re-run the snippet search
-                      setSnippetEditingId(null);
-                      // Hand the keyboard back to the list so Enter pastes the
-                      // edited version straight away — the query is untouched.
-                      searchRef.current?.focus();
-                    }}
-                    onSnippetEditCancel={() => {
-                      setSnippetEditingId(null);
-                      searchRef.current?.focus();
-                    }}
-                  />
-                  </div>
-                )}
+                ) : previewNode;
+                })()}
                 </Suspense>
+                </ErrorBoundary>
               </div>
             </div>
           ) : activeTab === "snippets" ? (
@@ -7144,7 +7268,13 @@ function App() {
           ) : activeTab === "timesheet" ? (
             <TimesheetPanel />
           ) : activeTab === "features" ? (
-            <FeaturesPanel />
+            <FeaturesPanel
+              onTryCommand={(cmd) => {
+                setActiveTab("history");
+                setQuery(cmd);
+                requestAnimationFrame(() => searchRef.current?.focus());
+              }}
+            />
           ) : (
             <SettingsPanel
               key={settingsRev}
@@ -7159,6 +7289,7 @@ function App() {
             />
           )}
           </Suspense>
+          </ErrorBoundary>
         </div>
 
         <Footer
@@ -7268,7 +7399,11 @@ function TabBar({
   }, [onWidth]);
 
   return (
-    <div ref={rootRef} className="absolute right-3 top-1/2 flex -translate-y-1/2 gap-1">
+    <div
+      ref={rootRef}
+      role="tablist"
+      className="absolute right-3 top-1/2 flex -translate-y-1/2 gap-1"
+    >
       {/* The gliding indicator — behind the labels. */}
       {pill && (
         <span
@@ -7280,6 +7415,8 @@ function TabBar({
       {TAB_ITEMS.map(([id, labelKey]) => (
         <button
           key={id}
+          role="tab"
+          aria-selected={active === id}
           ref={(el) => {
             btnRefs.current[id] = el;
           }}

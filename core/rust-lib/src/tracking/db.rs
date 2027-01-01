@@ -47,7 +47,10 @@ pub fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
             duration_s    INTEGER
         );
         CREATE INDEX IF NOT EXISTS idx_track_events_started ON track_events(started_at);
+        CREATE INDEX IF NOT EXISTS idx_track_events_ended ON track_events(ended_at);
         CREATE INDEX IF NOT EXISTS idx_track_events_session ON track_events(session_id);
+        CREATE INDEX IF NOT EXISTS idx_track_events_open ON track_events(id) WHERE ended_at IS NULL;
+        CREATE INDEX IF NOT EXISTS idx_track_events_uncat ON track_events(app_name) WHERE category IS NULL OR category = '';
 
         CREATE TABLE IF NOT EXISTS track_claude_turns (
             id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -58,6 +61,7 @@ pub fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
             tokens_out    INTEGER
         );
         CREATE INDEX IF NOT EXISTS idx_track_claude_event ON track_claude_turns(event_id);
+        CREATE INDEX IF NOT EXISTS idx_track_claude_ts ON track_claude_turns(ts);
 
         CREATE TABLE IF NOT EXISTS track_categories (
             app_name      TEXT PRIMARY KEY,
@@ -596,37 +600,53 @@ pub fn distinct_categories(db: &DbHandle) -> rusqlite::Result<Vec<String>> {
 
 /// All events overlapping `[from_ms, to_ms)`, ordered by start, title/url
 /// decrypted. Used by both the day view and the export (with a wider range).
+/// Uses indexed `UNION ALL` over `(ended_at IS NULL)` + `(ended_at > ?1)` and
+/// releases `db.lock()` BEFORE AES-256-GCM decryption.
 pub fn events_in_range(db: &DbHandle, from_ms: i64, to_ms: i64) -> rusqlite::Result<Vec<TrackEvent>> {
-    let conn = db.lock();
-    let mut stmt = conn.prepare(
-        "SELECT id, session_id, app_name, app_id, window_title, url, host, category, project, \
-                source, is_idle, started_at, ended_at, duration_s \
-         FROM track_events \
-         WHERE started_at < ?2 AND (ended_at IS NULL OR ended_at > ?1) \
-         ORDER BY started_at ASC",
-    )?;
-    let rows = stmt
-        .query_map(params![from_ms, to_ms], |row| {
-            let enc_title: Option<String> = row.get(4)?;
-            let enc_url: Option<String> = row.get(5)?;
-            Ok(TrackEvent {
-                id: row.get(0)?,
-                session_id: row.get(1)?,
-                app_name: row.get(2)?,
-                app_id: row.get(3)?,
-                window_title: enc_title.map(|t| crypto::decrypt(&t)),
-                url: enc_url.map(|u| crypto::decrypt(&u)),
-                host: row.get(6)?,
-                category: row.get(7)?,
-                project: row.get(8)?,
-                source: row.get(9)?,
-                is_idle: row.get::<_, i64>(10)? != 0,
-                started_at: row.get(11)?,
-                ended_at: row.get(12)?,
-                duration_s: row.get(13)?,
-            })
-        })?
-        .collect::<rusqlite::Result<_>>()?;
+    let mut rows = {
+        let conn = db.lock();
+        let mut stmt = conn.prepare(
+            "SELECT id, session_id, app_name, app_id, window_title, url, host, category, project, \
+                    source, is_idle, started_at, ended_at, duration_s \
+             FROM track_events \
+             WHERE ended_at IS NULL AND started_at < ?2 \
+             UNION ALL \
+             SELECT id, session_id, app_name, app_id, window_title, url, host, category, project, \
+                    source, is_idle, started_at, ended_at, duration_s \
+             FROM track_events \
+             WHERE ended_at > ?1 AND started_at < ?2 \
+             ORDER BY started_at ASC",
+        )?;
+        let collected = stmt
+            .query_map(params![from_ms, to_ms], |row| {
+                Ok(TrackEvent {
+                    id: row.get(0)?,
+                    session_id: row.get(1)?,
+                    app_name: row.get(2)?,
+                    app_id: row.get(3)?,
+                    window_title: row.get(4)?,
+                    url: row.get(5)?,
+                    host: row.get(6)?,
+                    category: row.get(7)?,
+                    project: row.get(8)?,
+                    source: row.get(9)?,
+                    is_idle: row.get::<_, i64>(10)? != 0,
+                    started_at: row.get(11)?,
+                    ended_at: row.get(12)?,
+                    duration_s: row.get(13)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        collected
+    };
+    for e in &mut rows {
+        if let Some(t) = e.window_title.as_mut() {
+            *t = crypto::decrypt(t);
+        }
+        if let Some(u) = e.url.as_mut() {
+            *u = crypto::decrypt(u);
+        }
+    }
     Ok(rows)
 }
 

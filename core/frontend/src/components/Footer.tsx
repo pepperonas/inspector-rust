@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { ChevronUp, Coffee, Folder, HardDrive, MonitorUp, Moon } from "lucide-react";
 import { IS_MAC } from "../lib/platform";
 import {
@@ -300,8 +301,28 @@ function SleepControl({
   const rootRef = useRef<HTMLDivElement>(null);
   const ticking = indicatorTicks(status, own);
   // Locally ticking remainder, anchored to the moment THIS status arrived
-  // (re-anchors per poll). Lives in an effect — render stays pure.
+  // (re-anchors per poll). Pauses while the popup is hidden in Tauri so a
+  // hidden window doesn't re-render at 1 Hz indefinitely. Outside Tauri
+  // (unit tests / browser mockup), treat as visible.
   const [remaining, setRemaining] = useState<number | null>(null);
+  const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+  const [popupVisible, setPopupVisible] = useState(!inTauri);
+  useEffect(() => {
+    if (!inTauri) return;
+    let cancelled = false;
+    const unlisteners: UnlistenFn[] = [];
+    const on = (event: string, fn: () => void) => {
+      void listen(event, fn)
+        .then((u) => (cancelled ? u() : unlisteners.push(u)))
+        .catch(() => undefined);
+    };
+    on("window-shown", () => setPopupVisible(true));
+    on("popup-hidden", () => setPopupVisible(false));
+    return () => {
+      cancelled = true;
+      for (const u of unlisteners) u();
+    };
+  }, [inTauri]);
   const timed = !!status?.supported && status.max_timeout_secs != null && !status.indefinite;
   useEffect(() => {
     if (!ticking && !(open && timed)) {
@@ -311,12 +332,13 @@ function SleepControl({
     const base = status?.max_timeout_secs ?? 0;
     const anchoredAt = Date.now();
     setRemaining(base);
+    if (!popupVisible && !open) return;
     const id = window.setInterval(
       () => setRemaining(Math.max(0, base - Math.floor((Date.now() - anchoredAt) / 1000))),
       1000,
     );
     return () => window.clearInterval(id);
-  }, [status, ticking, open, timed]);
+  }, [status, ticking, open, timed, popupVisible]);
 
   const ind = sleepIndicator(status, own, remaining);
   if (!ind) return null;

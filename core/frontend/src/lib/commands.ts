@@ -143,6 +143,10 @@ export interface CommandSpec {
   description_de?: string;
   /** True if the command needs an argument after the keyword. */
   requiresArg: boolean;
+  /** True for strict zero-argument commands (`ip`, `db`, `clean`, `clock`,
+   *  `lock`, `mute`, `uptime`, `reboot`, `shutdown`) so clipboard searches
+   *  like `"ip 192.168"` or `"db migration"` are NOT hijacked as commands. */
+  rejectsArg?: boolean;
   /** If true, parses to a runnable command but never appears in the
    *  autocomplete suggestion list. Reserved for alias spellings that
    *  shouldn't clutter the list. */
@@ -354,6 +358,7 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
     description: "Restart the system (macOS — confirms before executing)",
     description_de: "System neu starten (macOS — fragt vorher nach)",
     requiresArg: false,
+    rejectsArg: true,
   },
   {
     kind: "shutdown",
@@ -362,6 +367,7 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
     description: "Power off the system (macOS — confirms before executing)",
     description_de: "System ausschalten (macOS — fragt vorher nach)",
     requiresArg: false,
+    rejectsArg: true,
   },
   {
     kind: "lock",
@@ -370,6 +376,7 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
     description: "Lock the screen (macOS — no confirmation, instant)",
     description_de: "Bildschirm sperren (macOS — ohne Rückfrage, sofort)",
     requiresArg: false,
+    rejectsArg: true,
   },
   {
     kind: "mute",
@@ -378,6 +385,7 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
     description: "Toggle system mute / unmute (macOS)",
     description_de: "Systemton stumm/laut schalten (macOS)",
     requiresArg: false,
+    rejectsArg: true,
   },
   {
     kind: "freeze",
@@ -471,6 +479,7 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
     description: "World clock — live times of major cities, extendable via autocomplete",
     description_de: "Weltzeituhr — Live-Zeiten wichtiger Städte, per Autocomplete erweiterbar",
     requiresArg: false,
+    rejectsArg: true,
   },
   // ── meeting — live transcription of microphone + system audio ─────
   {
@@ -734,6 +743,7 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
     description: "Live loudness in dB (SPL estimate) — animated readout in the preview (microphone).",
     description_de: "Live-Lautstärke in dB (SPL-Schätzung) — animierte Anzeige in der Vorschau (Mikrofon).",
     requiresArg: false,
+    rejectsArg: true,
   },
   {
     kind: "8bit",
@@ -788,6 +798,7 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
     description: "Live loudness — alias of `dezibel` (same command, short form).",
     description_de: "Live-Lautstärke — Alias von `dezibel` (gleicher Befehl, Kurzform).",
     requiresArg: false,
+    rejectsArg: true,
   },
   {
     kind: "benchmark",
@@ -1024,6 +1035,7 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
       "Clean caches/logs — shows a preview first, deletes only after you confirm",
     description_de: "Caches/Logs aufräumen — zeigt erst eine Vorschau, löscht erst nach Bestätigung",
     requiresArg: false,
+    rejectsArg: true,
   },
   {
     kind: "clean",
@@ -1032,6 +1044,7 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
     description: "Alias for clean",
     description_de: "Alias für clean",
     requiresArg: false,
+    rejectsArg: true,
     hidden: true,
   },
   {
@@ -1260,6 +1273,7 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
     description: "Live system uptime — animated to the microsecond in the preview",
     description_de: "Live-System-Laufzeit — bis auf die Mikrosekunde animiert in der Vorschau",
     requiresArg: false,
+    rejectsArg: true,
   },
   {
     kind: "weather",
@@ -1277,6 +1291,7 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
     description: "Show your public IP, approximate location, network and map",
     description_de: "Öffentliche IP, ungefährer Standort, Netzwerk und Karte anzeigen",
     requiresArg: false,
+    rejectsArg: true,
   },
   {
     kind: "pulse",
@@ -1648,9 +1663,13 @@ export function parseDiscoArg(arg: string): boolean | null {
   }
 }
 
-/** Lookup by exact keyword. O(n=6); a HashMap would be premature. */
+const COMMAND_BY_KEYWORD = new Map<string, CommandSpec>(
+  COMMANDS.map((c) => [c.keyword, c]),
+);
+
+/** O(1) lookup by exact keyword (COMMANDS has 145+ entries). */
 export function lookupKeyword(keyword: string): CommandSpec | undefined {
-  return COMMANDS.find((c) => c.keyword === keyword);
+  return COMMAND_BY_KEYWORD.get(keyword);
 }
 
 /** The keyword that types command `kind` back into the search bar. Usually the
@@ -1697,6 +1716,12 @@ export function parseCommand(query: string): ParsedCommand | null {
   if (spec.requiresArg && arg.trim().length === 0) {
     // Keyword recognised but argument missing — caller can surface
     // an autocomplete suggestion instead of running the command.
+    return null;
+  }
+
+  if (spec.rejectsArg && arg.length > 0) {
+    // Strict zero-arg command followed by trailing words (e.g. "ip 192.168",
+    // "db migration", "clean build") — treat as a normal clipboard search.
     return null;
   }
 
@@ -1755,6 +1780,13 @@ export function fuzzyScore(keyword: string, needle: string): number | null {
  * - Exact match of a no-arg command → no suggestion (it runs directly via
  *   the ParsedCommand path; an echo row would be clutter).
  */
+const VISIBLE_COMMANDS = COMMANDS.filter((c) => !c.hidden).map((c) => ({
+  spec: c,
+  kw: c.keyword.toLowerCase(),
+  descEn: c.description.toLowerCase(),
+  descDe: (c.description_de ?? "").toLowerCase(),
+}));
+
 export function commandSuggestions(query: string): CommandSpec[] {
   const trimmed = query.trimStart();
   if (trimmed.length === 0) return [];
@@ -1768,11 +1800,26 @@ export function commandSuggestions(query: string): CommandSpec[] {
   const needle = trimmed.toLowerCase();
   if (needle.length === 0) return [];
 
+  const scored: { c: CommandSpec; score: number }[] = [];
+  for (const item of VISIBLE_COMMANDS) {
+    const score = fuzzyScore(item.kw, needle);
+    if (score !== null) scored.push({ c: item.spec, score });
+  }
+
+  // Semantic / German description fallback for 3+ char queries when NO keyword
+  // matched (e.g. "passwort", "helligkeit", "übersetzen", "wecker") and the
+  // needle isn't already an exact hidden alias / no-arg command.
+  if (scored.length === 0 && needle.length >= 3 && !lookupKeyword(needle)) {
+    for (const item of VISIBLE_COMMANDS) {
+      if (item.descEn.includes(needle) || item.descDe.includes(needle)) {
+        scored.push({ c: item.spec, score: 5000 + item.kw.length });
+      }
+    }
+  }
+
+  scored.sort((a, b) => a.score - b.score || a.c.keyword.localeCompare(b.c.keyword));
   return (
-    COMMANDS.filter((c) => !c.hidden)
-      .map((c) => ({ c, score: fuzzyScore(c.keyword.toLowerCase(), needle) }))
-      .filter((s): s is { c: CommandSpec; score: number } => s.score !== null)
-      .sort((a, b) => a.score - b.score || a.c.keyword.localeCompare(b.c.keyword))
+    scored
       .map((s) => s.c)
       // Suppress a no-arg EXACT match — it runs with Enter via parseCommand,
       // so an autocomplete row echoing what was just typed is pure clutter.

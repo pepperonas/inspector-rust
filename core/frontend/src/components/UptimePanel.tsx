@@ -1,3 +1,4 @@
+import "./UptimePanel.css";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Timer } from "lucide-react";
 import { getUptimeSecs } from "../lib/ipc";

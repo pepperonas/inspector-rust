@@ -402,33 +402,60 @@ pub fn pasteboard_access_label(raw: i64) -> Option<&'static str> {
 
 /// Log the general pasteboard's access behaviour once. Reading the property
 /// does not trigger the privacy alert; older systems without it are skipped.
+static PASTEBOARD_DENIED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// True when macOS 15.4+ `NSPasteboard.accessBehavior` reported `AlwaysDeny`
+/// (meaning clipboard capture is silently blocked by OS privacy settings).
+pub fn is_pasteboard_denied() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        // Re-check live on macOS so flipping the OS toggle clears the banner.
+        if let Some(raw) = query_pasteboard_access() {
+            let denied = pasteboard_access_label(raw) == Some("always deny");
+            PASTEBOARD_DENIED.store(denied, Ordering::Relaxed);
+            return denied;
+        }
+    }
+    PASTEBOARD_DENIED.load(Ordering::Relaxed)
+}
+
 #[cfg(target_os = "macos")]
-pub fn log_pasteboard_access() {
+fn query_pasteboard_access() -> Option<i64> {
     use objc2::runtime::{AnyClass, AnyObject, Bool};
     use objc2::{msg_send, sel};
     // SAFETY: NSPasteboard is an AppKit class; the selector is checked with
     // respondsToSelector before it is sent (macOS < 15.4 lacks it); the
     // property is an NSInteger.
-    let raw: Option<i64> = unsafe {
-        let Some(cls) = AnyClass::get(c"NSPasteboard") else { return };
+    unsafe {
+        let cls = AnyClass::get(c"NSPasteboard")?;
         let pb: *mut AnyObject = msg_send![cls, generalPasteboard];
         if pb.is_null() {
-            return;
+            return None;
         }
         let has: Bool = msg_send![pb, respondsToSelector: sel!(accessBehavior)];
         if !has.as_bool() {
-            return;
+            return None;
         }
         let v: isize = msg_send![pb, accessBehavior];
         Some(v as i64)
-    };
-    let Some(raw) = raw else { return };
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub fn log_pasteboard_access() {
+    let Some(raw) = query_pasteboard_access() else { return };
     match pasteboard_access_label(raw) {
-        Some("always deny") => tracing::warn!(
-            "clipboard: pasteboard access is set to \"always deny\" — nothing will be captured \
-             (System Settings → Privacy & Security)"
-        ),
-        Some(label) => tracing::info!("clipboard: pasteboard access behaviour = {label}"),
+        Some("always deny") => {
+            PASTEBOARD_DENIED.store(true, Ordering::Relaxed);
+            tracing::warn!(
+                "clipboard: pasteboard access is set to \"always deny\" — nothing will be captured \
+                 (System Settings → Privacy & Security)"
+            );
+        }
+        Some(label) => {
+            PASTEBOARD_DENIED.store(false, Ordering::Relaxed);
+            tracing::info!("clipboard: pasteboard access behaviour = {label}");
+        }
         None => tracing::info!("clipboard: pasteboard access behaviour = unknown ({raw})"),
     }
 }

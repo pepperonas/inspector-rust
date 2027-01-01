@@ -195,27 +195,49 @@ export function TasksPanel({
     patch({ view: { kind: "edit" }, draft: { ...emptyDraft(defaultProvider), prompt: desc }, base: null });
   }, [arg, focused, defaultProvider, s.draft, s.generating]);
 
+  const [listSel, setListSel] = useState(0);
   // Esc: blur a field first, then step back (detail/editor → list → exit).
+  // ArrowDown / ArrowUp / Enter navigate and open tasks in list view.
   useEffect(() => {
     if (!focused) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.repeat) return;
-      const t = e.target as HTMLElement | null;
-      e.preventDefault();
-      e.stopPropagation();
-      if (t && keyOrigin(t) === "field") {
-        t.blur();
+      const target = e.target as HTMLElement | null;
+      if (e.key === "Escape" && !e.repeat) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (target && keyOrigin(target) === "field") {
+          target.blur();
+          return;
+        }
+        if (session.view.kind !== "list") {
+          patch({ view: { kind: "list" } });
+          return;
+        }
+        onExit();
         return;
       }
-      if (session.view.kind !== "list") {
-        patch({ view: { kind: "list" } });
-        return;
+      if (session.view.kind !== "list" || !state || state.tasks.length === 0) return;
+      if (target && keyOrigin(target) === "field") return;
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        e.stopPropagation();
+        setListSel((i) => Math.min(i + 1, state.tasks.length - 1));
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        e.stopPropagation();
+        setListSel((i) => Math.max(i - 1, 0));
+      } else if (e.key === "Enter" && !e.repeat) {
+        const picked = state.tasks[Math.min(listSel, state.tasks.length - 1)];
+        if (picked) {
+          e.preventDefault();
+          e.stopPropagation();
+          patch({ view: { kind: "detail", id: picked.id } });
+        }
       }
-      onExit();
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [focused, onExit]);
+  }, [focused, onExit, state, listSel]);
 
   const anyProvider = providers?.some((p) => p.configured) ?? true;
 

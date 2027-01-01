@@ -120,46 +120,71 @@ export function TranscribeTicker() {
     widths.current = next;
   }, [pieces, cfg.font_px]);
 
+  const wakeRef = useRef<() => void>(() => {});
   useEffect(() => {
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let raf = 0;
+    let running = false;
     let last = performance.now();
-    // The strip stands still most of the time: write the transform only when it moved.
-    // (Per element: leaving the large view mounts a NEW strip that needs it again.)
+    // The strip stands still most of the time: write the transform only when it
+    // moved, and STOP the rAF loop completely while in `max` mode or at rest so
+    // an idle meeting burns 0 fps instead of 60 fps layout reads.
     let written: number | null = null;
     let writtenOn: HTMLElement | null = null;
     const tick = (now: number) => {
+      raf = 0;
       const dt = now - last;
       last = now;
       const box = boxRef.current;
       const strip = stripRef.current;
-      if (box && strip && modeRef.current !== "max") {
-        const view = box.clientWidth;
-        const anchor = view - REST_GAP;
-        const total = piecesRef.current.reduce((s, p) => s + (widths.current[p.id] ?? 0), 0);
-        if (offset.current === null) offset.current = anchor;
-        // New text enters from the right edge.
-        if (offset.current + total < anchor) offset.current = anchor - total;
-        const end = offset.current + total;
-        const move = reduce ? end - anchor : advance(end, anchor, dt, speedRef.current, view);
-        offset.current -= move;
-        const pruned = prune(piecesRef.current, widths.current, offset.current);
-        if (pruned.pieces !== piecesRef.current) {
-          offset.current = pruned.offset;
-          piecesRef.current = pruned.pieces;
-          setPieces(pruned.pieces);
-        }
-        if (offset.current !== written || strip !== writtenOn) {
-          written = offset.current;
-          writtenOn = strip;
-          strip.style.transform = `translate3d(${offset.current}px,0,0)`;
-        }
+      if (!box || !strip || modeRef.current === "max") {
+        running = false;
+        return;
       }
+      const view = box.clientWidth;
+      const anchor = view - REST_GAP;
+      const total = piecesRef.current.reduce((s, p) => s + (widths.current[p.id] ?? 0), 0);
+      if (offset.current === null) offset.current = anchor;
+      // New text enters from the right edge.
+      if (offset.current + total < anchor) offset.current = anchor - total;
+      const end = offset.current + total;
+      const move = reduce ? end - anchor : advance(end, anchor, dt, speedRef.current, view);
+      offset.current -= move;
+      const pruned = prune(piecesRef.current, widths.current, offset.current);
+      if (pruned.pieces !== piecesRef.current) {
+        offset.current = pruned.offset;
+        piecesRef.current = pruned.pieces;
+        setPieces(pruned.pieces);
+      }
+      if (offset.current !== written || strip !== writtenOn) {
+        written = offset.current;
+        writtenOn = strip;
+        strip.style.transform = `translate3d(${offset.current}px,0,0)`;
+      }
+      // Keep animating only while still catching up or pruning pieces.
+      if (Math.abs(move) >= 0.05 || pruned.pieces !== piecesRef.current) {
+        raf = requestAnimationFrame(tick);
+      } else {
+        running = false;
+      }
+    };
+    const wake = () => {
+      if (running || modeRef.current === "max") return;
+      running = true;
+      last = performance.now();
       raf = requestAnimationFrame(tick);
     };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+    wakeRef.current = wake;
+    wake();
+    return () => {
+      running = false;
+      wakeRef.current = () => {};
+      if (raf) cancelAnimationFrame(raf);
+    };
   }, []);
+  useEffect(() => {
+    wakeRef.current();
+  }, [pieces, cfg.mode, cfg.speed_px_s, cfg.font_px]);
 
   const label = (p: Piece) => (
     <span

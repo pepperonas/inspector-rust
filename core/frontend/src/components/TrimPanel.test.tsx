@@ -15,8 +15,16 @@ const getFinderSelection = vi.fn(async () => [
 ]);
 const trimPreparePreview = vi.fn(async (_path: string): Promise<TrimPreview> => SAMPLE_PREVIEW);
 const trimApply = vi.fn(
-  async (_input: string, _start: number, _end: number, _lossless: boolean) =>
-    "/Users/test/Desktop/demo-trim.mp4",
+  async (
+    _input: string,
+    _start: number,
+    _end: number,
+    _lossless: boolean,
+    audioOnly = false,
+  ) =>
+    audioOnly
+      ? "/Users/test/Desktop/demo-audio.m4a"
+      : "/Users/test/Desktop/demo-trim.mp4",
 );
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -30,8 +38,13 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
 vi.mock("../lib/ipc", () => ({
   getFinderSelection: () => getFinderSelection(),
   trimPreparePreview: (path: string) => trimPreparePreview(path),
-  trimApply: (input: string, start: number, end: number, lossless: boolean) =>
-    trimApply(input, start, end, lossless),
+  trimApply: (
+    input: string,
+    start: number,
+    end: number,
+    lossless: boolean,
+    audioOnly?: boolean,
+  ) => trimApply(input, start, end, lossless, audioOnly),
 }));
 
 import { isTrimMediaPath, TrimPanel } from "./TrimPanel";
@@ -57,7 +70,10 @@ beforeEach(() => {
     { path: SAMPLE_PREVIEW.path, name: "demo.mp4", is_image: false, size: 1024 },
   ]);
   trimPreparePreview.mockReset().mockResolvedValue(SAMPLE_PREVIEW);
-  trimApply.mockReset().mockResolvedValue("/Users/test/Desktop/demo-trim.mp4");
+  trimApply.mockReset().mockImplementation(
+    async (_input: string, _start: number, _end: number, _lossless: boolean, audioOnly = false) =>
+      audioOnly ? "/Users/test/Desktop/demo-audio.m4a" : "/Users/test/Desktop/demo-trim.mp4",
+  );
 });
 
 afterEach(() => {
@@ -93,8 +109,37 @@ describe("TrimPanel", () => {
       await Promise.resolve();
     });
 
-    expect(trimApply).toHaveBeenCalledWith(SAMPLE_PREVIEW.path, 10, 45, false);
+    expect(trimApply).toHaveBeenCalledWith(SAMPLE_PREVIEW.path, 10, 45, false, false);
     expect(screen.getByText(/demo-trim\.mp4/)).toBeTruthy();
+  });
+
+  it("extracts only the audio track for the selected range from a video", async () => {
+    await openPanel();
+    const startInput = screen.getByRole("textbox", { name: /^start$/i });
+    const endInput = screen.getByRole("textbox", { name: /^end$/i });
+    fireEvent.change(startInput, { target: { value: "0:05" } });
+    fireEvent.blur(startInput);
+    fireEvent.change(endInput, { target: { value: "0:20" } });
+    fireEvent.blur(endInput);
+
+    const audioBtn = screen.getByRole("button", { name: /audio only/i });
+    await act(async () => {
+      fireEvent.click(audioBtn);
+      await Promise.resolve();
+    });
+
+    expect(trimApply).toHaveBeenCalledWith(SAMPLE_PREVIEW.path, 5, 20, false, true);
+    expect(screen.getByText(/demo-audio\.m4a/)).toBeTruthy();
+  });
+
+  it("hides the Audio only button when trimming an audio-only file", async () => {
+    trimPreparePreview.mockResolvedValueOnce({
+      ...SAMPLE_PREVIEW,
+      path: "/Users/test/Desktop/song.mp3",
+      is_video: false,
+    });
+    await openPanel();
+    expect(screen.queryByRole("button", { name: /audio only/i })).toBeNull();
   });
 
   it("shows an empty picker prompt when no audio/video file is selected in Finder", async () => {

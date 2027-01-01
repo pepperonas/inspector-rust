@@ -73,7 +73,7 @@ export function TrimPanel({
   const [head, setHead] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [lossless, setLossless] = useState(true);
-  const [applying, setApplying] = useState(false);
+  const [applying, setApplying] = useState<null | "trim" | "audio">(null);
   const [done, setDone] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -237,20 +237,29 @@ export function TrimPanel({
     setRange((r) => moveHandle(r, "end", head, duration, Math.min(0.2, duration)));
   }, [duration, head]);
 
-  const applyTrim = useCallback(async () => {
-    if (!preview || applying || range.end <= range.start) return;
-    setApplying(true);
-    setError(null);
-    setDone(null);
-    try {
-      const out = await trimApply(preview.path, range.start, range.end, lossless);
-      setDone(baseName(out));
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setApplying(false);
-    }
-  }, [preview, applying, range.start, range.end, lossless]);
+  const applyTrim = useCallback(
+    async (audioOnly = false) => {
+      if (!preview || applying || range.end <= range.start) return;
+      setApplying(audioOnly ? "audio" : "trim");
+      setError(null);
+      setDone(null);
+      try {
+        const out = await trimApply(
+          preview.path,
+          range.start,
+          range.end,
+          audioOnly ? false : lossless,
+          audioOnly,
+        );
+        setDone(baseName(out));
+      } catch (e) {
+        setError(String(e));
+      } finally {
+        setApplying(null);
+      }
+    },
+    [preview, applying, range.start, range.end, lossless],
+  );
 
   // Pointer drag on the trim timeline (handles, kept region, or scrub).
   const startDrag = (kind: "start" | "end" | "range" | "head", e: React.PointerEvent) => {
@@ -700,16 +709,40 @@ export function TrimPanel({
                 </button>
               </div>
 
-              {/* Save button */}
-              <button
-                type="button"
-                disabled={applying || range.end <= range.start}
-                onClick={() => void applyTrim()}
-                className="md3-press flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--color-accent)] px-3 py-2 text-[12px] font-semibold text-[var(--color-accent-fg)] disabled:opacity-40"
-              >
-                {applying ? <Loader2 size={14} className="animate-spin" /> : <Scissors size={14} />}
-                {applying ? t("trim.trimming") : t("trim.trim_save")}
-              </button>
+              {/* Save buttons */}
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  disabled={!!applying || range.end <= range.start}
+                  onClick={() => void applyTrim(false)}
+                  className="md3-press flex flex-1 items-center justify-center gap-2 rounded-lg bg-[var(--color-accent)] px-3 py-2 text-[12px] font-semibold text-[var(--color-accent-fg)] disabled:opacity-40"
+                >
+                  {applying === "trim" ? (
+                    <Loader2 size={14} className="animate-spin" />
+                  ) : (
+                    <Scissors size={14} />
+                  )}
+                  {applying === "trim" ? t("trim.trimming") : t("trim.trim_save")}
+                </button>
+                {preview.is_video && (
+                  <button
+                    type="button"
+                    disabled={!!applying || range.end <= range.start}
+                    onClick={() => void applyTrim(true)}
+                    title={t("trim.panel.audio_only_hint")}
+                    className="md3-press flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-[12px] font-medium text-[var(--color-fg)] hover:border-[var(--color-accent)] disabled:opacity-40"
+                  >
+                    {applying === "audio" ? (
+                      <Loader2 size={14} className="animate-spin" />
+                    ) : (
+                      <Music size={14} className="text-[var(--color-accent)]" />
+                    )}
+                    {applying === "audio"
+                      ? t("trim.panel.extracting_audio")
+                      : t("trim.panel.audio_only")}
+                  </button>
+                )}
+              </div>
             </>
           )}
 

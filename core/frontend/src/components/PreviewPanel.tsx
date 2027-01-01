@@ -1636,6 +1636,14 @@ function DownloadAnimation({ label }: { label: string }) {
  * click. In the clip-preview path the controlled props are omitted and the bar
  * works standalone (video is the visual default; YouTube also offers audio).
  */
+let cachedYtdlpAvailable: Promise<boolean> | null = null;
+function getYtdlpAvailable(): Promise<boolean> {
+  if (!cachedYtdlpAvailable) {
+    cachedYtdlpAvailable = socialYtdlpAvailable().catch(() => false);
+  }
+  return cachedYtdlpAvailable;
+}
+
 function SocialDownloadBar({
   target,
   mode,
@@ -1673,7 +1681,13 @@ function SocialDownloadBar({
   const [setStart, setSetStart] = useState(false);
 
   useEffect(() => {
-    void socialYtdlpAvailable().then(setAvailable).catch(() => setAvailable(false));
+    let cancelled = false;
+    void getYtdlpAvailable().then((ok) => {
+      if (!cancelled) setAvailable(ok);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const run = async (chosen: "video" | "audio") => {
@@ -2304,20 +2318,24 @@ function RecolorToolbar({ entryId }: { entryId: number }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Reset and re-probe whenever the entry changes.
+  // Reset and re-probe after a short debounce matching `ImagePreview` so
+  // holding ↑/↓ across image rows doesn't trigger a Rust PNG decode per row.
   useEffect(() => {
     let cancelled = false;
     setEligible(null);
     setError(null);
-    imageChromaticity(entryId)
-      .then((c) => {
-        if (!cancelled) setEligible(c < 0.12);
-      })
-      .catch(() => {
-        if (!cancelled) setEligible(false);
-      });
+    const id = window.setTimeout(() => {
+      imageChromaticity(entryId)
+        .then((c) => {
+          if (!cancelled) setEligible(c < 0.12);
+        })
+        .catch(() => {
+          if (!cancelled) setEligible(false);
+        });
+    }, IMAGE_FETCH_DELAY_MS);
     return () => {
       cancelled = true;
+      window.clearTimeout(id);
     };
   }, [entryId]);
 

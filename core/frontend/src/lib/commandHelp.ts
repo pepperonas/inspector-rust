@@ -13,6 +13,7 @@
 // the index sentinel) so the caller is a one-liner.
 
 import { COMMAND_DOCS, lookupDoc, type CommandDoc } from "./commandDocs";
+export { lookupDoc };
 import { commandSuggestions, fuzzyScore } from "./commands";
 import { stripInlineMarkup } from "./inline-md";
 
@@ -126,7 +127,12 @@ export function searchDocs(term: string): CommandDoc[] {
     // Markdown, so searching the raw value made a query spanning a marker
     // ("info — live") miss a doc whose text reads `**Info** — live`.
     const plain = (t: string) => stripInlineMarkup(t).toLowerCase();
-    if (best === null && plain(doc.tagline).includes(q)) best = 1000;
+    if (
+      best === null &&
+      (plain(doc.tagline).includes(q) || (doc.tagline_de && plain(doc.tagline_de).includes(q)))
+    ) {
+      best = 1000;
+    }
     if (
       best === null &&
       (plain(doc.description).includes(q) ||

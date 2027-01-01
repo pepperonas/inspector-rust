@@ -3,7 +3,6 @@ import { ConfirmButton } from "./ConfirmButton";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { open, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { confirmDialog } from "../lib/confirm";
 import {
   ArrowDown,
   ArrowUp,
@@ -68,6 +67,7 @@ export function SnippetsPanel({ snippets, categories, onRefresh, prefill }: Prop
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prefillNonce]);
   const [filter, setFilter] = useState<Filter>(null);
+  const [searchText, setSearchText] = useState("");
   const [managing, setManaging] = useState(false);
   const [importStatus, setImportStatus] = useState<
     // `exported` re-uses the same banner for the export confirmation
@@ -93,11 +93,21 @@ export function SnippetsPanel({ snippets, categories, onRefresh, prefill }: Prop
   );
 
   const visible = useMemo(() => {
-    if (filter === null) return snippets;
-    if (filter === -1) return snippets.filter((s) => s.category == null);
-    const name = catName.get(filter);
-    return snippets.filter((s) => s.category === name);
-  }, [snippets, filter, catName]);
+    let base = snippets;
+    if (filter === -1) base = base.filter((s) => s.category == null);
+    else if (filter !== null) {
+      const name = catName.get(filter);
+      base = base.filter((s) => s.category === name);
+    }
+    const q = searchText.trim().toLowerCase();
+    if (!q) return base;
+    return base.filter(
+      (s) =>
+        s.abbreviation.toLowerCase().includes(q) ||
+        s.title.toLowerCase().includes(q) ||
+        s.body.toLowerCase().includes(q),
+    );
+  }, [snippets, filter, catName, searchText]);
 
   // Virtualise the list so thousands of snippets scroll smoothly (there is no
   // cap on how many you can store). Dynamic measurement handles the ~2-line
@@ -138,14 +148,6 @@ export function SnippetsPanel({ snippets, categories, onRefresh, prefill }: Prop
   };
 
   const onRestoreDefaults = async () => {
-    if (
-      !(await confirmDialog(
-        t("snip.restore_confirm"),
-        t("snip.restore_defaults"),
-      ))
-    ) {
-      return;
-    }
     setImportStatus(null);
     setImporting(true);
     try {
@@ -338,6 +340,18 @@ export function SnippetsPanel({ snippets, categories, onRefresh, prefill }: Prop
               </button>
             </>
           )}
+        </div>
+
+        {/* Text search */}
+        <div className="border-b border-[var(--color-border)] px-2 py-1.5">
+          <input
+            type="search"
+            value={searchText}
+            onChange={(e) => setSearchText(e.target.value)}
+            placeholder={t("snip.search_placeholder")}
+            aria-label={t("snip.search_placeholder")}
+            className="w-full rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[11px] text-[var(--color-fg)] placeholder:text-[var(--color-muted)] focus:border-[var(--color-accent)] focus:outline-none"
+          />
         </div>
 
         {/* Group filter chips */}

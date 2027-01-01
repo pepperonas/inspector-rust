@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { Check, FolderOpen, Loader2, Scissors, X } from "lucide-react";
+import { Check, FolderOpen, Loader2, Music, Scissors, X } from "lucide-react";
 import { trimApply, trimCancelOverlay, trimFileInfo, trimTakePreset } from "../lib/ipc";
 import { t, useT } from "../lib/i18n";
 import { InlineMd } from "./InlineMd";
@@ -35,7 +35,7 @@ export function TrimOverlay() {
   const [end, setEnd] = useState(0);
   const [lossless, setLossless] = useState(true);
 
-  const [applying, setApplying] = useState(false);
+  const [applying, setApplying] = useState<null | "trim" | "audio">(null);
   const [done, setDone] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -80,18 +80,18 @@ export function TrimOverlay() {
       .then((preset) => (preset ? load(preset) : pick()));
   }, [pick, load]);
 
-  const apply = async () => {
+  const apply = async (audioOnly = false) => {
     if (!path || applying || end <= start) return;
-    setApplying(true);
+    setApplying(audioOnly ? "audio" : "trim");
     setError(null);
     setDone(null);
     try {
-      const out = await trimApply(path, start, end, lossless);
+      const out = await trimApply(path, start, end, audioOnly ? false : lossless, audioOnly);
       setDone(baseName(out));
     } catch (e) {
       setError(`Failed: ${String(e)}`);
     } finally {
-      setApplying(false);
+      setApplying(null);
     }
   };
 
@@ -148,15 +148,26 @@ export function TrimOverlay() {
         )}
       </div>
 
-      <div className="sticky bottom-0 border-t border-[var(--color-border)] bg-[var(--color-bg)] p-3">
+      <div className="sticky bottom-0 flex gap-2 border-t border-[var(--color-border)] bg-[var(--color-bg)] p-3">
         <button
-          onClick={apply}
-          disabled={!path || duration <= 0 || applying || end <= start}
-          className="md3-press flex w-full items-center justify-center gap-2 rounded bg-[var(--color-accent)] px-4 py-2.5 text-[13px] font-semibold text-[var(--color-accent-fg)] disabled:opacity-40"
+          onClick={() => void apply(false)}
+          disabled={!path || duration <= 0 || !!applying || end <= start}
+          className="md3-press flex flex-1 items-center justify-center gap-2 rounded bg-[var(--color-accent)] px-4 py-2.5 text-[13px] font-semibold text-[var(--color-accent-fg)] disabled:opacity-40"
         >
-          {applying ? <Loader2 size={15} className="animate-spin" /> : <Scissors size={15} />}
-          {applying ? t("trim.trimming") : t("trim.trim_save")}
+          {applying === "trim" ? <Loader2 size={15} className="animate-spin" /> : <Scissors size={15} />}
+          {applying === "trim" ? t("trim.trimming") : t("trim.trim_save")}
         </button>
+        {isVideo && (
+          <button
+            onClick={() => void apply(true)}
+            disabled={!path || duration <= 0 || !!applying || end <= start}
+            title={t("trim.panel.audio_only_hint")}
+            className="md3-press flex shrink-0 items-center justify-center gap-1.5 rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2.5 text-[12px] font-medium text-[var(--color-fg)] hover:border-[var(--color-accent)] disabled:opacity-40"
+          >
+            {applying === "audio" ? <Loader2 size={15} className="animate-spin" /> : <Music size={15} className="text-[var(--color-accent)]" />}
+            {applying === "audio" ? t("trim.panel.extracting_audio") : t("trim.panel.audio_only")}
+          </button>
+        )}
       </div>
     </div>
   );

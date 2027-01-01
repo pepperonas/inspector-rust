@@ -13,6 +13,7 @@ import {
 import { humanBytes } from "../lib/format-stats";
 import { ExportRow } from "./ExportRow";
 import { confirmDialog } from "../lib/confirm";
+import { useT } from "../lib/i18n";
 
 /**
  * `benchmark` / `performance` — a CPU benchmark in the shape of Geekbench.
@@ -23,6 +24,7 @@ import { confirmDialog } from "../lib/confirm";
  * begin by accident.
  */
 export function BenchPanel({ focused, onExit }: { focused: boolean; onExit: () => void }) {
+  const t = useT();
   const [plan, setPlan] = useState<BenchPlan | null>(null);
   const [phase, setPhase] = useState<"preview" | "running" | "done">("preview");
   const [progress, setProgress] = useState<{ done: number; total: number; name: string } | null>(null);
@@ -221,7 +223,7 @@ export function BenchPanel({ focused, onExit }: { focused: boolean; onExit: () =
                 <button
                   type="button"
                   onClick={async () => {
-                    if (await confirmDialog("Diesen Lauf löschen?", "Benchmark")) {
+                    if (await confirmDialog(t("bench.delete_run_confirm"), "Benchmark")) {
                       await benchDelete(h.id).catch((e) => setErr(String(e)));
                       setPicked((c) => c.filter((x) => x !== h.id));
                       reload();

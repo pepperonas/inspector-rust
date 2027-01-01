@@ -1453,3 +1453,20 @@ describe("nospeaker", () => {
   });
 });
 
+describe("strict zero-arg commands reject trailing clipboard-search words", () => {
+  it("parses bare keyword but returns null when trailing text follows", () => {
+    for (const kw of ["ip", "db", "clean", "clock", "lock", "mute", "uptime", "reboot", "shutdown"]) {
+      expect(parseCommand(kw), kw).not.toBeNull();
+      expect(parseCommand(`${kw} 192.168`), `${kw} with arg`).toBeNull();
+    }
+  });
+});
+
+describe("semantic / German description discovery in commandSuggestions", () => {
+  it("surfaces matching commands for 3+ char German/English description terms", () => {
+    expect(commandSuggestions("passwort").map((s) => s.keyword)).toContain("pwgen");
+    expect(commandSuggestions("helligkeit").map((s) => s.keyword)).toContain("brightness");
+  });
+});
+
+

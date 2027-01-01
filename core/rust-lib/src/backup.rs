@@ -31,7 +31,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 use crate::db::{self, DbHandle};
-use crate::models::{ClipEntry, ContentType, NewClip};
+use crate::models::{ClipEntry, ContentType};
 use crate::notes::{self, Note};
 use crate::snippets::{self, Snippet};
 use crate::{crypto, settings, totp_store};
@@ -265,92 +265,107 @@ pub fn export(db: &DbHandle, opts: ExportOptions) -> Result<Backup> {
     })
 }
 
-/// Read the whole timesheet (`track_*` tables) with titles/urls decrypted.
+/// Read the whole timesheet (`track_*` tables) with titles/urls decrypted
+/// outside `db.lock()`.
 fn export_timesheet(db: &DbHandle) -> Result<TimesheetBackup> {
-    let conn = db.lock();
-    let sessions = conn
-        .prepare("SELECT id, label, started_at, ended_at, status FROM track_sessions ORDER BY id")?
-        .query_map([], |r| {
-            Ok(TrackSessionBackup {
-                id: r.get(0)?,
-                label: r.get(1)?,
-                started_at: r.get(2)?,
-                ended_at: r.get(3)?,
-                status: r.get(4)?,
-            })
-        })?
-        .collect::<Result<Vec<_>, rusqlite::Error>>()?;
-    let events = conn
-        .prepare(
-            "SELECT id, session_id, app_name, app_id, window_title, url, host, category, \
-             project, source, is_idle, started_at, ended_at, duration_s \
-             FROM track_events ORDER BY id",
-        )?
-        .query_map([], |r| {
-            Ok(TrackEventBackup {
-                id: r.get(0)?,
-                session_id: r.get(1)?,
-                app_name: r.get(2)?,
-                app_id: r.get(3)?,
-                window_title: r.get::<_, Option<String>>(4)?.map(|v| crypto::decrypt(&v)),
-                url: r.get::<_, Option<String>>(5)?.map(|v| crypto::decrypt(&v)),
-                host: r.get(6)?,
-                category: r.get(7)?,
-                project: r.get(8)?,
-                source: r.get(9)?,
-                is_idle: r.get::<_, i64>(10)? != 0,
-                started_at: r.get(11)?,
-                ended_at: r.get(12)?,
-                duration_s: r.get(13)?,
-            })
-        })?
-        .collect::<Result<Vec<_>, rusqlite::Error>>()?;
-    let claude_turns = conn
-        .prepare("SELECT event_id, ts, model, tokens_in, tokens_out FROM track_claude_turns ORDER BY id")?
-        .query_map([], |r| {
-            Ok(TrackClaudeTurnBackup {
-                event_id: r.get(0)?,
-                ts: r.get(1)?,
-                model: r.get(2)?,
-                tokens_in: r.get(3)?,
-                tokens_out: r.get(4)?,
-            })
-        })?
-        .collect::<Result<Vec<_>, rusqlite::Error>>()?;
-    let categories = conn
-        .prepare("SELECT app_name, category FROM track_categories ORDER BY app_name")?
-        .query_map([], |r| {
-            Ok(TrackCategoryBackup { app_name: r.get(0)?, category: r.get(1)? })
-        })?
-        .collect::<Result<Vec<_>, rusqlite::Error>>()?;
+    let (sessions, mut events, claude_turns, categories) = {
+        let conn = db.lock();
+        let sessions = conn
+            .prepare("SELECT id, label, started_at, ended_at, status FROM track_sessions ORDER BY id")?
+            .query_map([], |r| {
+                Ok(TrackSessionBackup {
+                    id: r.get(0)?,
+                    label: r.get(1)?,
+                    started_at: r.get(2)?,
+                    ended_at: r.get(3)?,
+                    status: r.get(4)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, rusqlite::Error>>()?;
+        let events = conn
+            .prepare(
+                "SELECT id, session_id, app_name, app_id, window_title, url, host, category, \
+                 project, source, is_idle, started_at, ended_at, duration_s \
+                 FROM track_events ORDER BY id",
+            )?
+            .query_map([], |r| {
+                Ok(TrackEventBackup {
+                    id: r.get(0)?,
+                    session_id: r.get(1)?,
+                    app_name: r.get(2)?,
+                    app_id: r.get(3)?,
+                    window_title: r.get(4)?,
+                    url: r.get(5)?,
+                    host: r.get(6)?,
+                    category: r.get(7)?,
+                    project: r.get(8)?,
+                    source: r.get(9)?,
+                    is_idle: r.get::<_, i64>(10)? != 0,
+                    started_at: r.get(11)?,
+                    ended_at: r.get(12)?,
+                    duration_s: r.get(13)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, rusqlite::Error>>()?;
+        let claude_turns = conn
+            .prepare("SELECT event_id, ts, model, tokens_in, tokens_out FROM track_claude_turns ORDER BY id")?
+            .query_map([], |r| {
+                Ok(TrackClaudeTurnBackup {
+                    event_id: r.get(0)?,
+                    ts: r.get(1)?,
+                    model: r.get(2)?,
+                    tokens_in: r.get(3)?,
+                    tokens_out: r.get(4)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, rusqlite::Error>>()?;
+        let categories = conn
+            .prepare("SELECT app_name, category FROM track_categories ORDER BY app_name")?
+            .query_map([], |r| {
+                Ok(TrackCategoryBackup { app_name: r.get(0)?, category: r.get(1)? })
+            })?
+            .collect::<Result<Vec<_>, rusqlite::Error>>()?;
+        (sessions, events, claude_turns, categories)
+    };
+    for e in &mut events {
+        if let Some(t) = e.window_title.as_mut() {
+            *t = crypto::decrypt(t);
+        }
+        if let Some(u) = e.url.as_mut() {
+            *u = crypto::decrypt(u);
+        }
+    }
     Ok(TimesheetBackup { sessions, events, claude_turns, categories })
 }
 
-/// Read all TOTP entries with their decrypted secrets for backup.
+/// Read all TOTP entries with their decrypted secrets in a single query,
+/// decrypting outside `db.lock()` (eliminates N+1 per-row queries).
 fn export_totp_entries(db: &DbHandle) -> Result<Vec<TotpBackupEntry>> {
-    let entries = totp_store::list(db)?;
-    let conn = db.lock();
-    let mut out = Vec::with_capacity(entries.len());
-    for e in entries {
-        let secret_enc: String = conn
-            .query_row(
-                "SELECT secret_enc FROM totp_entries WHERE id = ?1",
-                [e.id],
-                |r| r.get(0),
-            )
-            .with_context(|| format!("read TOTP secret for id {}", e.id))?;
-        let secret = crypto::decrypt(&secret_enc);
-        out.push(TotpBackupEntry {
-            issuer: e.issuer,
-            account: e.account,
-            secret,
-            digits: e.digits,
-            period: e.period,
-            algorithm: e.algorithm,
-            created_at: e.created_at,
-        });
+    let mut rows = {
+        let conn = db.lock();
+        let mut stmt = conn.prepare(
+            "SELECT issuer, account, secret_enc, digits, period, algorithm, created_at \
+             FROM totp_entries ORDER BY issuer COLLATE NOCASE, account COLLATE NOCASE",
+        )?;
+        let collected = stmt
+            .query_map([], |r| {
+                Ok(TotpBackupEntry {
+                    issuer: r.get(0)?,
+                    account: r.get(1)?,
+                    secret: r.get(2)?,
+                    digits: r.get::<_, i64>(3)? as u32,
+                    period: r.get::<_, i64>(4)? as u32,
+                    algorithm: r.get(5)?,
+                    created_at: r.get(6)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, rusqlite::Error>>()?;
+        collected
+    };
+    for e in &mut rows {
+        e.secret = crypto::decrypt(&e.secret);
     }
-    Ok(out)
+    Ok(rows)
 }
 
 /// Read all settings key-value pairs.
@@ -512,49 +527,14 @@ pub(crate) fn apply(db: &DbHandle, backup: Backup) -> Result<BackupImportResult>
     result.snippets_imported = imported;
     result.errors.extend(errors);
 
-    // 2) History — re-use the existing dedup-by-hash upsert. Duplicates
-    //    just bump `last_used_at`; new rows respect the 1 000-entry cap.
-    // Row ids are assigned fresh here, so the clip lineage (`derived_from`, a
-    // foreign key) can only be restored once every row has landed — remember
-    // the old→new mapping and fix the rails up in a second pass below.
-    let mut id_map: std::collections::HashMap<i64, i64> = std::collections::HashMap::new();
-    for (idx, entry) in backup.history.iter().enumerate() {
-        let new_clip = NewClip {
-            content_type: entry.content_type,
-            content_text: entry.content_text.clone(),
-            content_data: entry.content_data.clone(),
-            byte_size: entry.byte_size,
-        };
-        // The ORIGINAL timestamps go in with the row (a restore that re-stamped
-        // everything "now" in export order let the prune keep the OLDEST clips);
-        // a clip that already exists here is never moved back to an older recency.
-        match db::import_clip(db, &new_clip, entry.created_at, entry.last_used_at) {
-            Ok((id, inserted)) => {
-                // Restore pin + note (import_clip doesn't carry them).
-                if entry.pinned {
-                    let _ = db::set_pinned(db, id, true);
-                }
-                if let Some(n) = entry.note.as_deref().filter(|s| !s.is_empty()) {
-                    let _ = db::set_note(db, id, Some(n));
-                }
-                id_map.insert(entry.id, id);
-                if inserted {
-                    result.history_imported += 1;
-                }
-            }
-            Err(e) => result.errors.push(format!("history #{idx}: {e}")),
+    // 2) History — single SQLite transaction with pre-encryption outside
+    //    `db.lock()`, one prune pass at the end, and lineage restoration.
+    match db::import_clips_batch(db, &backup.history) {
+        Ok((_id_map, imported, errors)) => {
+            result.history_imported += imported;
+            result.errors.extend(errors);
         }
-    }
-    // 2b) Re-point each restored copy at its restored source. A rail whose
-    //     source didn't make it into the backup (pruned before the export) is
-    //     simply dropped — better no rail than one aimed at a stranger.
-    for entry in backup.history.iter() {
-        let (Some(old_src), Some(&new_id)) = (entry.derived_from, id_map.get(&entry.id)) else {
-            continue;
-        };
-        if let Some(&new_src) = id_map.get(&old_src) {
-            let _ = db::set_lineage_if_absent(db, new_id, new_src, entry.derived_kind.as_deref());
-        }
+        Err(e) => result.errors.push(format!("history batch: {e}")),
     }
 
     // 3) Notes — append verbatim. We deliberately skip dedup; re-importing

@@ -44,19 +44,23 @@ export const HIDDEN_KEYWORDS: readonly string[] = [
   "otp",
 ];
 
+const BUILTIN_SET: ReadonlySet<string> = new Set<string>([
+  ...COMMANDS.map((c) => c.keyword.toLowerCase()),
+  ...HIDDEN_KEYWORDS,
+]);
+
 /** Every built-in keyword (catalogue keywords + aliases + hidden triggers). */
 export function builtinKeywords(): string[] {
-  const set = new Set<string>(COMMANDS.map((c) => c.keyword.toLowerCase()));
-  for (const h of HIDDEN_KEYWORDS) set.add(h);
+  const set = new Set<string>(BUILTIN_SET);
   for (let n = 2; n < "equalizer".length; n++) set.add("equalizer".slice(0, n));
   return [...set].sort();
 }
 
-/** Is `kw` a built-in keyword (incl. the `equalizer` prefixes)? */
+/** Is `kw` a built-in keyword (incl. the `equalizer` prefixes)? O(1). */
 export function isBuiltinKeyword(kw: string): boolean {
   const k = kw.toLowerCase();
   if (k.length >= 2 && "equalizer".startsWith(k)) return true;
-  return COMMANDS.some((c) => c.keyword.toLowerCase() === k) || HIDDEN_KEYWORDS.includes(k);
+  return BUILTIN_SET.has(k);
 }
 
 /** Mirrors `automation::valid_keyword`: 1–16 of `a`–`z`, `0`–`9`. */

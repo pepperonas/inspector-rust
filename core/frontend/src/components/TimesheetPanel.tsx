@@ -360,8 +360,10 @@ export function TimesheetPanel() {
     });
   };
 
+  const [cleanupNotice, setCleanupNotice] = useState<string | null>(null);
   // Cleans the visible scope: the day in Day mode, the whole week in Week mode.
   const doCleanup = async () => {
+    setCleanupNotice(null);
     try {
       const n =
         mode === "week"
@@ -373,7 +375,11 @@ export function TimesheetPanel() {
       if (n > 0) {
         refresh();
         setWeekReload((k) => k + 1);
+        setCleanupNotice(t("track.cleanup_done", { n }));
+      } else {
+        setCleanupNotice(t("track.cleanup_none"));
       }
+      window.setTimeout(() => setCleanupNotice(null), 3500);
     } catch (e) {
       console.error("cleanup failed", e);
       setPanelErr(String(e));
@@ -454,6 +460,11 @@ export function TimesheetPanel() {
       {panelErr && (
         <div className="shrink-0 border-b border-rose-500/40 bg-rose-500/10 px-4 py-1.5 text-[12px]">
           {panelErr}
+        </div>
+      )}
+      {cleanupNotice && (
+        <div className="shrink-0 border-b border-[var(--color-accent)]/40 bg-[var(--color-accent)]/10 px-4 py-1.5 text-[12px]">
+          {cleanupNotice}
         </div>
       )}
       {/* Day navigation + status */}

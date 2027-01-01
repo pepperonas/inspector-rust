@@ -39,8 +39,18 @@ export type MetaState =
 export function createMetaLoader(
   fetchMeta: (url: string) => Promise<SocialMeta>,
   cap = 3,
+  maxEntries = 100,
 ) {
   const cache = new Map<string, MetaState>();
+  const setCached = (url: string, val: MetaState) => {
+    cache.delete(url);
+    cache.set(url, val);
+    while (cache.size > maxEntries) {
+      const oldest = cache.keys().next().value;
+      if (oldest === undefined) break;
+      cache.delete(oldest);
+    }
+  };
   const queue: string[] = [];
   let running = 0;
   const listeners = new Set<() => void>();
@@ -51,8 +61,8 @@ export function createMetaLoader(
       const url = queue.shift()!;
       running += 1;
       fetchMeta(url)
-        .then((meta) => cache.set(url, { state: "ok", meta }))
-        .catch((e) => cache.set(url, { state: "failed", error: String(e) }))
+        .then((meta) => setCached(url, { state: "ok", meta }))
+        .catch((e) => setCached(url, { state: "failed", error: String(e) }))
         .finally(() => {
           running -= 1;
           notify();

@@ -120,6 +120,7 @@ import {
   sidebarStyle,
 } from "../lib/editor-selection";
 import { t, useT, type MessageKey } from "../lib/i18n";
+import { confirmDialog } from "../lib/confirm";
 
 const KIND_LABEL: Record<FindingKind, MessageKey> = {
   email: "shot.kind_email",
@@ -842,7 +843,11 @@ export function ScreenshotEditor() {
       } else if (e.key === "Escape") {
         e.preventDefault();
         if (selectedIds.length > 0) setSelectedIds([]);
-        else cancel();
+        else if (annotations.length > 0) {
+          void confirmDialog(t("shot.discard_confirm"), t("shot.discard_title")).then((ok) => {
+            if (ok) cancel();
+          });
+        } else cancel();
       } else if (!mod && e.key.length === 1) {
         const key = e.key.toLowerCase();
         if (key === "v") setTool("select");

@@ -29,12 +29,15 @@ async function draw(canvas: HTMLCanvasElement, f: EditorFrame) {
 export function Preview({
   ratio,
   active,
+  playing = true,
   dim,
   overlay,
   children,
 }: {
   ratio: number;
   active: boolean;
+  /** When false (paused), polls at a gentle 120 ms cadence instead of 60 fps rAF. */
+  playing?: boolean;
   dim: boolean;
   /** Drawn over the picture itself (the output frame), e.g. the zoom focus crosshair. */
   overlay?: ReactNode;
@@ -70,6 +73,10 @@ export function Preview({
     return () => window.clearTimeout(id);
   }, [panel, ratio]);
 
+  const playingRef = useRef(playing);
+  useEffect(() => {
+    playingRef.current = playing;
+  }, [playing]);
   // Shared across effect runs: toggling `active` off→on while a request is pending must not
   // start a second one.
   const inflight = useRef(false);
@@ -80,7 +87,18 @@ export function Preview({
     gen.current = 0;
     let dead = false;
     let raf = 0;
+    let timer = 0;
+    const schedule = () => {
+      if (dead) return;
+      if (playingRef.current) {
+        raf = requestAnimationFrame(loop);
+      } else {
+        timer = window.setTimeout(loop, 120);
+      }
+    };
     const loop = () => {
+      raf = 0;
+      timer = 0;
       if (dead) return;
       if (!inflight.current && document.visibilityState === "visible") {
         inflight.current = true;
@@ -96,12 +114,13 @@ export function Preview({
             inflight.current = false;
           });
       }
-      raf = requestAnimationFrame(loop);
+      schedule();
     };
     raf = requestAnimationFrame(loop);
     return () => {
       dead = true;
       cancelAnimationFrame(raf);
+      window.clearTimeout(timer);
     };
   }, [active]);
 

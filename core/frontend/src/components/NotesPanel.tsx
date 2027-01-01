@@ -73,15 +73,27 @@ function ContentTypeIcon({ type }: { type: ContentType }) {
 export function NotesPanel({ notes, categories, onRefresh }: Props) {
   useT();
   const [activeCategory, setActiveCategory] = useState<string>(ALL);
+  const [searchText, setSearchText] = useState("");
   const [form, setForm] = useState<FormState | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const filtered = useMemo(() => {
-    if (activeCategory === ALL) return notes;
-    if (activeCategory === UNCATEGORIZED) return notes.filter((n) => !n.category);
-    return notes.filter((n) => n.category === activeCategory);
-  }, [notes, activeCategory]);
+    const base =
+      activeCategory === ALL
+        ? notes
+        : activeCategory === UNCATEGORIZED
+          ? notes.filter((n) => !n.category)
+          : notes.filter((n) => n.category === activeCategory);
+    const q = searchText.trim().toLowerCase();
+    if (!q) return base;
+    return base.filter(
+      (n) =>
+        n.title.toLowerCase().includes(q) ||
+        n.content_text.toLowerCase().includes(q) ||
+        n.category.toLowerCase().includes(q),
+    );
+  }, [notes, activeCategory, searchText]);
 
   // If the active category disappears (last note in it deleted/moved), bounce back to All.
   useEffect(() => {
@@ -249,6 +261,16 @@ export function NotesPanel({ notes, categories, onRefresh }: Props) {
 
       {/* Note list */}
       <div className="flex w-2/5 flex-col border-r border-[var(--color-border)]">
+        <div className="border-b border-[var(--color-border)] px-2 py-1.5">
+          <input
+            type="search"
+            value={searchText}
+            onChange={(e) => setSearchText(e.target.value)}
+            placeholder={t("notes.search_placeholder")}
+            aria-label={t("notes.search_placeholder")}
+            className="w-full rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[11px] text-[var(--color-fg)] placeholder:text-[var(--color-muted)] focus:border-[var(--color-accent)] focus:outline-none"
+          />
+        </div>
         <div className="flex-1 overflow-auto">
           {filtered.length === 0 ? (
             <div className="flex h-full items-center justify-center px-4 text-center text-[12px] text-[var(--color-muted)]">

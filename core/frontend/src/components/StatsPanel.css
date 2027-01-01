@@ -1,0 +1,47 @@
+/* ── Stats panel: value tweens + heat glow (v0.115.0) ───────────────────────── */
+@keyframes statHeatBreathe {
+  0%, 100% { opacity: 0.45; }
+  50%      { opacity: 1; }
+}
+@keyframes statHeatFlow {
+  from { background-position: 0% 0; }
+  to   { background-position: -200% 0; }
+}
+.stat-heat-flow {
+  background-image: linear-gradient(
+    90deg,
+    #ef4444 0%,
+    #f97316 35%,
+    #fed7aa 50%,
+    #f97316 65%,
+    #ef4444 100%
+  );
+  background-size: 200% 100%;
+  animation: statHeatFlow 3.2s linear infinite;
+}
+.stat-heat-breathe {
+  animation: statHeatBreathe 2s ease-in-out infinite;
+}
+.stat-heat-num {
+  color: #f87171;
+  text-shadow: 0 0 8px rgba(239, 68, 68, 0.6);
+}
+
+@keyframes statFanSpin {
+  to { transform: rotate(360deg); }
+}
+.stat-fan-spin {
+  animation-name: statFanSpin;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  transform-origin: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stat-heat-flow,
+  .stat-heat-breathe,
+  .stat-fan-spin {
+    animation: none !important;
+  }
+  .stat-heat-breathe { opacity: 0.7; }
+}

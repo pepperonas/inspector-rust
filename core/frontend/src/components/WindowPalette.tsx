@@ -9,6 +9,7 @@
  * draws + tracks the drag. The window is reused (hidden/shown), so it re-reads
  * its context on the `window-palette-shown` event, not just on mount.
  */
+import "./WindowPalette.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { MD3_SPRING, springScaleCss } from "../lib/md3-motion";

@@ -72,22 +72,49 @@ pub async fn get_clip(db: State<'_, DbHandle>, id: i64) -> Result<Option<ClipEnt
 }
 
 #[tauri::command]
-pub fn search_history(
+pub async fn search_history(
     db: State<'_, DbHandle>,
     query: String,
     limit: usize,
 ) -> Result<Vec<ClipEntry>, String> {
-    let all = db::list_slim(&db, 1000, 0).map_err(map_err)?;
-    let q = query.to_lowercase();
-    if q.is_empty() {
-        return Ok(all.into_iter().take(limit).collect());
-    }
-    let filtered: Vec<_> = all
-        .into_iter()
-        .filter(|e| e.content_text.to_lowercase().contains(&q))
-        .take(limit)
-        .collect();
-    Ok(filtered)
+    let db = db.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        // Search across ALL stored history rows (not just the top 1,000) in
+        // batched chunks, decrypting outside `db.lock()`, matching multi-word
+        // tokens against both `content_text` and `note`.
+        let raw_q = query.trim();
+        if raw_q.is_empty() {
+            return db::list_slim(&db, limit.min(1000), 0).map_err(map_err);
+        }
+        let tokens: Vec<String> = raw_q
+            .split_whitespace()
+            .map(|t| t.to_lowercase())
+            .collect();
+        let mut out = Vec::with_capacity(limit.min(200));
+        let mut offset = 0usize;
+        const BATCH: usize = 1000;
+        while out.len() < limit {
+            let page = db::list_slim(&db, BATCH, offset).map_err(map_err)?;
+            let count = page.len();
+            for entry in page {
+                let text_l = entry.content_text.to_lowercase();
+                let note_l = entry.note.as_deref().unwrap_or("").to_lowercase();
+                if tokens.iter().all(|tok| text_l.contains(tok) || note_l.contains(tok)) {
+                    out.push(entry);
+                    if out.len() >= limit {
+                        break;
+                    }
+                }
+            }
+            if count < BATCH {
+                break;
+            }
+            offset += BATCH;
+        }
+        Ok(out)
+    })
+    .await
+    .map_err(map_err)?
 }
 
 /// Settings key controlling whether HTML / RTF clipboard entries get
@@ -403,11 +430,14 @@ pub fn track_set_paused(
 
 /// Day report (`"YYYY-MM-DD"`, local): events + totals + breakdowns.
 #[tauri::command]
-pub fn track_get_day(
+pub async fn track_get_day(
     db: State<'_, DbHandle>,
     date: String,
 ) -> Result<crate::tracking::DayReport, String> {
-    crate::tracking::day_report(&db, &date)
+    let db = db.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || crate::tracking::day_report(&db, &date))
+        .await
+        .map_err(map_err)?
 }
 
 // ── Consolidated slots ───────────────────────────────────────────────────────
@@ -2712,10 +2742,8 @@ pub fn paste_snippet(
     id: i64,
 ) -> Result<(), String> {
     require_accessibility()?;
-    let snippet = snippets::list_all(&db)
+    let snippet = snippets::get_by_id(&db, id)
         .map_err(map_err)?
-        .into_iter()
-        .find(|s| s.id == id)
         .ok_or_else(|| "snippet not found".to_string())?;
 
     hotkey::hide_popup(&app);
@@ -2748,26 +2776,38 @@ pub fn import_snippets(
 /// every snippet-bearing shape we export (full backup / snippets-only backup /
 /// lean snippet array) and imports ONLY the snippets + their groups.
 #[tauri::command]
-pub fn import_snippets_from_file(
+pub async fn import_snippets_from_file(
+    app: AppHandle,
     db: State<'_, DbHandle>,
-    ae: State<'_, auto_expand::AutoExpandState>,
     path: String,
 ) -> Result<ImportResult, String> {
-    let json = std::fs::read_to_string(&path).map_err(|e| format!("read {path}: {e}"))?;
-    let r = backup::import_snippets_json(&db, &json).map_err(map_err)?;
-    auto_expand::rebuild_table(&db, &ae);
-    crate::sync::request_sync();
-    Ok(r)
+    let db = db.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let json = std::fs::read_to_string(&path).map_err(|e| format!("read {path}: {e}"))?;
+        let r = backup::import_snippets_json(&db, &json).map_err(map_err)?;
+        let ae = app.state::<auto_expand::AutoExpandState>();
+        auto_expand::rebuild_table(&db, &ae);
+        crate::sync::request_sync();
+        Ok(r)
+    })
+    .await
+    .map_err(map_err)?
 }
 
 /// Export all snippets + their groups to `path` as a snippets-only backup
 /// document (the exchange format an external snippet editor round-trips
 /// through). Returns the number of snippets written.
 #[tauri::command]
-pub fn export_snippets_to_file(db: State<'_, DbHandle>, path: String) -> Result<usize, String> {
-    let json = backup::export_snippets_json(&db).map_err(map_err)?;
-    std::fs::write(&path, &json).map_err(|e| format!("write {path}: {e}"))?;
-    snippets::list_all(&db).map(|v| v.len()).map_err(map_err)
+pub async fn export_snippets_to_file(db: State<'_, DbHandle>, path: String) -> Result<usize, String> {
+    let db = db.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let count = snippets::list_all_cached(&db).map(|v| v.len()).map_err(map_err)?;
+        let json = backup::export_snippets_json(&db).map_err(map_err)?;
+        std::fs::write(&path, &json).map_err(|e| format!("write {path}: {e}"))?;
+        Ok(count)
+    })
+    .await
+    .map_err(map_err)?
 }
 
 /// Re-import the bundled default AI-prompt snippets. Existing rows
@@ -2828,8 +2868,11 @@ pub async fn sync_test_connection(
 // ── Notes ────────────────────────────────────────────────────────────────────
 
 #[tauri::command]
-pub fn list_notes(db: State<'_, DbHandle>) -> Result<Vec<Note>, String> {
-    notes::list_all(&db).map_err(map_err)
+pub async fn list_notes(db: State<'_, DbHandle>) -> Result<Vec<Note>, String> {
+    let db = db.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || notes::list_all(&db).map_err(map_err))
+        .await
+        .map_err(map_err)?
 }
 
 #[tauri::command]
@@ -3034,10 +3077,16 @@ pub async fn import_backup(
 /// whether to prompt for a password before importing.
 #[tauri::command]
 pub async fn is_backup_encrypted(path: String) -> Result<bool, String> {
-    // async — reads the whole (possibly large) backup file.
+    // Only inspect the first 512 bytes — encrypted envelopes have
+    // `"encrypted": true` right at the start, avoiding reading multi-100 MB
+    // plaintext backups into RAM just for a header check.
     tauri::async_runtime::spawn_blocking(move || {
-        let json = std::fs::read_to_string(&path).map_err(|e| format!("read {path}: {e}"))?;
-        Ok(backup::is_encrypted(&json))
+        use std::io::Read;
+        let mut f = std::fs::File::open(&path).map_err(|e| format!("read {path}: {e}"))?;
+        let mut buf = [0u8; 512];
+        let n = f.read(&mut buf).map_err(|e| format!("read {path}: {e}"))?;
+        let head = String::from_utf8_lossy(&buf[..n]);
+        Ok(head.contains("\"encrypted\":true") || head.contains("\"encrypted\": true"))
     })
     .await
     .map_err(|e| format!("backup task: {e}"))?
@@ -3879,11 +3928,15 @@ pub fn open_screen_recording_settings() -> Result<(), String> {
 /// for the user's own bundle id) and re-fire the prompt. Mirror of
 /// `force_reset_and_request_grant` but for the screencapture policy.
 #[tauri::command]
-pub fn force_reset_screen_recording_grant() -> bool {
-    let _ = std::process::Command::new("tccutil")
-        .args(["reset", "ScreenCapture", "io.celox.inspector-rust"])
-        .status();
-    screen_recording::request_screen_recording_grant()
+pub async fn force_reset_screen_recording_grant() -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let _ = std::process::Command::new("tccutil")
+            .args(["reset", "ScreenCapture", "io.celox.inspector-rust"])
+            .status();
+        Ok(screen_recording::request_screen_recording_grant())
+    })
+    .await
+    .map_err(map_err)?
 }
 
 // ── Automation→Finder (macOS TCC AppleEvents policy) ──────────────────
@@ -3907,6 +3960,13 @@ pub async fn get_finder_automation_status() -> bool {
     tauri::async_runtime::spawn_blocking(finder_automation_granted)
         .await
         .unwrap_or(true)
+}
+
+/// True on macOS 15.4+ when Pasteboard privacy is set to "Always Deny",
+/// which silently blocks clipboard history capture.
+#[tauri::command]
+pub fn get_pasteboard_access_denied() -> bool {
+    crate::clipboard_watcher::is_pasteboard_denied()
 }
 
 fn finder_automation_granted() -> bool {
@@ -4346,16 +4406,21 @@ pub fn totp_current_code(
 /// Current codes for every entry in one shot — the management
 /// overlay polls this once a second instead of N IPCs.
 #[tauri::command]
-pub fn totp_current_codes_all(db: State<'_, DbHandle>) -> Result<Vec<TotpCodeEntry>, String> {
-    let codes = crate::totp_store::current_codes_all(&db).map_err(map_err)?;
-    Ok(codes
-        .into_iter()
-        .map(|(id, c)| TotpCodeEntry {
-            id,
-            code: c.code,
-            seconds_remaining: c.seconds_remaining,
-        })
-        .collect())
+pub async fn totp_current_codes_all(db: State<'_, DbHandle>) -> Result<Vec<TotpCodeEntry>, String> {
+    let db = db.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let codes = crate::totp_store::current_codes_all(&db).map_err(map_err)?;
+        Ok(codes
+            .into_iter()
+            .map(|(id, c)| TotpCodeEntry {
+                id,
+                code: c.code,
+                seconds_remaining: c.seconds_remaining,
+            })
+            .collect())
+    })
+    .await
+    .map_err(map_err)?
 }
 
 #[derive(serde::Serialize)]
@@ -4381,24 +4446,20 @@ pub struct TotpImportResult {
     pub error: Option<String>,
 }
 
-#[tauri::command]
-pub fn totp_import(db: State<'_, DbHandle>, input: String) -> Result<TotpImportResult, String> {
-    let parsed = match crate::totp_import::import_auto(&input) {
+fn totp_import_inner(db: &DbHandle, input: &str) -> TotpImportResult {
+    let parsed = match crate::totp_import::import_auto(input) {
         Ok(p) => p,
         Err(e) => {
-            return Ok(TotpImportResult {
+            return TotpImportResult {
                 added: 0,
                 skipped: 0,
                 failed: 0,
                 error: Some(format!("{e:#}")),
-            });
+            };
         }
     };
     let parsed_len = parsed.len();
-    // Skip entries already present (same issuer+account+secret) so re-importing
-    // the same export doesn't create duplicates. The set also dedups within this
-    // one import (an export containing the same entry twice).
-    let mut seen = crate::totp_store::existing_keys(&db).unwrap_or_default();
+    let mut seen = crate::totp_store::existing_keys(db).unwrap_or_default();
     let mut added = 0usize;
     let mut skipped = 0usize;
     let mut failed = 0usize;
@@ -4409,7 +4470,7 @@ pub fn totp_import(db: State<'_, DbHandle>, input: String) -> Result<TotpImportR
             continue;
         }
         match crate::totp_store::add(
-            &db,
+            db,
             &entry.issuer,
             &entry.account,
             &entry.secret_base32,
@@ -4424,47 +4485,61 @@ pub fn totp_import(db: State<'_, DbHandle>, input: String) -> Result<TotpImportR
             }
         }
     }
-    // Entries the PARSER dropped (Steam/HOTP, secretless rows, unknown
-    // sub-schemas) never reached the loop above — they used to disappear
-    // without a number, so an import that lost six accounts still reported
-    // success. Count them against what the file itself claims to hold.
-    let unsupported = crate::totp_import::candidate_count(&input)
+    let unsupported = crate::totp_import::candidate_count(input)
         .map(|c| c.saturating_sub(parsed_len))
         .unwrap_or(0);
     failed += unsupported;
-    Ok(TotpImportResult {
+    TotpImportResult {
         added,
         skipped,
         failed,
         error: None,
-    })
+    }
+}
+
+#[tauri::command]
+pub async fn totp_import(db: State<'_, DbHandle>, input: String) -> Result<TotpImportResult, String> {
+    let db = db.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || Ok(totp_import_inner(&db, &input)))
+        .await
+        .map_err(map_err)?
 }
 
 /// Import TOTP entries from a **file path** (drag-and-drop). Reads the file as
 /// UTF-8 text and runs the same autodetecting importer as `totp_import`.
 #[tauri::command]
-pub fn totp_import_file(db: State<'_, DbHandle>, path: String) -> Result<TotpImportResult, String> {
-    let input = match std::fs::read_to_string(&path) {
-        Ok(s) => s,
-        Err(e) => {
-            return Ok(TotpImportResult {
-                added: 0,
-                skipped: 0,
-                failed: 0,
-                error: Some(format!("Couldn't read {path}: {e}")),
-            });
-        }
-    };
-    totp_import(db, input)
+pub async fn totp_import_file(db: State<'_, DbHandle>, path: String) -> Result<TotpImportResult, String> {
+    let db = db.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let input = match std::fs::read_to_string(&path) {
+            Ok(s) => s,
+            Err(e) => {
+                return Ok(TotpImportResult {
+                    added: 0,
+                    skipped: 0,
+                    failed: 0,
+                    error: Some(format!("Couldn't read {path}: {e}")),
+                });
+            }
+        };
+        Ok(totp_import_inner(&db, &input))
+    })
+    .await
+    .map_err(map_err)?
 }
 
 /// Export all entries as a newline-separated list of `otpauth://`
 /// URIs. **Plaintext** — the user must understand they're holding the
 /// crown jewels of their 2FA. UI hint says so.
 #[tauri::command]
-pub fn totp_export(db: State<'_, DbHandle>) -> Result<String, String> {
-    let uris = crate::totp_import::export_otpauth_uris(&db).map_err(map_err)?;
-    Ok(uris.join("\n"))
+pub async fn totp_export(db: State<'_, DbHandle>) -> Result<String, String> {
+    let db = db.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let uris = crate::totp_import::export_otpauth_uris(&db).map_err(map_err)?;
+        Ok(uris.join("\n"))
+    })
+    .await
+    .map_err(map_err)?
 }
 
 /// Trigger an expand-at-cursor cycle programmatically (no hotkey press).
@@ -7621,8 +7696,11 @@ pub fn get_history_max(db: State<'_, DbHandle>) -> HistoryLimit {
 
 /// Size / dead-space readout for Settings → Clipboard history (cheap PRAGMAs).
 #[tauri::command]
-pub fn db_space(db: State<'_, DbHandle>) -> Result<crate::db::DbSpace, String> {
-    crate::db::space(&db).map_err(map_err)
+pub async fn db_space(db: State<'_, DbHandle>) -> Result<crate::db::DbSpace, String> {
+    let db = db.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || crate::db::space(&db).map_err(map_err))
+        .await
+        .map_err(map_err)?
 }
 
 /// Full compaction on demand (PERFORMANCE-PLAN A1). `async` + `spawn_blocking`:
@@ -7650,8 +7728,13 @@ pub async fn db_compact(app: AppHandle) -> Result<crate::db::DbSpace, String> {
 /// Set the cap (clamped) and prune immediately. Returns the stored value and
 /// emits `clipboard-changed` so the list reflects any pruning right away.
 #[tauri::command]
-pub fn set_history_max(app: AppHandle, db: State<'_, DbHandle>, max: i64) -> Result<i64, String> {
-    let stored = crate::db::set_max_entries(&db, max).map_err(map_err)?;
+pub async fn set_history_max(app: AppHandle, db: State<'_, DbHandle>, max: i64) -> Result<i64, String> {
+    let db = db.inner().clone();
+    let stored = tauri::async_runtime::spawn_blocking(move || {
+        crate::db::set_max_entries(&db, max).map_err(map_err)
+    })
+    .await
+    .map_err(map_err)??;
     let _ = app.emit("clipboard-changed", ());
     Ok(stored)
 }
@@ -8907,8 +8990,20 @@ pub async fn trim_apply(
     start: f64,
     end: f64,
     lossless: bool,
+    audio_only: Option<bool>,
 ) -> Result<String, String> {
-    let out = crate::media_trim::apply_trim(std::path::Path::new(&input), start, end, lossless)?;
+    let audio_only = audio_only.unwrap_or(false);
+    let out = tauri::async_runtime::spawn_blocking(move || {
+        crate::media_trim::apply_trim_with_mode(
+            std::path::Path::new(&input),
+            start,
+            end,
+            lossless,
+            audio_only,
+        )
+    })
+    .await
+    .map_err(|e| format!("trim task: {e}"))??;
     reveal_in_file_manager(&out);
     let s = out.to_string_lossy().into_owned();
     let _ = app.emit("trim-done", s.clone());

@@ -481,6 +481,8 @@ export const HistoryItem = memo(function HistoryItem({
   return (
     <div
       style={railGutter ? { ...style, paddingLeft: 12 + railGutter } : style}
+      role="option"
+      aria-selected={selected}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
       className={
@@ -943,7 +945,7 @@ export const HistoryItem = memo(function HistoryItem({
           className={
             "shrink-0 rounded p-0.5 " +
             (entry.data.pinned
-              ? "opacity-100 text-[var(--color-accent)]"
+              ? "opacity-100 " + (selected ? "text-white hover:bg-white/20" : "text-[var(--color-accent)]")
               : "opacity-0 group-hover:opacity-100 " +
                 (selected
                   ? "text-white/80 hover:bg-white/20"
@@ -971,7 +973,7 @@ export const HistoryItem = memo(function HistoryItem({
           className={
             "shrink-0 rounded p-0.5 " +
             (bookmarkSaved
-              ? "opacity-100 text-[var(--color-accent)]"
+              ? "opacity-100 " + (selected ? "text-white" : "text-[var(--color-accent)]")
               : "opacity-0 group-hover:opacity-100 " +
                 (selected
                   ? "text-white/80 hover:bg-white/20"

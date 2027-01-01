@@ -1,3 +1,4 @@
+import "./RickrollPanel.css";
 import { useEffect, useRef, useState } from "react";
 import { ExternalLink, Music } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";

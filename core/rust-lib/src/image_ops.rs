@@ -50,13 +50,12 @@ pub struct ResizeResult {
 /// `targetSize` used for files — duplicating that maths in Rust would let the
 /// two drift apart.
 pub fn clipboard_image_dimensions() -> Result<(u32, u32)> {
-    let bytes = read_clipboard_png()?;
-    let dims = ImageReader::new(Cursor::new(&bytes))
-        .with_guessed_format()
-        .context("guess clipboard image format")?
-        .into_dimensions()
-        .context("read clipboard image dimensions")?;
-    Ok(dims)
+    let ctx = ClipboardContext::new()
+        .map_err(|e| anyhow!("clipboard ctx init failed: {e:?}"))?;
+    let img = ctx
+        .get_image()
+        .map_err(|e| anyhow!("no image on clipboard: {e:?}"))?;
+    Ok(img.get_size())
 }
 
 pub fn resize_clipboard_image_lanczos(width: u32, height: u32) -> Result<ResizeResult> {
@@ -421,19 +420,25 @@ pub fn svg_bytes_to_png(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32)> {
 }
 
 /// Decode a raster image (WebP, JPEG, GIF, BMP, …) and encode as PNG.
+/// Checks dimensions BEFORE full pixel decode to prevent OOM on giant inputs.
 fn raster_bytes_to_png(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32)> {
-    let img = ImageReader::new(Cursor::new(bytes))
+    let reader = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
-        .context("guess image format")?
-        .decode()
-        .context("decode image")?;
-    let (w, h) = (img.width(), img.height());
+        .context("guess image format")?;
+    let (w, h) = reader
+        .into_dimensions()
+        .context("read image dimensions")?;
     let pixels = u64::from(w) * u64::from(h);
     if pixels > MAX_PIXELS {
         return Err(anyhow!(
             "image {w}x{h} = {pixels} px exceeds {MAX_PIXELS} px cap"
         ));
     }
+    let img = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .context("guess image format")?
+        .decode()
+        .context("decode image")?;
     let mut out = Vec::new();
     img.write_to(&mut Cursor::new(&mut out), ImageFormat::Png)
         .context("encode PNG")?;

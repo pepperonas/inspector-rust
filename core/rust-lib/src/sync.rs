@@ -411,6 +411,24 @@ pub fn start(app: AppHandle, db: DbHandle) {
     std::thread::Builder::new()
         .name("ir-cue-sync".into())
         .spawn(move || loop {
+            // Park with zero idle wakeups / DB locks whenever cloud sync is
+            // disabled; `set_sync_config` calls `request_sync()` to wake us.
+            let cfg = match get_config(&db) {
+                Ok(c) => c,
+                Err(_) => {
+                    if rx.recv().is_err() {
+                        break;
+                    }
+                    continue;
+                }
+            };
+            if !cfg.enabled || cfg.token.is_empty() {
+                if rx.recv().is_err() {
+                    break;
+                }
+                while rx.try_recv().is_ok() {}
+                continue;
+            }
             // Wait for the interval tick or an explicit wake; then debounce so
             // a burst of edits results in one cycle.
             let woken = rx.recv_timeout(Duration::from_secs(SYNC_INTERVAL_SECS)).is_ok();

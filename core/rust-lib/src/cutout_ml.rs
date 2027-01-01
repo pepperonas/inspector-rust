@@ -26,7 +26,6 @@ use image::{GenericImageView, ImageBuffer, ImageFormat, Luma, Rgba};
 use ndarray::Array4;
 use ort::{session::Session, value::Value};
 use std::io::Cursor;
-use std::sync::{Mutex, OnceLock};
 
 const MODEL_BYTES: &[u8] = include_bytes!("../models/u2netp.onnx");
 const INPUT_SIZE: usize = 320;
@@ -41,21 +40,60 @@ const IMAGENET_STD: [f32; 3] = [0.229, 0.224, 0.225];
 /// several seconds on inference plus a giant final encode.
 const MAX_PIXELS: u32 = 16_000_000;
 
-/// ort `Session` is `!Sync` (it owns mutable runtime state internally),
-/// so we wrap in a Mutex. `OnceLock` ensures we pay the model-build
-/// cost (~150 ms) exactly once across the process lifetime — every
-/// subsequent cutout reuses the same session.
-static SESSION: OnceLock<Result<Mutex<Session>, String>> = OnceLock::new();
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
-fn session() -> Result<&'static Mutex<Session>> {
-    let cached = SESSION.get_or_init(|| {
-        Session::builder()
-            .map_err(|e| format!("ort session builder: {e}"))?
+/// Release the ONNX Runtime session (~80–200 MB RSS) after 5 min idle so a
+/// single background cutout doesn't pin RAM for the rest of the process life.
+const SESSION_IDLE_TTL: Duration = Duration::from_secs(300);
+
+struct CachedSession {
+    session: Session,
+    last_used: Instant,
+}
+
+static SESSION: LazyLock<Mutex<Option<CachedSession>>> = LazyLock::new(|| Mutex::new(None));
+static REAPER_STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn ensure_reaper() {
+    if REAPER_STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
+    let _ = std::thread::Builder::new()
+        .name("ir-ort-reaper".into())
+        .spawn(|| loop {
+            std::thread::sleep(Duration::from_secs(60));
+            if let Ok(mut guard) = SESSION.lock() {
+                if guard
+                    .as_ref()
+                    .is_some_and(|c| c.last_used.elapsed() >= SESSION_IDLE_TTL)
+                {
+                    *guard = None;
+                    tracing::info!("cutout_ml: unloaded idle ONNX session");
+                }
+            }
+        });
+}
+
+fn with_session<T>(f: impl FnOnce(&mut Session) -> Result<T>) -> Result<T> {
+    ensure_reaper();
+    let mut guard = SESSION
+        .lock()
+        .map_err(|e| anyhow::anyhow!("session lock: {e}"))?;
+    if guard.is_none() {
+        let s = Session::builder()
+            .map_err(|e| anyhow::anyhow!("ort session builder: {e}"))?
             .commit_from_memory(MODEL_BYTES)
-            .map_err(|e| format!("commit U2Netp ONNX: {e}"))
-            .map(Mutex::new)
-    });
-    cached.as_ref().map_err(|e| anyhow::anyhow!("model init: {e}"))
+            .map_err(|e| anyhow::anyhow!("commit U2Netp ONNX: {e}"))?;
+        *guard = Some(CachedSession {
+            session: s,
+            last_used: Instant::now(),
+        });
+    }
+    let entry = guard.as_mut().expect("session initialised above");
+    let res = f(&mut entry.session);
+    entry.last_used = Instant::now();
+    res
 }
 
 /// Run ML subject cutout on `image_bytes`. Accepts any format the
@@ -96,35 +134,33 @@ pub fn cut_out_subject(image_bytes: &[u8]) -> Result<Vec<u8>> {
     }
 
     // ── 2. Inference ────────────────────────────────────────────────
-    let session = session()?;
-    let mut session = session.lock().map_err(|e| anyhow::anyhow!("session lock: {e}"))?;
-    let input_value = Value::from_array(input).context("build input value")?;
-    let outputs = session
-        .run(ort::inputs!["input.1" => input_value])
-        .context("U2Netp inference")?;
+    let mask_bytes = with_session(|session| {
+        let input_value = Value::from_array(input).context("build input value")?;
+        let outputs = session
+            .run(ort::inputs!["input.1" => input_value])
+            .context("U2Netp inference")?;
 
-    // U2Net exports six side outputs + a final fused output; the fused
-    // result (the model's "best guess" mask) is at index 0.
-    let (shape, mask_data) = outputs[0]
-        .try_extract_tensor::<f32>()
-        .context("read mask tensor")?;
-    let expected = [1i64, 1, INPUT_SIZE as i64, INPUT_SIZE as i64];
-    if shape.as_ref() != expected.as_slice() {
-        anyhow::bail!(
-            "unexpected mask shape {:?} (expected {:?})",
-            shape,
-            expected
-        );
-    }
+        // U2Net exports six side outputs + a final fused output; the fused
+        // result (the model's "best guess" mask) is at index 0.
+        let (shape, mask_data) = outputs[0]
+            .try_extract_tensor::<f32>()
+            .context("read mask tensor")?;
+        let expected = [1i64, 1, INPUT_SIZE as i64, INPUT_SIZE as i64];
+        if shape.as_ref() != expected.as_slice() {
+            anyhow::bail!(
+                "unexpected mask shape {:?} (expected {:?})",
+                shape,
+                expected
+            );
+        }
 
-    // ── 3. Postprocess: mask → 8-bit grayscale → resize back ─────────
-    // U2Net's raw output is roughly in [0, 1] but can spill outside
-    // (raw sigmoid logits in practice). Clamp matches what rembg does;
-    // min-max stretching would amplify mask noise.
-    let mut mask_bytes = Vec::with_capacity(INPUT_SIZE * INPUT_SIZE);
-    for &v in mask_data {
-        mask_bytes.push((v.clamp(0.0, 1.0) * 255.0).round() as u8);
-    }
+        // ── 3. Postprocess: mask → 8-bit grayscale ───────────────────
+        let mut bytes = Vec::with_capacity(INPUT_SIZE * INPUT_SIZE);
+        for &v in mask_data {
+            bytes.push((v.clamp(0.0, 1.0) * 255.0).round() as u8);
+        }
+        Ok(bytes)
+    })?;
     let mask_small: ImageBuffer<Luma<u8>, Vec<u8>> =
         ImageBuffer::from_raw(INPUT_SIZE as u32, INPUT_SIZE as u32, mask_bytes)
             .context("build mask image buffer")?;

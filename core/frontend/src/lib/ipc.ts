@@ -4316,14 +4316,16 @@ export interface TrimPreview {
 export function trimPreparePreview(path: string): Promise<TrimPreview> {
   return invoke("trim_prepare_preview", { path });
 }
-/** Trim a file to [start, end] (seconds); returns the output path (revealed). */
+/** Trim a file to [start, end] (seconds); returns the output path (revealed).
+ *  When `audioOnly` is true, extracts only the audio track as `<stem>-audio.m4a`. */
 export function trimApply(
   input: string,
   start: number,
   end: number,
   lossless: boolean,
+  audioOnly = false,
 ): Promise<string> {
-  return invoke("trim_apply", { input, start, end, lossless });
+  return invoke("trim_apply", { input, start, end, lossless, audioOnly });
 }
 
 /** Fire the eyedropper (macOS NSColorSampler loupe / Windows GDI overlay)
@@ -4510,6 +4512,11 @@ export function forceResetScreenRecordingGrant(): Promise<boolean> {
  *  `true` on non-macOS. */
 export function getFinderAutomationStatus(): Promise<boolean> {
   return invoke("get_finder_automation_status");
+}
+
+/** True on macOS 15.4+ when Pasteboard privacy is set to "Always Deny". */
+export function getPasteboardAccessDenied(): Promise<boolean> {
+  return invoke("get_pasteboard_access_denied");
 }
 
 /** Open System Settings → Privacy & Security → Automation, the pane

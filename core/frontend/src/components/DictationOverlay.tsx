@@ -62,15 +62,17 @@ export function DictationOverlay() {
 
 function Recording({ job, card }: { job: LiveJob | null; card: boolean }) {
   const t = useT();
+  const phase = overlayPhase(job);
+  const recording = phase === "recording";
   const [now, setNow] = useState(() => Date.now());
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const tick = window.setInterval(() => setNow(Date.now()), 250);
+    if (!recording) return;
+    setNow(Date.now());
+    const tick = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(tick);
-  }, []);
+  }, [recording]);
 
-  const phase = overlayPhase(job);
-  const recording = phase === "recording";
   const level = recording ? Math.max(0, Math.min(1, job?.level ?? 0)) : 0;
   const { done, open } = heardText(job, card ? null : 95);
   const heard = `${done}${open}`;

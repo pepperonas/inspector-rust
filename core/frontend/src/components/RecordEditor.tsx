@@ -1390,6 +1390,7 @@ function EditorSession({ onSession }: { onSession: (sessionId: number) => void }
       <Preview
         ratio={ratio}
         active={!fatal && !cropMode}
+        playing={playing}
         dim={!!fatal}
         overlay={
           <>

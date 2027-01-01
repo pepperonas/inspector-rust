@@ -1,3 +1,4 @@
+import "./ColorLoupe.css";
 import { useEffect, useRef, useState } from "react";
 import { colorLoupeData, colorLoupePick, colorLoupeCancel } from "../lib/ipc";
 import { colorLoupePickPoint } from "../lib/automation";

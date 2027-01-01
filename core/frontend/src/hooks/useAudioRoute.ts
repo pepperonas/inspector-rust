@@ -40,7 +40,7 @@ export function useAudioRoute(): { route: AudioRoute | null; refresh: () => void
       timerRef.current = window.setInterval(refresh, POLL_MS);
     };
     refresh();
-    startPolling();
+    // Popup starts hidden at launch; poll only while visible (window-shown → popup-hidden).
     const unlisteners: UnlistenFn[] = [];
     const on = (event: string, fn: () => void) => {
       void listen(event, fn).then((u) => (cancelled ? u() : unlisteners.push(u)));

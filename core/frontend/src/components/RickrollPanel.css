@@ -1,0 +1,12 @@
+/* ── rickroll — lyric marquee (v0.122.0) ───────────────────────────────────── */
+@keyframes rickrollScroll {
+  from { transform: translateX(0); }
+  to   { transform: translateX(-50%); }
+}
+.rickroll-marquee {
+  display: inline-block;
+  animation: rickrollScroll 18s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rickroll-marquee { animation: none; }
+}

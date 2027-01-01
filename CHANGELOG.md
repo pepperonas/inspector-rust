@@ -4,6 +4,28 @@ All notable changes to Inspector Rust are documented here.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.306.0] — 2027-01-01
+
+### Added
+- `trim` audio-only export: video files in the inline media trimmer can now be saved directly as M4A audio (`<stem>-audio.m4a`) alongside lossless or re-encoded video trimming.
+- Multi-word AND search across clipboard history and notes, with structured filter tokens (`type:image`, `type:text`, `type:file`, `type:html`, `type:rtf`, `has:note`, `is:pinned`) and full-database search fallback beyond the loaded window.
+- Semantic and bilingual description fallback in search-bar command suggestions when no command keyword matches directly.
+- Dedicated search bars inside Settings, Snippets and Notes panels, plus clickable rows in the Features overview that insert or open the matching command.
+- macOS Pasteboard permission banner and Settings → Permissions status row when macOS returns "Always Deny" for clipboard access.
+- React error boundary, delayed loading fallback, global `:focus-visible` keyboard ring and ARIA listbox/tablist semantics across the popup.
+
+### Changed
+- **Storage & Encryption:** Image clips are now stored with binary `v2:` AES-256-GCM BLOB encryption (~44% smaller than legacy double-base64 `v1:` payloads, fully backward compatible), RTF payloads are omitted from slim list queries, and text notes no longer duplicate their body into `content_data`.
+- **SQLite & Backup Performance:** Enabled `busy_timeout`, 32 MB page cache, 256 MB memory-mapped I/O and in-memory temp store; dropped redundant indexes and added missing timesheet indexes with an indexed `UNION ALL` range query. Backup imports pre-encrypt outside the database lock in a single transaction, TOTP export avoids N+1 queries, and backup/sync hashing streams via SHA-256 instead of building multi-hundred-MB JSON DOMs.
+- **Background & Startup Efficiency:** Moved the macOS `CGEventTap` for text expansion onto its own `CFRunLoop` thread off the main UI run loop; moved heavy IPC commands (`search_history`, snippet/TOTP import-export, notes, timesheet, disk space) to `spawn_blocking`; parked idle scheduler/sync/ADB/backup threads; unloaded the idle U2Netp ONNX session after 5 minutes; deferred startup cleanup off the main thread.
+- **Frontend Responsiveness & Bundle:** Split lazy component stylesheets out of the core CSS bundle (117 KB → 105 KB), decoupled the 172 KB command documentation catalogue from startup via dynamic import, skipped i18n initialization on zero-text overlays, replaced per-keystroke snippet IPC queries with in-memory filtering, and halted hidden-window timers and idle `requestAnimationFrame` loops.
+- **Usability:** Pressing `Esc` in the History tab now follows a predictable two-step flow (clear search filter first, then close the popup); `ScreenshotEditor` asks before discarding unsaved annotations on `Esc`; `TasksPanel` supports keyboard arrow navigation; `SnippetsPanel` drops the redundant double confirmation on delete; `TimesheetPanel` reports cleanup results inline.
+- **Product Website:** Complete redesign of `inspector-rust.celox.io` following the celox corporate design with self-hosted fonts, light/dark theme toggle, interactive category-filtered gallery and collapsible feature catalogue.
+
+### Fixed
+- Fixed preview panel lockout when navigating to non-command rows while a command trigger stayed active, and marked strict no-argument commands (`ip`, `db`, `clean`, `clock`, `lock`, `mute`, `uptime`, `reboot`, `shutdown`) so trailing arguments are rejected cleanly.
+- Fixed invisible pin and bookmark icons on selected history rows, missing image dimension checks before full decode, `paste_snippet` lookup by ID, and remaining untranslated strings in `BenchPanel` and `App`.
+
 ## [0.305.0] — 2026-12-31
 
 ### Added

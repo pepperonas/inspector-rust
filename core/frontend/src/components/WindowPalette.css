@@ -1,0 +1,50 @@
+/* Window palette (Moom-style) — subtle entrance + cell transitions. */
+@keyframes wp-pop {
+  from { opacity: 0; transform: scale(0.96) translateY(-3px); }
+  to   { opacity: 1; transform: none; }
+}
+.wp-pop { animation: wp-pop 0.16s cubic-bezier(0.2, 0, 0, 1) both; transform-origin: top center; }
+.wp-cell {
+  transition:
+    transform 0.22s cubic-bezier(0.34, 1.4, 0.64, 1),
+    filter 0.22s ease;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.wp-cell path {
+  transition:
+    fill-opacity 0.18s ease,
+    stroke 0.12s ease;
+}
+.wp-on {
+  filter: drop-shadow(0 0 3.5px color-mix(in srgb, var(--color-accent) 45%, transparent));
+}
+.wp-near {
+  transform: scale(1.06);
+}
+@keyframes wp-ignite-glow {
+  0% { filter: drop-shadow(0 0 2px color-mix(in srgb, var(--color-accent) 20%, transparent)); }
+  30% { filter: drop-shadow(0 0 10px color-mix(in srgb, var(--color-accent) 80%, transparent)); }
+  100% { filter: drop-shadow(0 0 4px color-mix(in srgb, var(--color-accent) 45%, transparent)); }
+}
+@keyframes wp-breathe {
+  from { transform: scale(1.07); }
+  to { transform: scale(1.035); }
+}
+.wp-hover {
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--color-accent) 40%, transparent));
+}
+@keyframes wp-cell-in {
+  from { opacity: 0; transform: scale(0.55); }
+  to { opacity: 1; transform: scale(1); }
+}
+.wp-cell-in { animation: wp-cell-in 0.24s cubic-bezier(0.2, 0, 0, 1) backwards; animation-delay: var(--bloom, 0ms); }
+@media (prefers-reduced-motion: reduce) {
+  .wp-pop { animation: none; }
+  .wp-cell { transition: none; }
+  .wp-cell-in { animation: none; }
+  .wp-hover { transform: none; filter: none; animation: none; }
+  .wp-on { transform: none; filter: none; animation: none; }
+  .wp-near { transform: none; }
+  .wp-cell path { transition: none; }
+}

@@ -1,5 +1,5 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Suspense, lazy, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { Palette, Pin, Trash2 } from "lucide-react";
 import { HistoryItem } from "./HistoryItem";
@@ -52,7 +52,7 @@ interface RowHandlers {
   del: () => void;
 }
 
-export function HistoryList({
+export const HistoryList = memo(function HistoryList({
   entries,
   selectedIndex,
   onSelect,
@@ -153,14 +153,35 @@ export function HistoryList({
   }, [entries, lineageHighlight]);
   // `entries` is a new array on every keystroke, so the rails are recomputed
   // each time — but usually to the same result. Keep the previous map (and
-  // with it each row's rail array) while the content is equal, or every row
-  // with a rail would re-render per keystroke.
-  const railsKey = useMemo(
-    () => (freshRails ? JSON.stringify([...freshRails.entries()]) : ""),
-    [freshRails],
-  );
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on content, not identity
-  const rails = useMemo(() => freshRails, [railsKey]);
+  // with it each row's rail array) while structurally equal, avoiding
+  // `JSON.stringify` allocations on every keystroke.
+  const stableRailsRef = useRef<typeof freshRails>(null);
+  const rails = useMemo(() => {
+    const prev = stableRailsRef.current;
+    if (prev === freshRails) return prev;
+    if (prev && freshRails && prev.size === freshRails.size) {
+      let equal = true;
+      for (const [k, v] of freshRails) {
+        const pv = prev.get(k);
+        if (!pv || pv.length !== v.length) {
+          equal = false;
+          break;
+        }
+        for (let i = 0; i < v.length; i++) {
+          const a = pv[i];
+          const b = v[i];
+          if (a.lane !== b.lane || a.color !== b.color || a.node !== b.node) {
+            equal = false;
+            break;
+          }
+        }
+        if (!equal) break;
+      }
+      if (equal) return prev;
+    }
+    stableRailsRef.current = freshRails;
+    return freshRails;
+  }, [freshRails]);
 
   // One uniform gutter for the whole list so rows never jitter as lanes come
   // and go while scrolling. Capped so a pathological number of concurrent
@@ -317,6 +338,8 @@ export function HistoryList({
             />
           )}
           <div
+            id="ir-history-listbox"
+            role="listbox"
             data-vlist
             style={{
               height: virtualizer.getTotalSize(),
@@ -420,4 +443,4 @@ export function HistoryList({
       )}
     </div>
   );
-}
+});

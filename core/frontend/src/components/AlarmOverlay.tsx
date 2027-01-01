@@ -1,3 +1,4 @@
+import "./AlarmOverlay.css";
 import { useEffect, useState } from "react";
 import { AlarmClock } from "lucide-react";
 import { alarmOverlayLabel, stopAlarm } from "../lib/ipc";

@@ -109,4 +109,23 @@ describe("useFuzzySearch", () => {
     const { result } = renderHook(() => useFuzzySearch([], "anything"));
     expect(result.current).toEqual([]);
   });
+
+  it("matches multi-word AND queries across content_text and note", () => {
+    const noted = { ...clip(20, "invoice Q4"), note: "tax 2026 client" };
+    const rows = [clip(1, "hello world"), noted, clip(2, "invoice Q3")];
+    const { result } = renderHook(() => useFuzzySearch(rows, "2026 invoice"));
+    expect(idsOf(result.current)).toEqual([20]);
+  });
+
+  it("supports type:, has:note, and is:pinned filter tokens", () => {
+    const img = { ...clip(30, "[image 100x100]"), content_type: "image" as const };
+    const link = clip(31, "see https://example.com/docs");
+    const pinned = { ...clip(32, "important key"), pinned: true, note: "prod" };
+    const rows = [img, link, pinned];
+
+    expect(idsOf(renderHook(() => useFuzzySearch(rows, "type:image")).result.current)).toEqual([30]);
+    expect(idsOf(renderHook(() => useFuzzySearch(rows, "type:link")).result.current)).toEqual([31]);
+    expect(idsOf(renderHook(() => useFuzzySearch(rows, "has:note")).result.current)).toEqual([32]);
+    expect(idsOf(renderHook(() => useFuzzySearch(rows, "is:pinned key")).result.current)).toEqual([32]);
+  });
 });

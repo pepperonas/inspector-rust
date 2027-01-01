@@ -110,6 +110,7 @@ import {
   forceResetScreenRecordingGrant,
   getAccessibilityStatus,
   getFinderAutomationStatus,
+  getPasteboardAccessDenied,
   type BrunoDefaults,
   getAutoExpandConfig,
   getGestureConfig,
@@ -250,7 +251,7 @@ import { TtsSection } from "./TtsSection";
 import { MusicSettingsSection } from "./MusicSettingsSection";
 import { PasswordField } from "./PasswordField";
 import { whenElement } from "../lib/when-element";
-import { SETTINGS_CATEGORIES } from "../lib/settings-sections";
+import { SETTINGS_CATEGORIES, SETTINGS_SECTIONS } from "../lib/settings-sections";
 import type { BackupImportResult, Snippet } from "../lib/types";
 import { formatBytes } from "../lib/format";
 import { confirmDialog } from "../lib/confirm";
@@ -364,6 +365,8 @@ export function SettingsPanel({ onBackupImported, jumpTo }: Props = {}) {
   // We let the probe fire on mount; the prompt copy
   // (NSAppleEventsUsageDescription) explains why.
   const [finderAutomation, setFinderAutomation] = useState<boolean | null>(null);
+  const [pasteboardDenied, setPasteboardDenied] = useState<boolean>(false);
+  const [settingsFilter, setSettingsFilter] = useState("");
   // `chaining` is true while the "Set up permissions" button walks the
   // user through all grants: when one flips to granted, the chaining
   // effect auto-opens the next still-missing System Settings pane, so
@@ -1198,6 +1201,11 @@ export function SettingsPanel({ onBackupImported, jumpTo }: Props = {}) {
       .catch(() => {
         /* leave null */
       });
+    getPasteboardAccessDenied()
+      .then((denied) => {
+        if (alive) setPasteboardDenied(denied);
+      })
+      .catch(() => undefined);
     return () => {
       alive = false;
     };
@@ -3278,17 +3286,12 @@ export function SettingsPanel({ onBackupImported, jumpTo }: Props = {}) {
 
   return (
     <div ref={scrollRef} className="relative flex min-h-0 flex-1 flex-col overflow-auto p-6">
-      <SettingsCategoryNav scrollRef={scrollRef} />
-      {/* macOS permissions card — one consolidated card (it replaced two
-          separate per-permission banners). "Set up permissions" chains
-          the user through both grants with a single click: it opens the
-          first missing System Settings pane, and the chaining effect
-          auto-opens the second once the first flips to granted. macOS
-          does NOT allow an app to grant Accessibility / Screen Recording
-          — the toggle is always the user's, by design — so the card
-          guides the flow rather than automating it. Renders only while a
-          permission is missing; the granted state is silent. */}
-      {(accessibility === false || screenRec === false || finderAutomation === false) && (
+      <SettingsCategoryNav
+        scrollRef={scrollRef}
+        filter={settingsFilter}
+        onFilterChange={setSettingsFilter}
+      />
+      {(accessibility === false || screenRec === false || finderAutomation === false || pasteboardDenied) && (
         <div className="-mt-2 mb-4 w-full">
           <div className="rounded border border-amber-500/60 bg-[var(--color-bg)] text-[12px] text-[var(--color-fg)] shadow-md ring-1 ring-amber-500/30">
             {/* Header + the one-click chained setup action. */}
@@ -3340,6 +3343,18 @@ export function SettingsPanel({ onBackupImported, jumpTo }: Props = {}) {
                   )
                 }
               />
+              {pasteboardDenied && (
+                <PermRow
+                  label={t("set.perm.pasteboard")}
+                  hint={t("set.perm.pasteboard_hint")}
+                  granted={false}
+                  onOpen={() =>
+                    void openAccessibilitySettings().catch((e) =>
+                      setStatus({ kind: "err", message: String(e) }),
+                    )
+                  }
+                />
+              )}
             </div>
 
             {/* Troubleshooting — collapsed by default. */}
@@ -3400,28 +3415,54 @@ export function SettingsPanel({ onBackupImported, jumpTo }: Props = {}) {
       )}
 
       <div className="md3-settings-cascade w-full">
-        {SETTINGS_CATEGORIES.map((cat) => {
-          const items = cat.sections.filter((id) => blocks[id]);
-          if (items.length === 0) return null;
-          return (
-            <section
-              key={cat.id}
-              id={`settings-cat-${cat.id}`}
-              aria-labelledby={`settings-cat-${cat.id}-title`}
-              className="mb-4 scroll-mt-12"
-            >
-              <h2
-                id={`settings-cat-${cat.id}-title`}
-                className="mb-3 border-b border-[var(--color-border)] pb-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--color-muted)]"
+        {(() => {
+          const fq = settingsFilter.trim().toLowerCase();
+          const matchingIds = fq
+            ? new Set(
+                SETTINGS_SECTIONS.filter(
+                  (s) =>
+                    s.id.includes(fq) ||
+                    s.label.toLowerCase().includes(fq) ||
+                    s.names.some((n) => n.includes(fq)),
+                ).map((s) => s.id),
+              )
+            : null;
+          let renderedAny = false;
+          const nodes = SETTINGS_CATEGORIES.map((cat) => {
+            const catMatch = fq && cat.label.toLowerCase().includes(fq);
+            const items = cat.sections.filter(
+              (id) => blocks[id] && (!matchingIds || catMatch || matchingIds.has(id)),
+            );
+            if (items.length === 0) return null;
+            renderedAny = true;
+            return (
+              <section
+                key={cat.id}
+                id={`settings-cat-${cat.id}`}
+                aria-labelledby={`settings-cat-${cat.id}-title`}
+                className="mb-4 scroll-mt-12"
               >
-                {cat.label}
-              </h2>
-              {items.map((id) => (
-                <Fragment key={id}>{blocks[id]}</Fragment>
-              ))}
-            </section>
-          );
-        })}
+                <h2
+                  id={`settings-cat-${cat.id}-title`}
+                  className="mb-3 border-b border-[var(--color-border)] pb-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--color-muted)]"
+                >
+                  {cat.label}
+                </h2>
+                {items.map((id) => (
+                  <Fragment key={id}>{blocks[id]}</Fragment>
+                ))}
+              </section>
+            );
+          });
+          if (fq && !renderedAny) {
+            return (
+              <p className="py-10 text-center text-[12px] text-[var(--color-muted)]">
+                {t("set.search_no_match", { q: settingsFilter.trim() })}
+              </p>
+            );
+          }
+          return nodes;
+        })()}
       </div>
       <footer className="mt-2 pb-2 text-center text-[11px] text-[var(--color-muted)]" data-testid="settings-footer">
         © {new Date().getFullYear()} Martin Pfeffer | celox.io
@@ -3438,7 +3479,15 @@ export function SettingsPanel({ onBackupImported, jumpTo }: Props = {}) {
 /** Chips in the sticky bar — "Info" is a footer, not a destination. */
 const NAV_CATEGORIES = SETTINGS_CATEGORIES.filter((c) => c.id !== "about");
 
-function SettingsCategoryNav({ scrollRef }: { scrollRef: React.RefObject<HTMLDivElement | null> }) {
+function SettingsCategoryNav({
+  scrollRef,
+  filter,
+  onFilterChange,
+}: {
+  scrollRef: React.RefObject<HTMLDivElement | null>;
+  filter: string;
+  onFilterChange: (next: string) => void;
+}) {
   const t = useT();
   const [active, setActive] = useState<string>(SETTINGS_CATEGORIES[0].id);
 
@@ -3481,8 +3530,16 @@ function SettingsCategoryNav({ scrollRef }: { scrollRef: React.RefObject<HTMLDiv
   return (
     <nav
       aria-label={t("set.categories_aria")}
-      className="sticky -top-6 z-10 -mx-6 -mt-6 mb-4 flex shrink-0 gap-1 overflow-x-auto border-b border-[var(--color-border)] bg-[var(--color-bg)] px-6 py-2"
+      className="sticky -top-6 z-10 -mx-6 -mt-6 mb-4 flex shrink-0 items-center gap-1 overflow-x-auto border-b border-[var(--color-border)] bg-[var(--color-bg)] px-6 py-2"
     >
+      <input
+        type="search"
+        value={filter}
+        onChange={(e) => onFilterChange(e.target.value)}
+        placeholder={t("set.search_placeholder")}
+        aria-label={t("set.search_placeholder")}
+        className="mr-1 w-32 shrink-0 rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-0.5 text-[11px] text-[var(--color-fg)] placeholder:text-[var(--color-muted)] focus:w-44 focus:border-[var(--color-accent)] focus:outline-none transition-[width]"
+      />
       {NAV_CATEGORIES.map((c) => (
         <button
           key={c.id}

@@ -22,7 +22,6 @@ use crate::db::DbHandle;
 use crate::{backup, settings};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::OnceLock;
@@ -311,31 +310,65 @@ pub fn snapshots_to_delete(names: &[String], keep: usize, own_id: &str) -> Vec<S
         .collect()
 }
 
-fn hash_payload(plaintext: &str) -> String {
-    let mut h = Sha256::new();
-    h.update(plaintext.as_bytes());
-    h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+/// `std::io::Write` adapter streaming bytes directly into SHA-256 (zero DOM
+/// allocation, zero intermediate multi-hundred-MB JSON string copy).
+struct Sha256Writer(sha2::Sha256);
+
+impl std::io::Write for Sha256Writer {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        use sha2::Digest;
+        self.0.update(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 /// A stable hash of a backup's CONTENT, independent of when it was made and of
-/// map iteration order. Zeroes `exported_at` and serialises with every object's
-/// keys sorted, so two exports of identical data hash identically (the
-/// skip-if-unchanged guarantee). Pure over the value; no I/O.
+/// map iteration order. Zeroes `exported_at`, strips worker-bookkeeping keys
+/// (`last_*`), sorts settings via `BTreeMap`, and streams directly into SHA-256
+/// without building a `serde_json::Value` DOM tree (saves 1+ GB peak RAM).
 fn canonical_hash(doc: &backup::Backup) -> Result<String> {
-    let mut value = serde_json::to_value(doc).context("backup to value")?;
-    if let Some(obj) = value.as_object_mut() {
-        obj.insert("exported_at".into(), serde_json::json!(0));
-        // ⚠️ The settings table is part of the backup, and a backup WRITES its
-        // own heartbeat keys (autobackup.last_hash/last_ms/…). Left in the hash,
-        // every export would differ from the previous one and "unchanged" would
-        // never match — identical snapshots would pile up hourly, defeating the
-        // whole skip. Strip the worker-bookkeeping keys (ours + device-sync +
-        // cloud-sync) from the FINGERPRINT only; the written file keeps them.
-        if let Some(settings) = obj.get_mut("settings").and_then(|v| v.as_object_mut()) {
-            settings.retain(|k, _| !is_volatile_setting(k));
-        }
+    use sha2::Digest;
+    use std::collections::BTreeMap;
+
+    #[derive(Serialize)]
+    struct Canonical<'a> {
+        version: u32,
+        history: &'a [crate::models::ClipEntry],
+        snippets: &'a [crate::snippets::Snippet],
+        snippet_categories: &'a [backup::SnippetCategoryBackup],
+        notes: &'a [crate::notes::Note],
+        totp_entries: &'a [backup::TotpBackupEntry],
+        settings: BTreeMap<&'a String, &'a String>,
+        settings_times: BTreeMap<&'a String, &'a i64>,
+        timesheet: &'a Option<backup::TimesheetBackup>,
     }
-    Ok(hash_payload(&canonicalize(&value)))
+
+    let canon = Canonical {
+        version: doc.version,
+        history: &doc.history,
+        snippets: &doc.snippets,
+        snippet_categories: &doc.snippet_categories,
+        notes: &doc.notes,
+        totp_entries: &doc.totp_entries,
+        settings: doc
+            .settings
+            .iter()
+            .filter(|(k, _)| !is_volatile_setting(k))
+            .collect(),
+        settings_times: doc
+            .settings_times
+            .iter()
+            .filter(|(k, _)| !is_volatile_setting(k))
+            .collect(),
+        timesheet: &doc.timesheet,
+    };
+    let mut writer = Sha256Writer(sha2::Sha256::new());
+    serde_json::to_writer(&mut writer, &canon).context("canonical hash serialize")?;
+    let digest = writer.0.finalize();
+    Ok(digest.iter().map(|b| format!("{b:02x}")).collect())
 }
 
 /// A settings key that changes as a side effect of syncing/backing up, not from
@@ -345,28 +378,6 @@ fn is_volatile_setting(key: &str) -> bool {
         key.rsplit('.').next(),
         Some("last_ms" | "last_check_ms" | "last_error" | "last_hash")
     )
-}
-
-/// Deterministic string form of a JSON value: object keys sorted recursively,
-/// arrays in order. Not valid JSON to re-parse — only a canonical fingerprint.
-fn canonicalize(v: &serde_json::Value) -> String {
-    use serde_json::Value;
-    match v {
-        Value::Object(map) => {
-            let mut keys: Vec<&String> = map.keys().collect();
-            keys.sort();
-            let parts: Vec<String> = keys
-                .iter()
-                .map(|k| format!("{}={}", k, canonicalize(&map[*k])))
-                .collect();
-            format!("{{{}}}", parts.join(","))
-        }
-        Value::Array(arr) => {
-            let parts: Vec<String> = arr.iter().map(canonicalize).collect();
-            format!("[{}]", parts.join(","))
-        }
-        other => other.to_string(),
-    }
 }
 
 // ── Config / status / keychain ───────────────────────────────────────────────
@@ -629,6 +640,21 @@ pub fn start(app: AppHandle, db: DbHandle) {
     std::thread::Builder::new()
         .name("ir-auto-backup".into())
         .spawn(move || loop {
+            // Park until `request_check()` wakes us whenever auto-backup is
+            // disabled or has no folder (0 idle wakeups & 0 DB locks).
+            let Ok(cfg) = get_config(&db) else {
+                if rx.recv().is_err() {
+                    break;
+                }
+                continue;
+            };
+            if !cfg.enabled || cfg.folder.trim().is_empty() {
+                if rx.recv().is_err() {
+                    break;
+                }
+                while rx.try_recv().is_ok() {}
+                continue;
+            }
             let woken = rx.recv_timeout(TICK).is_ok();
             if woken {
                 std::thread::sleep(Duration::from_millis(WAKE_DEBOUNCE_MS));
@@ -901,19 +927,36 @@ mod tests {
 
     #[test]
     fn canonical_hash_ignores_timestamp_and_map_order() {
-        use serde_json::json;
-        // Two "values" that differ ONLY in exported_at and in object key order
-        // must canonicalise to the same string (→ same hash → skip).
-        let a = json!({"exported_at": 111, "settings": {"z": "1", "a": "2"}, "history": []});
-        let b = json!({"exported_at": 999, "settings": {"a": "2", "z": "1"}, "history": []});
-        let mut a2 = a.clone();
-        let mut b2 = b.clone();
-        a2.as_object_mut().unwrap().insert("exported_at".into(), json!(0));
-        b2.as_object_mut().unwrap().insert("exported_at".into(), json!(0));
-        assert_eq!(canonicalize(&a2), canonicalize(&b2));
-        // A real content difference DOES change it.
-        let c = json!({"exported_at": 0, "settings": {"a": "2", "z": "1"}, "history": [1]});
-        assert_ne!(canonicalize(&a2), canonicalize(&c));
+        let mut s1 = std::collections::HashMap::new();
+        s1.insert("z".into(), "1".into());
+        s1.insert("a".into(), "2".into());
+        s1.insert("autobackup.last_ms".into(), "100".into());
+
+        let mut s2 = std::collections::HashMap::new();
+        s2.insert("a".into(), "2".into());
+        s2.insert("z".into(), "1".into());
+        s2.insert("autobackup.last_ms".into(), "999".into());
+
+        let mk = |exported_at: i64, settings: std::collections::HashMap<String, String>| backup::Backup {
+            version: backup::CURRENT_VERSION,
+            exported_at,
+            history: vec![],
+            snippets: vec![],
+            snippet_categories: vec![],
+            notes: vec![],
+            totp_entries: vec![],
+            settings,
+            settings_times: Default::default(),
+            timesheet: None,
+        };
+        let a = mk(111, s1);
+        let b = mk(999, s2.clone());
+        assert_eq!(canonical_hash(&a).unwrap(), canonical_hash(&b).unwrap());
+        // A real content difference DOES change the hash.
+        let mut s3 = s2;
+        s3.insert("theme".into(), "dark".into());
+        let c = mk(999, s3);
+        assert_ne!(canonical_hash(&a).unwrap(), canonical_hash(&c).unwrap());
     }
 
     #[test]

@@ -37,6 +37,11 @@ export const SearchBar = forwardRef<HTMLInputElement, Props>(
     const ghost = completion?.ghost ?? "";
     const [overflowing, setOverflowing] = useState(false);
     useLayoutEffect(() => {
+      // Skip forced layout read (`scrollWidth`) when there is no ghost text.
+      if (!ghost) {
+        setOverflowing((prev) => (prev ? false : prev));
+        return;
+      }
       const el = inner.current;
       setOverflowing(!!el && el.scrollWidth > el.clientWidth + 1);
     }, [value, ghost]);
@@ -79,6 +84,7 @@ export const SearchBar = forwardRef<HTMLInputElement, Props>(
         <input
           ref={setRefs}
           data-main-search=""
+          aria-controls="ir-history-listbox"
           aria-autocomplete={ghost ? "inline" : undefined}
           type="text"
           autoFocus

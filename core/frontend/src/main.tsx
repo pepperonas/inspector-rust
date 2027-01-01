@@ -5,6 +5,8 @@ import "./styles.css";
 import { initMotion } from "./lib/motion-stage";
 import { initI18n } from "./lib/i18n";
 import { initWindowChrome } from "./lib/window-chrome";
+import { ErrorBoundary } from "./components/ErrorBoundary";
+import { DelayedFallback } from "./components/DelayedFallback";
 
 // Animation layer (v0.163.0): synchronous `@starting-style` feature detection
 // (`has-enter-anim` on the root — old WKWebView shows elements instantly
@@ -127,14 +129,30 @@ function Mount() {
 }
 
 const root = ReactDOM.createRoot(document.getElementById("root") as HTMLElement);
-// Language before the first paint: nothing should flash in the wrong one.
-// initI18n never rejects (it falls back to English).
-void initI18n().finally(() => {
+// Zero-i18n transient overlays render immediately without blocking first paint
+// on `get_language` IPC + parsing a 350 KB locale catalogue.
+const ZERO_I18N_WINDOWS =
+  label === "snap-overlay" ||
+  label === "color-loupe" ||
+  label === "record-countdown" ||
+  label.startsWith("iris-overlay-");
+
+const renderApp = () => {
   root.render(
     <React.StrictMode>
-      <Suspense fallback={null}>
-        <Mount />
-      </Suspense>
+      <ErrorBoundary>
+        <Suspense fallback={<DelayedFallback />}>
+          <Mount />
+        </Suspense>
+      </ErrorBoundary>
     </React.StrictMode>,
   );
-});
+};
+
+if (ZERO_I18N_WINDOWS) {
+  renderApp();
+} else {
+  // Language before the first paint: nothing should flash in the wrong one.
+  // initI18n never rejects (it falls back to English).
+  void initI18n().finally(renderApp);
+}

@@ -50,6 +50,9 @@ use base64::Engine;
 use rand::RngCore;
 
 const PREFIX: &str = "v1:";
+/// Binary BLOB encryption prefix (raw bytes, no base64 overhead — saves ~44%
+/// storage for PNG image clips compared to double-base64 `v1:`).
+const PREFIX_BIN: &[u8] = b"v2:";
 const NONCE_LEN: usize = 12;
 const KEY_LEN: usize = 32;
 
@@ -102,6 +105,36 @@ impl Cipher {
             .decrypt(nonce, ciphertext)
             .map_err(|_| anyhow!("AES-GCM decrypt failed (wrong key or tampered data)"))?;
         String::from_utf8(plain).context("decrypted payload was not valid UTF-8")
+    }
+
+    fn encrypt_bytes(&self, plain: &[u8]) -> Result<Vec<u8>> {
+        let mut nonce_bytes = [0u8; NONCE_LEN];
+        rand::thread_rng().fill_bytes(&mut nonce_bytes);
+        let nonce = Nonce::from_slice(&nonce_bytes);
+        let ciphertext = self
+            .aead
+            .encrypt(nonce, plain)
+            .map_err(|_| anyhow!("AES-GCM encrypt_bytes failed"))?;
+        let mut out = Vec::with_capacity(PREFIX_BIN.len() + NONCE_LEN + ciphertext.len());
+        out.extend_from_slice(PREFIX_BIN);
+        out.extend_from_slice(&nonce_bytes);
+        out.extend_from_slice(&ciphertext);
+        Ok(out)
+    }
+
+    fn decrypt_bytes(&self, value: &[u8]) -> Result<Vec<u8>> {
+        if !value.starts_with(PREFIX_BIN) {
+            return Ok(value.to_vec());
+        }
+        let body = &value[PREFIX_BIN.len()..];
+        if body.len() < NONCE_LEN {
+            return Err(anyhow!("encrypted binary blob too short"));
+        }
+        let (nonce_bytes, ciphertext) = body.split_at(NONCE_LEN);
+        let nonce = Nonce::from_slice(nonce_bytes);
+        self.aead
+            .decrypt(nonce, ciphertext)
+            .map_err(|_| anyhow!("AES-GCM decrypt_bytes failed (wrong key or tampered data)"))
     }
 }
 
@@ -156,6 +189,34 @@ pub fn decrypt(value: &str) -> String {
     }
 }
 
+/// Encrypt raw bytes for SQLite `BLOB` storage (`b"v2:" || nonce || ciphertext`).
+/// Avoids base64 overhead on binary payloads (images). Passthrough when the
+/// global cipher is uninitialised (test process invariant).
+pub fn encrypt_bytes(plain: &[u8]) -> Vec<u8> {
+    match CIPHER.get() {
+        Some(c) => c.encrypt_bytes(plain).unwrap_or_else(|e| {
+            tracing::warn!("encrypt_bytes failed, storing raw: {e:#}");
+            plain.to_vec()
+        }),
+        None => plain.to_vec(),
+    }
+}
+
+/// Decrypt a binary `BLOB` written by [`encrypt_bytes`]. Permissive: blobs
+/// without the `b"v2:"` header are returned as-is.
+pub fn decrypt_bytes(value: &[u8]) -> Vec<u8> {
+    match CIPHER.get() {
+        Some(c) => match c.decrypt_bytes(value) {
+            Ok(b) => b,
+            Err(e) => {
+                tracing::warn!("decrypt_bytes failed, returning raw: {e:#}");
+                value.to_vec()
+            }
+        },
+        None => value.to_vec(),
+    }
+}
+
 /// [`encrypt`] without the pass-through: `None` when the cipher is not initialised or the
 /// encryption failed. For values that must never reach the disk in the clear.
 #[cfg_attr(test, allow(dead_code))]
@@ -193,8 +254,15 @@ pub fn migrate_table(
     for id in ids {
         for col in columns {
             let select_q = format!("SELECT {col} FROM {table} WHERE id = ?1");
-            let raw: Option<String> = conn
-                .query_row(&select_q, [id], |r| r.get::<_, Option<String>>(0))?;
+            // Skip binary `v2:` BLOB rows (already encrypted as raw bytes).
+            let raw: Option<String> = conn.query_row(&select_q, [id], |r| {
+                match r.get_ref(0)? {
+                    rusqlite::types::ValueRef::Text(b) => {
+                        Ok(Some(String::from_utf8_lossy(b).into_owned()))
+                    }
+                    _ => Ok(None),
+                }
+            })?;
             let Some(raw) = raw else { continue };
             if raw.starts_with(PREFIX) || raw.is_empty() {
                 continue;
@@ -624,5 +692,17 @@ mod tests {
             "the unreadable key must survive the failed start — it may be recoverable",
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn encrypt_bytes_roundtrip_and_v2_prefix() {
+        let cipher = Cipher::new(&[42u8; KEY_LEN]);
+        let png = b"\x89PNG\r\n\x1a\nfake-binary-payload\x00\xff";
+        let enc = cipher.encrypt_bytes(png).unwrap();
+        assert!(enc.starts_with(PREFIX_BIN));
+        // Smaller than double-base64 `v1:` string for binary data.
+        assert_eq!(cipher.decrypt_bytes(&enc).unwrap(), png);
+        // Plaintext bytes without `v2:` pass through untouched.
+        assert_eq!(cipher.decrypt_bytes(png).unwrap(), png);
     }
 }

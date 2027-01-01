@@ -21,7 +21,9 @@ fn remembered(db: &DbHandle) -> Vec<Remembered> {
 
 fn save_remembered(db: &DbHandle, list: &[Remembered]) -> Result<(), String> {
     let json = serde_json::to_string(list).map_err(|e| e.to_string())?;
-    settings::set(db, KEY_DEVICES, &json).map_err(|e| e.to_string())
+    settings::set(db, KEY_DEVICES, &json).map_err(|e| e.to_string())?;
+    wake_reconnect();
+    Ok(())
 }
 
 /// Reconnecting is OFF unless the user switched it on: mDNS names can be
@@ -251,6 +253,17 @@ pub fn adb_rename(db: State<'_, DbHandle>, guid: String, name: String) -> Result
     Ok(list)
 }
 
+static RECONNECT_WAKER: std::sync::OnceLock<std::sync::Mutex<std::sync::mpsc::Sender<()>>> =
+    std::sync::OnceLock::new();
+
+fn wake_reconnect() {
+    if let Some(tx) = RECONNECT_WAKER.get() {
+        if let Ok(tx) = tx.lock() {
+            let _ = tx.send(());
+        }
+    }
+}
+
 #[tauri::command]
 pub fn get_adb_auto_reconnect(db: State<'_, DbHandle>) -> bool {
     auto_reconnect(&db)
@@ -258,23 +271,32 @@ pub fn get_adb_auto_reconnect(db: State<'_, DbHandle>) -> bool {
 
 #[tauri::command]
 pub fn set_adb_auto_reconnect(db: State<'_, DbHandle>, enabled: bool) -> Result<(), String> {
-    settings::set(&db, KEY_AUTO_RECONNECT, if enabled { "1" } else { "0" }).map_err(|e| e.to_string())
+    settings::set(&db, KEY_AUTO_RECONNECT, if enabled { "1" } else { "0" })
+        .map_err(|e| e.to_string())?;
+    wake_reconnect();
+    Ok(())
 }
 
 /// Background thread: every 15 s, reconnect remembered phones adb has lost.
-/// Spawns adb only while there is a remembered phone and the setting is on.
+/// Parks with zero wakeups / DB locks when no phones are remembered or
+/// auto-reconnect is disabled; woken by `save_remembered` / `set_adb_auto_reconnect`.
 pub fn start_reconnect(app: AppHandle) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let _ = RECONNECT_WAKER.set(std::sync::Mutex::new(tx));
     let _ = std::thread::Builder::new()
         .name("ir-adb-reconnect".into())
         .spawn(move || {
-            std::thread::sleep(std::time::Duration::from_secs(20));
+            let _ = rx.recv_timeout(std::time::Duration::from_secs(20));
             loop {
+                let mut should_poll = false;
                 if let Some(db) = app.try_state::<DbHandle>() {
                     let list = remembered(&db);
+                    let enabled = !list.is_empty() && auto_reconnect(&db);
+                    should_poll = enabled;
                     let busy = app
                         .try_state::<AdbPairState>()
                         .is_some_and(|s| s.running.load(Ordering::SeqCst));
-                    if !list.is_empty() && auto_reconnect(&db) && !busy && super::adb_path().is_some() {
+                    if enabled && !busy && super::adb_path().is_some() {
                         let done = devices::reconnect_tick(&list);
                         if !done.is_empty() {
                             tracing::info!("adb: reconnected {} phone(s)", done.len());
@@ -282,7 +304,14 @@ pub fn start_reconnect(app: AppHandle) {
                         }
                     }
                 }
-                std::thread::sleep(devices::RECONNECT_EVERY);
+                if should_poll {
+                    let _ = rx.recv_timeout(devices::RECONNECT_EVERY);
+                    while rx.try_recv().is_ok() {}
+                } else if rx.recv().is_err() {
+                    break;
+                } else {
+                    while rx.try_recv().is_ok() {}
+                }
             }
         });
 }

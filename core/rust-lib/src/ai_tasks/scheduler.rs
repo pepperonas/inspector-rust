@@ -288,8 +288,17 @@ fn run_loop(app: AppHandle, db: DbHandle, rx: Receiver<Msg>, tx: Sender<Msg>) {
             sync_watchers(&mut watchers, &watched_folders(&tasks, paused), &tx);
             needs_reload = false;
         }
-        let wait = if batches.is_empty() { TICK } else { Duration::from_millis(500) };
-        let msg = rx.recv_timeout(wait).ok();
+        // Park with zero idle wakeups when there are no active tasks or the
+        // scheduler is paused (`Msg::Reload` wakes us immediately on changes).
+        let msg = if batches.is_empty() && (paused || tasks.is_empty()) {
+            match rx.recv() {
+                Ok(m) => Some(m),
+                Err(_) => break,
+            }
+        } else {
+            let wait = if batches.is_empty() { TICK } else { Duration::from_millis(500) };
+            rx.recv_timeout(wait).ok()
+        };
 
         // Sleep detection: wall time advanced far beyond monotonic time.
         let (m_el, w_el) = (mono.elapsed(), wall.elapsed().unwrap_or_default());

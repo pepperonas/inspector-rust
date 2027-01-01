@@ -48,14 +48,16 @@
 //!   `settings_sync::merge` path, never `backup::apply`.
 //! * **2FA secrets are opt-in** (`devicesync.include_totp`, default off).
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{LazyLock, Mutex, OnceLock};
 use std::time::Duration;
 
 use anyhow::{anyhow, Context, Result};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter};
 
 use crate::backup::{self, Backup, ExportOptions};
@@ -372,6 +374,74 @@ pub fn write_atomic(path: &Path, contents: &str) -> Result<()> {
     Ok(())
 }
 
+/// `std::io::Write` adapter that feeds bytes directly into a `Sha256` hasher
+/// without allocating an intermediate JSON string or DOM tree.
+struct Sha256Writer(Sha256);
+
+impl std::io::Write for Sha256Writer {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.update(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Deterministic content hash of a [`Backup`] for change detection: ignores
+/// `exported_at` and sorts `settings` / `settings_times` keys via `BTreeMap`
+/// so two exports of identical DB state always hash identically.
+pub(crate) fn content_hash(doc: &Backup) -> Result<String> {
+    #[derive(Serialize)]
+    struct Canonical<'a> {
+        version: u32,
+        history: &'a [crate::models::ClipEntry],
+        snippets: &'a [crate::snippets::Snippet],
+        snippet_categories: &'a [backup::SnippetCategoryBackup],
+        notes: &'a [notes::Note],
+        totp_entries: &'a [backup::TotpBackupEntry],
+        settings: BTreeMap<&'a String, &'a String>,
+        settings_times: BTreeMap<&'a String, &'a i64>,
+        timesheet: &'a Option<backup::TimesheetBackup>,
+    }
+    let canon = Canonical {
+        version: doc.version,
+        history: &doc.history,
+        snippets: &doc.snippets,
+        snippet_categories: &doc.snippet_categories,
+        notes: &doc.notes,
+        totp_entries: &doc.totp_entries,
+        settings: doc.settings.iter().collect(),
+        settings_times: doc.settings_times.iter().collect(),
+        timesheet: &doc.timesheet,
+    };
+    let mut writer = Sha256Writer(Sha256::new());
+    serde_json::to_writer(&mut writer, &canon).context("canonical hash serialize failed")?;
+    let digest = writer.0.finalize();
+    Ok(digest.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// Streaming SHA-256 of an on-disk peer file so unchanged peers are skipped
+/// before Argon2id decryption and JSON parsing.
+fn raw_file_sha256(path: &Path) -> Result<[u8; 32]> {
+    let mut f = std::fs::File::open(path).with_context(|| format!("Datei nicht lesbar: {}", path.display()))?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = f.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    Ok(hasher.finalize().into())
+}
+
+type PeerDigestMap = HashMap<(String, PathBuf), [u8; 32]>;
+
+/// Per-process cache of already-applied peer file digests keyed by `(own_file, peer_path)`.
+static SEEN_PEERS: LazyLock<Mutex<PeerDigestMap>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
 /// Publish this device's state, honouring the empty-overwrite gate.
 fn publish(db: &DbHandle, dir: &Path, own: &str, cfg: &DeviceSyncConfig, pass: &str, stats: &mut SyncStats) -> Result<()> {
     let opts = export_options(cfg);
@@ -384,13 +454,18 @@ fn publish(db: &DbHandle, dir: &Path, own: &str, cfg: &DeviceSyncConfig, pass: &
     let items = payload_items(&doc);
 
     let target = dir.join(own);
-    let prev = if target.exists() {
+    // `publish_verdict(items, prev)` only consults `prev` when `items == 0`.
+    // Skip reading + Argon2-decrypting our own multi-hundred-MB file when we
+    // have local items to publish.
+    let prev = if items == 0 && target.exists() {
         match read_file(&target, pass) {
             Ok(b) => PrevState::Items(payload_items(&b)),
             Err(_) => PrevState::Unreadable,
         }
-    } else {
+    } else if !target.exists() {
         PrevState::None
+    } else {
+        PrevState::Items(items)
     };
 
     match publish_verdict(items, prev) {
@@ -411,13 +486,15 @@ fn publish(db: &DbHandle, dir: &Path, own: &str, cfg: &DeviceSyncConfig, pass: &
         }
     }
 
-    let json = serde_json::to_string(&doc).context("serialize failed")?;
     // Skip a pointless rewrite: encryption draws a fresh salt every time, so
     // unchanged data would still produce different bytes and churn iCloud.
-    let hash = crate::db::hash_payload(crate::models::ContentType::Text, &json);
+    // `content_hash` zeroes `exported_at` and sorts settings keys so identical
+    // state actually matches `KEY_LAST_HASH` (previously broken by `exported_at`).
+    let hash = content_hash(&doc)?;
     if settings::get_or(db, KEY_LAST_HASH, "").unwrap_or_default() == hash && target.exists() {
         return Ok(());
     }
+    let json = serde_json::to_string(&doc).context("serialize failed")?;
     let envelope = backup::encrypt_backup(&json, pass).context("encrypt failed")?;
     write_atomic(&target, &envelope)?;
     let _ = settings::set(db, KEY_LAST_HASH, &hash);
@@ -475,11 +552,31 @@ pub fn cycle(db: &DbHandle, cfg: &DeviceSyncConfig, pass: &str) -> Result<SyncSt
         .collect();
 
     for name in peer_files(&names, &own) {
-        match read_file(&dir.join(name), pass) {
+        let peer_path = dir.join(name);
+        let raw_digest = raw_file_sha256(&peer_path).ok();
+        let cache_key = (own.clone(), peer_path.clone());
+        if let Some(d) = raw_digest {
+            if SEEN_PEERS
+                .lock()
+                .ok()
+                .and_then(|m| m.get(&cache_key).copied())
+                == Some(d)
+            {
+                continue;
+            }
+        }
+        match read_file(&peer_path, pass) {
             Ok(doc) => {
                 stats.peers_read += 1;
-                if let Err(e) = apply_incoming(db, doc, &mut stats) {
-                    stats.skipped.push(format!("{name}: {e:#}"));
+                match apply_incoming(db, doc, &mut stats) {
+                    Ok(()) => {
+                        if let Some(d) = raw_digest {
+                            if let Ok(mut m) = SEEN_PEERS.lock() {
+                                m.insert(cache_key, d);
+                            }
+                        }
+                    }
+                    Err(e) => stats.skipped.push(format!("{name}: {e:#}")),
                 }
             }
             // Mechanism 4: unreadable → skipped whole, nothing applied.
@@ -545,14 +642,32 @@ pub fn start(app: AppHandle, db: DbHandle) {
     std::thread::Builder::new()
         .name("ir-device-sync".into())
         .spawn(move || loop {
+            // Check enabled/folder BEFORE touching secrets.json; park until
+            // `request_sync()` wakes us when disabled (0 idle wakeups).
+            let Ok(cfg) = get_config(&db) else {
+                if rx.recv().is_err() {
+                    break;
+                }
+                continue;
+            };
+            if !cfg.enabled || cfg.folder.trim().is_empty() {
+                if rx.recv().is_err() {
+                    break;
+                }
+                while rx.try_recv().is_ok() {}
+                continue;
+            }
             let woken = rx.recv_timeout(Duration::from_secs(INTERVAL_SECS)).is_ok();
             if woken {
                 std::thread::sleep(Duration::from_millis(WAKE_DEBOUNCE_MS));
                 while rx.try_recv().is_ok() {}
             }
             let Ok(cfg) = get_config(&db) else { continue };
+            if !cfg.enabled || cfg.folder.trim().is_empty() {
+                continue;
+            }
             let pass = get_passphrase();
-            // Disabled → no file access, no export, nothing.
+            // Disabled / missing passphrase → no file access, no export, nothing.
             if !should_run(&cfg, pass.is_some()) {
                 continue;
             }
@@ -1162,6 +1277,32 @@ mod tests {
             cycle(&db, &off, PASS).unwrap();
         }
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "Ordner blieb unberührt");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unchanged_cycle_skips_rewrite_and_peer_redecrypt() {
+        let dir = temp_folder();
+        let cfg = cfg_for(&dir);
+        let a = fresh_db();
+        let b = fresh_db();
+        clip(&a, "stabil");
+
+        let s1 = cycle(&a, &cfg, PASS).unwrap();
+        assert!(s1.published, "first cycle publishes");
+        // Second cycle with identical DB state (even after timestamp moves)
+        // must match KEY_LAST_HASH and skip rewriting.
+        std::thread::sleep(Duration::from_millis(5));
+        let s2 = cycle(&a, &cfg, PASS).unwrap();
+        assert!(!s2.published, "unchanged cycle must skip rewrite");
+
+        // Peer B reads A's file on its first cycle, then skips re-decrypting
+        // the unchanged peer file on its second cycle.
+        let b1 = cycle(&b, &cfg, PASS).unwrap();
+        assert_eq!(b1.peers_read, 1);
+        let b2 = cycle(&b, &cfg, PASS).unwrap();
+        assert_eq!(b2.peers_read, 0, "unchanged peer file must be skipped");
+        assert!(!b2.published, "peer B unchanged state must skip rewrite too");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -1003,7 +1003,8 @@ mod platform {
             order: isize,
         ) -> CFRunLoopSourceRef;
         fn CFRunLoopAddSource(rl: CFRunLoopRef, source: CFRunLoopSourceRef, mode: CFStringRef);
-        fn CFRunLoopGetMain() -> CFRunLoopRef;
+        fn CFRunLoopGetCurrent() -> CFRunLoopRef;
+        fn CFRunLoopRun();
         static kCFRunLoopCommonModes: CFStringRef;
     }
 
@@ -1131,30 +1132,49 @@ mod platform {
         let mask: CGEventMask = (1u64 << EVT_KEY_DOWN)
             | (1u64 << EVT_LEFT_MOUSE_DOWN)
             | (1u64 << EVT_RIGHT_MOUSE_DOWN);
-        let tap_port = unsafe {
-            CGEventTapCreate(
-                SESSION_EVENT_TAP,
-                HEAD_INSERT_EVENT_TAP,
-                EVENT_TAP_OPTION_DEFAULT,
-                mask,
-                tap_callback,
-                std::ptr::null_mut(),
-            )
-        };
-        if tap_port.is_null() {
-            return Err(anyhow::anyhow!(
-                "CGEventTapCreate returned NULL — grant Inspector Rust Accessibility access."
-            ));
-        }
-        unsafe {
-            let src = CFMachPortCreateRunLoopSource(std::ptr::null_mut(), tap_port, 0);
-            if src.is_null() {
-                return Err(anyhow::anyhow!("CFMachPortCreateRunLoopSource returned NULL"));
-            }
-            CFRunLoopAddSource(CFRunLoopGetMain(), src, kCFRunLoopCommonModes);
-            CGEventTapEnable(tap_port, true);
-        }
-        let _ = TAP_PORT.set(tap_port as usize);
+        // Run the active CGEventTap on its own dedicated CFRunLoop thread
+        // (matching `window_snap`/`cursor_wrap`) so any spike on Tauri's main
+        // thread can never stall system-wide keystroke delivery or trip
+        // macOS's EVT_TAP_DISABLED_TIMEOUT watchdog.
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Result<usize, String>>(1);
+        std::thread::Builder::new()
+            .name("ir-auto-expand-tap".into())
+            .spawn(move || {
+                let tap_port = unsafe {
+                    CGEventTapCreate(
+                        SESSION_EVENT_TAP,
+                        HEAD_INSERT_EVENT_TAP,
+                        EVENT_TAP_OPTION_DEFAULT,
+                        mask,
+                        tap_callback,
+                        std::ptr::null_mut(),
+                    )
+                };
+                if tap_port.is_null() {
+                    let _ = tx.send(Err(
+                        "CGEventTapCreate returned NULL — grant Inspector Rust Accessibility access."
+                            .into(),
+                    ));
+                    return;
+                }
+                let src = unsafe { CFMachPortCreateRunLoopSource(std::ptr::null_mut(), tap_port, 0) };
+                if src.is_null() {
+                    let _ = tx.send(Err("CFMachPortCreateRunLoopSource returned NULL".into()));
+                    return;
+                }
+                unsafe {
+                    CFRunLoopAddSource(CFRunLoopGetCurrent(), src, kCFRunLoopCommonModes);
+                    CGEventTapEnable(tap_port, true);
+                }
+                let _ = tx.send(Ok(tap_port as usize));
+                unsafe { CFRunLoopRun() };
+            })
+            .map_err(|e| anyhow::anyhow!("spawn ir-auto-expand-tap failed: {e}"))?;
+        let tap_port = rx
+            .recv()
+            .map_err(|_| anyhow::anyhow!("ir-auto-expand-tap exited before init"))?
+            .map_err(anyhow::Error::msg)?;
+        let _ = TAP_PORT.set(tap_port);
         TAP_INSTALLED.store(true, Ordering::SeqCst);
         Ok(())
     }

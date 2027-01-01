@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { finderContext, type FinderContext } from "../lib/ipc";
 import { IS_LINUX } from "../lib/platform";
+import { keepIfEqual } from "../lib/stable";
 
 /** Fired after touch/echo/mkdir so the footer shows the new state. */
 export const FINDER_CONTEXT_REFRESH = "finder-context-refresh";
@@ -20,7 +21,7 @@ export function useFinderContext(): FinderContext | null {
     const fetchNow = () => {
       void finderContext()
         .then((c) => {
-          if (!cancelled) setCtx(c);
+          if (!cancelled) setCtx((prev) => keepIfEqual(prev, c));
         })
         .catch(() => undefined);
     };

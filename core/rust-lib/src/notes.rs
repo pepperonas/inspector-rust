@@ -45,17 +45,22 @@ pub fn init_table(db: &DbHandle) -> Result<()> {
 }
 
 pub fn list_all(db: &DbHandle) -> Result<Vec<Note>> {
-    let conn = db.lock();
-    let mut stmt = conn.prepare(
-        r#"
-        SELECT id, content_type, content_text, content_data,
-               title, category, byte_size, created_at, updated_at
-        FROM notes
-        ORDER BY updated_at DESC
-        "#,
-    )?;
-    let rows = stmt.query_map([], row_to_note)?;
-    rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+    let raw = {
+        let conn = db.lock();
+        let mut stmt = conn.prepare(
+            r#"
+            SELECT id, content_type, content_text, content_data,
+                   title, category, byte_size, created_at, updated_at
+            FROM notes
+            ORDER BY updated_at DESC
+            "#,
+        )?;
+        let collected = stmt
+            .query_map([], row_to_raw_note)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        collected
+    };
+    Ok(raw.into_iter().map(decrypt_note).collect())
 }
 
 /// Distinct, non-empty categories sorted alphabetically (case-insensitive).
@@ -83,7 +88,7 @@ pub fn create_text(db: &DbHandle, title: &str, body: &str, category: &str) -> Re
         INSERT INTO notes (
             content_type, content_text, content_data,
             title, category, byte_size, created_at, updated_at
-        ) VALUES ('text', ?1, ?1, ?2, ?3, ?4, ?5, ?5)
+        ) VALUES ('text', ?1, '', ?2, ?3, ?4, ?5, ?5)
         "#,
         params![enc_body, title.trim(), category.trim(), body_len, now],
     )?;
@@ -100,35 +105,55 @@ pub fn save_from_clip(
     category: &str,
 ) -> Result<Option<i64>> {
     let now = Utc::now().timestamp_millis();
-    let conn = db.lock();
-
-    // Read the clip; if it's gone (just got pruned), surface gracefully.
-    let row: Option<(String, String, String, i64)> = conn
-        .query_row(
-            r#"
-            SELECT content_type, content_text, content_data, byte_size
-            FROM entries WHERE id = ?1
-            "#,
+    // Read the 4 payload columns directly (tolerates minimal pre-v0.76 schemas
+    // in tests too) and handle both legacy `v1:` TEXT and binary `v2:` BLOB
+    // image rows transparently.
+    enum RawData {
+        Null,
+        Text(String),
+        Blob(Vec<u8>),
+    }
+    let row: Option<(String, String, RawData, i64)> = {
+        let conn = db.lock();
+        conn.query_row(
+            "SELECT content_type, content_text, content_data, byte_size FROM entries WHERE id = ?1",
             params![clip_id],
             |r| {
+                let rd = match r.get_ref(2)? {
+                    rusqlite::types::ValueRef::Blob(b) => RawData::Blob(b.to_vec()),
+                    rusqlite::types::ValueRef::Text(t) => {
+                        RawData::Text(String::from_utf8_lossy(t).into_owned())
+                    }
+                    _ => RawData::Null,
+                };
                 Ok((
                     r.get::<_, String>(0)?,
                     r.get::<_, Option<String>>(1)?.unwrap_or_default(),
-                    r.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                    rd,
                     r.get::<_, i64>(3)?,
                 ))
             },
         )
-        .optional()?;
-    let Some((ct, text, data, bytes)) = row else {
+        .optional()?
+    };
+    let Some((ct, raw_text, raw_data, bytes)) = row else {
         return Ok(None);
     };
-
-    // `text` and `data` came out of `entries` *already* encrypted (we
-    // didn't run them through `row_to_entry`'s decrypt). Both tables
-    // use the same cipher, so passing the ciphertext straight into
-    // `notes.content_text` / `notes.content_data` is correct — the
-    // value will round-trip cleanly when `row_to_note` decrypts it.
+    let enc_data = if ct == "text" {
+        String::new()
+    } else {
+        match raw_data {
+            RawData::Blob(b) => {
+                use base64::Engine;
+                let plain = crate::crypto::decrypt_bytes(&b);
+                let b64 = base64::engine::general_purpose::STANDARD.encode(plain);
+                crate::crypto::encrypt(&b64)
+            }
+            RawData::Text(t) => t,
+            RawData::Null => String::new(),
+        }
+    };
+    let conn = db.lock();
     conn.execute(
         r#"
         INSERT INTO notes (
@@ -136,7 +161,15 @@ pub fn save_from_clip(
             title, category, byte_size, created_at, updated_at
         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)
         "#,
-        params![ct, text, data, title.trim(), category.trim(), bytes, now],
+        params![
+            ct,
+            raw_text,
+            enc_data,
+            title.trim(),
+            category.trim(),
+            bytes,
+            now,
+        ],
     )?;
     Ok(Some(conn.last_insert_rowid()))
 }
@@ -231,7 +264,11 @@ pub fn append_imported(
     // format is plaintext). Encrypt before storing so the on-disk
     // shape matches everything else in this table.
     let enc_text = crate::crypto::encrypt(&note.content_text);
-    let enc_data = crate::crypto::encrypt(&note.content_data);
+    let enc_data = if note.content_type == ContentType::Text {
+        String::new()
+    } else {
+        crate::crypto::encrypt(&note.content_data)
+    };
     let conn = db.lock();
     conn.execute(
         r#"
@@ -254,22 +291,56 @@ pub fn append_imported(
     Ok(conn.last_insert_rowid())
 }
 
-fn row_to_note(row: &rusqlite::Row<'_>) -> rusqlite::Result<Note> {
+struct RawNote {
+    id: i64,
+    content_type: ContentType,
+    raw_text: String,
+    raw_data: Option<String>,
+    title: String,
+    category: String,
+    byte_size: i64,
+    created_at: i64,
+    updated_at: i64,
+}
+
+fn row_to_raw_note(row: &rusqlite::Row<'_>) -> rusqlite::Result<RawNote> {
     let ct_str: String = row.get(1)?;
     let content_type = ContentType::from_str(&ct_str).unwrap_or(ContentType::Text);
-    let raw_text = row.get::<_, Option<String>>(2)?.unwrap_or_default();
-    let raw_data = row.get::<_, Option<String>>(3)?.unwrap_or_default();
-    Ok(Note {
+    Ok(RawNote {
         id: row.get(0)?,
         content_type,
-        content_text: crate::crypto::decrypt(&raw_text),
-        content_data: crate::crypto::decrypt(&raw_data),
+        raw_text: row.get::<_, Option<String>>(2)?.unwrap_or_default(),
+        raw_data: row.get::<_, Option<String>>(3)?,
         title: row.get(4)?,
         category: row.get(5)?,
         byte_size: row.get(6)?,
         created_at: row.get(7)?,
         updated_at: row.get(8)?,
     })
+}
+
+fn decrypt_note(r: RawNote) -> Note {
+    let content_text = crate::crypto::decrypt(&r.raw_text);
+    let content_data = match r.raw_data {
+        Some(ref d) if !d.is_empty() => crate::crypto::decrypt(d),
+        _ if r.content_type == ContentType::Text => content_text.clone(),
+        _ => String::new(),
+    };
+    Note {
+        id: r.id,
+        content_type: r.content_type,
+        content_text,
+        content_data,
+        title: r.title,
+        category: r.category,
+        byte_size: r.byte_size,
+        created_at: r.created_at,
+        updated_at: r.updated_at,
+    }
+}
+
+fn row_to_note(row: &rusqlite::Row<'_>) -> rusqlite::Result<Note> {
+    Ok(decrypt_note(row_to_raw_note(row)?))
 }
 
 #[cfg(test)]

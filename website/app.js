@@ -74,6 +74,7 @@
     document.documentElement.lang = lang;
     showLang(lang);
     renderMeta();
+    if (typeof window.SITE_refreshCmdDemo === 'function') window.SITE_refreshCmdDemo();
   }
 
   function fromBrowser() {
@@ -252,6 +253,47 @@
         done();
       }
     });
+  })();
+
+  // ---- Interactive search-bar command showcase
+  (function () {
+    var pills = Array.prototype.slice.call(document.querySelectorAll('.cmd-pill'));
+    var inputView = document.getElementById('cmd-input-view');
+    var outEl = document.getElementById('cmd-result-out');
+    var descEl = document.getElementById('cmd-result-desc');
+    if (!pills.length || !inputView || !outEl || !descEl) return;
+
+    var FALLBACK = {
+      cv: { out: '92.40 EUR · 79.10 GBP · 86.30 CHF · 0.0011 BTC', desc: 'Live ECB rates, crypto & 14 unit categories — Enter copies any row.' },
+      tren: { out: 'Good morning', desc: 'Translates live while you type (tren, trde, tr …). Enter copies the translation.' },
+      '2pdf': { out: 'README.pdf (A4 · syntax highlight · KaTeX · Mermaid)', desc: 'Turns Markdown into paginated A4 PDF right next to the source file — never overwrites.' },
+      trim: { out: 'clip-trim.mp4  |  clip-audio.m4a', desc: 'Loads the selected Finder file with waveform, lossless/accurate cut and one-click M4A audio extract.' },
+      task: { out: 'Script generated · awaiting your approval', desc: 'Describe an automation in plain words; Claude, Gemini or ChatGPT writes it and it runs only once approved.' },
+      music: { out: '3 local variants · −14 LUFS · seamless WAV loop', desc: 'Generates music on-device (Apple Silicon) with prompt or template analysis and licence receipt.' },
+      snitch: { out: '14 active apps · live world traffic map', desc: 'Shows which processes connect to which servers in real time (macOS).' },
+      pwgen: { out: 'K9#mP2$vL8@qR4!xW7&nT5^z', desc: 'Cryptographic passwords in 4 styles (random, alphanumeric, words, leet) straight to clipboard.' },
+      qr: { out: 'QR PNG · 3D-printable STL', desc: 'Instant QR code from any text or URL — copy, save as PNG or export as 3D STL.' },
+      weather: { out: 'Berlin · 14 °C · next 12 h & 5-day forecast', desc: 'Current weather, hourly trend and 5-day outlook for any city right in the popup.' }
+    };
+
+    var activeCmd = 'cv';
+    function renderCmd(cmdId) {
+      activeCmd = cmdId;
+      pills.forEach(function (p) {
+        var match = p.getAttribute('data-cmd') === cmdId;
+        p.setAttribute('aria-pressed', String(match));
+        if (match) inputView.textContent = p.getAttribute('data-query') || cmdId;
+      });
+      var fb = FALLBACK[cmdId] || FALLBACK.cv;
+      outEl.textContent = t('cmd.ex.' + cmdId + '.out', fb.out);
+      descEl.textContent = t('cmd.ex.' + cmdId + '.desc', fb.desc);
+    }
+
+    pills.forEach(function (p) {
+      p.addEventListener('click', function () { renderCmd(p.getAttribute('data-cmd')); });
+    });
+    window.SITE_refreshCmdDemo = function () { renderCmd(activeCmd); };
+    renderCmd(activeCmd);
   })();
 
   // ---- Curated gallery category tabs + Lightbox

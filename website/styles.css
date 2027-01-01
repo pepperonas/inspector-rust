@@ -441,6 +441,105 @@ img { display: block; max-width: 100%; height: auto; }
   background: var(--primary-container);
 }
 
+/* ── Interactive Search-Bar Commands Showcase (#commands) ── */
+.cmd-stage {
+  border: 2px solid var(--primary);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  padding: clamp(1.15rem, 2.6vw, 1.75rem);
+  margin-bottom: clamp(1.75rem, 4vh, 2.75rem);
+}
+.cmd-prompt {
+  display: flex; align-items: center; gap: 0.75rem;
+  padding: 0.85rem 1.15rem;
+  border-radius: 16px;
+  background: var(--surface-low);
+  border: 1.5px solid var(--outline-variant);
+}
+.cmd-caret {
+  font: 800 1.25rem/1 var(--font-mono);
+  color: var(--primary);
+  flex: none;
+}
+.cmd-input-view {
+  font: 700 clamp(1rem, 2vw, 1.3rem)/1.25 var(--font-mono);
+  color: var(--on-surface);
+  letter-spacing: -0.02em;
+  overflow-x: auto; white-space: nowrap;
+}
+.cmd-kbd-hint {
+  margin-left: auto; flex: none;
+  padding: 0.28rem 0.65rem; border-radius: var(--radius-pill);
+  background: var(--primary-container); color: var(--on-primary-container);
+  font: 700 0.75rem/1 var(--font-mono);
+}
+.cmd-result {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+  gap: 0.4rem 1.25rem;
+  margin-top: 0.9rem; padding: 0.2rem 0.25rem 0;
+}
+.cmd-result-out {
+  font: 700 1rem/1.4 var(--font-display);
+  color: var(--primary);
+}
+.cmd-result-desc {
+  font-size: 0.9375rem; line-height: 1.45;
+  color: var(--text-muted);
+}
+.cmd-pills {
+  display: flex; flex-wrap: wrap; gap: 0.45rem;
+  margin-top: 1.1rem; padding-top: 1rem;
+  border-top: 1px solid var(--outline-variant);
+}
+.cmd-pill {
+  padding: 0.42rem 0.85rem; border-radius: var(--radius-pill);
+  border: 1.5px solid var(--outline-variant);
+  background: transparent; color: var(--on-variant);
+  font: 600 0.8125rem/1.1 var(--font-mono); cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-flat), color var(--dur-fast) var(--ease-flat), border-color var(--dur-fast) var(--ease-flat);
+}
+.cmd-pill:hover { border-color: var(--primary); color: var(--primary); }
+.cmd-pill[aria-pressed="true"] {
+  background: var(--primary); color: var(--on-primary); border-color: var(--primary);
+}
+
+.cmd-groups {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.15rem;
+  margin: 0; padding: 0; list-style: none;
+}
+.cmd-group {
+  padding: 1.25rem 1.35rem;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  border: 1px solid var(--outline-variant);
+  display: flex; flex-direction: column; gap: 0.55rem;
+}
+.cmd-group h3 {
+  font-size: 1.1rem; line-height: 1.25; letter-spacing: -0.02em;
+  color: var(--primary);
+}
+.cmd-group p {
+  font-size: 0.875rem; line-height: 1.45; color: var(--text-muted);
+}
+.cmd-tags {
+  display: flex; flex-wrap: wrap; gap: 0.35rem;
+  margin-top: 0.25rem;
+}
+.cmd-tags code {
+  font-size: 0.78rem; padding: 0.22em 0.52em;
+  background: var(--surface-container); color: var(--on-primary-container);
+  border-radius: 7px; font-weight: 600;
+}
+.cmd-foot {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+  margin-top: 1.5rem;
+  font-size: 0.9375rem; color: var(--text-muted);
+}
+.cmd-foot a { font-weight: 700; text-decoration: underline; text-underline-offset: 0.25em; }
+
 /* ── 6 Pillars (.punkte — celox signature borderless grid) ── */
 .punkte {
   display: grid;
@@ -815,6 +914,7 @@ dialog.shot-view { width: min(94vw, 960px); }
 @media (max-width: 1024px) {
   .hero-grid { grid-template-columns: 1fr; }
   .shot-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cmd-groups { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .punkte { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .steps { grid-template-columns: 1fr; }
   .verify-grid { grid-template-columns: 1fr; }
@@ -822,6 +922,8 @@ dialog.shot-view { width: min(94vw, 960px); }
 @media (max-width: 720px) {
   .nav > a:not(.gh) { display: none; }
   .bild-wette { grid-template-columns: 1fr; gap: 1.5rem; }
+  .cmd-groups { grid-template-columns: 1fr; }
+  .cmd-kbd-hint { display: none; }
   .punkte { grid-template-columns: 1fr; }
   .faq-grid { grid-template-columns: 1fr; }
   .shot-grid { grid-template-columns: 1fr; }

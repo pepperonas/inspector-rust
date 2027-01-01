@@ -188,12 +188,12 @@
 ]
   </script>
 
-  <script src="theme.js?v=10"></script>
-  <link rel="stylesheet" href="styles.css?v=11">
-  <script src="i18n.js?v=10" defer></script>
-  <script src="app.js?v=10" defer></script>
-  <script src="changelog.js?v=10" defer></script>
-  <script src="webmcp.js?v=10" defer></script>
+  <script src="theme.js?v=12"></script>
+  <link rel="stylesheet" href="styles.css?v=12">
+  <script src="i18n.js?v=12" defer></script>
+  <script src="app.js?v=12" defer></script>
+  <script src="changelog.js?v=12" defer></script>
+  <script src="webmcp.js?v=12" defer></script>
 </head>
 <body>
   <a class="skip" href="#main" data-i18n="skip">Skip to content</a>
@@ -215,6 +215,7 @@
       </div>
 
       <nav class="nav" aria-label="Main">
+        <a href="#commands" data-i18n="nav.commands">Commands</a>
         <a href="#pillars" data-i18n="nav.features">Features</a>
         <a href="#screens" data-i18n="nav.screens">Screens</a>
         <a href="#install" data-i18n="nav.install">Install</a>
@@ -327,7 +328,91 @@
       </div>
     </section>
 
-    <!-- 3. SIX PILLARS: COMPLETE OVERVIEW, ZERO FLUFF -->
+    <!-- 3. SEARCH-BAR COMMANDS SHOWCASE (THE CORE OF THE APP) -->
+    <section class="band tonal" id="commands" aria-labelledby="cmd-h">
+      <div class="container">
+        <div class="section-head">
+          <h2 id="cmd-h" data-i18n="cmd.h">Just type. 86 search-bar commands.</h2>
+          <p class="section-sub" data-i18n="cmd.sub">The search bar is not just a filter — it is a live command palette. Click an example to see what runs right inside the popup.</p>
+        </div>
+
+        <div class="cmd-stage" aria-live="polite">
+          <div class="cmd-prompt">
+            <span class="cmd-caret" aria-hidden="true">&gt;</span>
+            <span class="cmd-input-view" id="cmd-input-view">cv 100 usd</span>
+            <span class="cmd-kbd-hint" data-i18n="cmd.hint">Enter ↵ · ? Help</span>
+          </div>
+          <div class="cmd-result">
+            <span class="cmd-result-out" id="cmd-result-out" data-i18n="cmd.ex.cv.out">92.40 EUR · 79.10 GBP · 86.30 CHF · 0.0011 BTC</span>
+            <span class="cmd-result-desc" id="cmd-result-desc" data-i18n="cmd.ex.cv.desc">Live ECB rates, crypto &amp; 14 unit categories — Enter copies any row.</span>
+          </div>
+          <div class="cmd-pills" role="group" data-i18n-aria="cmd.examples_aria" aria-label="Example commands">
+            <button type="button" class="cmd-pill" data-cmd="cv" data-query="cv 100 usd" aria-pressed="true">cv 100 usd</button>
+            <button type="button" class="cmd-pill" data-cmd="tren" data-query="tren Guten Morgen" aria-pressed="false">tren Guten Morgen</button>
+            <button type="button" class="cmd-pill" data-cmd="2pdf" data-query="2pdf README.md" aria-pressed="false">2pdf README.md</button>
+            <button type="button" class="cmd-pill" data-cmd="trim" data-query="trim" aria-pressed="false">trim</button>
+            <button type="button" class="cmd-pill" data-cmd="task" data-query="task Sort Downloads daily" aria-pressed="false">task</button>
+            <button type="button" class="cmd-pill" data-cmd="music" data-query="music lo-fi chill 92 bpm" aria-pressed="false">music</button>
+            <button type="button" class="cmd-pill" data-cmd="snitch" data-query="snitch" aria-pressed="false">snitch</button>
+            <button type="button" class="cmd-pill" data-cmd="pwgen" data-query="pwgen 24" aria-pressed="false">pwgen 24</button>
+            <button type="button" class="cmd-pill" data-cmd="qr" data-query="qr https://celox.io" aria-pressed="false">qr</button>
+            <button type="button" class="cmd-pill" data-cmd="weather" data-query="weather berlin" aria-pressed="false">weather berlin</button>
+          </div>
+        </div>
+
+        <ul class="cmd-groups">
+          <li class="cmd-group">
+            <h3 data-i18n="cmd.g1.t">Calculate, Convert &amp; Dev</h3>
+            <p data-i18n="cmd.g1.p">Math expressions right in the bar, units &amp; currencies, German gross-to-net, passwords and dev encoders.</p>
+            <div class="cmd-tags">
+              <code>2+2*8</code><code>cv</code><code>bruno</code><code>pwgen</code><code>uuid</code><code>hash</code><code>json</code><code>jwt</code><code>slug</code><code>faker</code><code>rnd</code>
+            </div>
+          </li>
+          <li class="cmd-group">
+            <h3 data-i18n="cmd.g2.t">Translate &amp; Documents</h3>
+            <p data-i18n="cmd.g2.p">Live translation as you type, Markdown to paginated A4 PDF (code, math, Mermaid) and ASCII banners.</p>
+            <div class="cmd-tags">
+              <code>tren</code><code>trde</code><code>tr</code><code>2pdf</code><code>figlet</code><code>clown</code><code>rmvvls</code>
+            </div>
+          </li>
+          <li class="cmd-group">
+            <h3 data-i18n="cmd.g3.t">Screen, Image &amp; Media</h3>
+            <p data-i18n="cmd.g3.p">Screenshots with editor, macOS screen recording, inline video/audio trimmer + M4A audio extract, WebP/SVG to PNG and QR/3D STL.</p>
+            <div class="cmd-tags">
+              <code>shot</code><code>record</code><code>trim</code><code>2png</code><code>rz</code><code>optim</code><code>qr</code><code>iris</code>
+            </div>
+          </li>
+          <li class="cmd-group">
+            <h3 data-i18n="cmd.g4.t">AI, Dictation &amp; Music</h3>
+            <p data-i18n="cmd.g4.p">Approval-gated AI scripts (Claude, Gemini, ChatGPT), live transcription, meeting notes, local music generation and TTS.</p>
+            <div class="cmd-tags">
+              <code>task</code><code>ki</code><code>ts</code><code>meeting</code><code>music</code><code>tts</code><code>tokens</code>
+            </div>
+          </li>
+          <li class="cmd-group">
+            <h3 data-i18n="cmd.g5.t">System &amp; Hardware</h3>
+            <p data-i18n="cmd.g5.p">Live CPU/RAM/fans, sunburst disk usage, safe cache clean-up, process killer, display brightness, audio &amp; Bluetooth.</p>
+            <div class="cmd-tags">
+              <code>stats</code><code>disk</code><code>clean</code><code>kill</code><code>bri</code><code>sound</code><code>bt</code><code>uptime</code><code>wakelock</code><code>lock</code>
+            </div>
+          </li>
+          <li class="cmd-group">
+            <h3 data-i18n="cmd.g6.t">Network, Code &amp; Daily</h3>
+            <p data-i18n="cmd.g6.p">Live world network map, speedtest, PageSpeed, CPU benchmark, LOC counter, GitHub stats, Android/ADB, weather, Hue &amp; Spotify.</p>
+            <div class="cmd-tags">
+              <code>snitch</code><code>ip</code><code>speedtest</code><code>pagespeed</code><code>benchmark</code><code>loc</code><code>github</code><code>alias</code><code>adb</code><code>weather</code><code>clock</code><code>cal</code><code>timer</code><code>hue</code><code>shazam</code><code>spotify</code>
+            </div>
+          </li>
+        </ul>
+
+        <div class="cmd-foot">
+          <span data-i18n="cmd.foot">Append <code>?</code> to any command for instant syntax, flags and examples — e.g. <code>cv ?</code> or <code>trim ?</code>.</span>
+          <a href="#all-features" data-i18n="cmd.all_link">Browse full feature catalogue →</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. SIX PILLARS: COMPLETE OVERVIEW, ZERO FLUFF -->
     <section class="band" id="pillars" aria-labelledby="f-h">
       <div class="container">
         <div class="section-head">

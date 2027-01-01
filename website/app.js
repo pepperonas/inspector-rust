@@ -1,29 +1,54 @@
-// Inspector Rust — product page (generated from templates/apps/product-page).
-// English is in the markup; i18n.js carries DE/ES/IT/FR, picked from the browser.
-// Download targets and their labels come from latest.json, written by the server timer.
+// Inspector Rust — celox product page controller (v10).
+// Handles theme toggle, 5-language i18n, latest.json platform detection,
+// gallery category tabs & lightbox, xattr copy button, feature filter,
+// deep-link accordion opening, MIT licence and Easter eggs dialogs.
 (function () {
   'use strict';
 
   var I18N = window.SITE_I18N || {};
-  var LANGS = ["en", "de", "es", "it", "fr"];
+  var LANGS = ['en', 'de', 'es', 'it', 'fr'];
   var LANG_KEY = 'inspector-rust-lang';
-  // The only host download links may point at — the timer writes GitHub release URLs.
+  var THEME_KEY = 'ir-theme';
   var ASSET_URL = /^https:\/\/(github\.com\/pepperonas\/inspector\-rust\/releases\/download\/|inspector\-rust\.celox\.io\/files\/)/;
 
-  var EN = {}; // captured from the markup on first switch, so English lives in one place only
+  var EN = {};
   var nodes = document.querySelectorAll('[data-i18n]');
   var altNodes = document.querySelectorAll('[data-i18n-alt]');
   var ariaNodes = document.querySelectorAll('[data-i18n-aria]');
   var phNodes = document.querySelectorAll('[data-i18n-placeholder]');
   var langBtn = document.getElementById('lang-btn');
   var langMenu = document.getElementById('lang-menu');
-  var langItems = Array.prototype.slice.call(langMenu.querySelectorAll('[data-lang]'));
+  var langItems = langMenu ? Array.prototype.slice.call(langMenu.querySelectorAll('[data-lang]')) : [];
   var LANG_NAMES = { en: 'English', de: 'Deutsch', es: 'Español', it: 'Italiano', fr: 'Français' };
   var release = null;
+  var chosen = null;
 
   function store(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } }
   function load(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
 
+  function t(key, fallback) {
+    var d = I18N[current] || {};
+    return d[key] || EN[key] || fallback;
+  }
+
+  // ---- Theme toggle (light default, celox dark alternate)
+  (function () {
+    var btn = document.getElementById('theme-toggle');
+    if (!btn) return;
+    function sync() {
+      var dark = document.documentElement.getAttribute('data-theme') === 'dark';
+      btn.setAttribute('aria-pressed', String(dark));
+    }
+    btn.addEventListener('click', function () {
+      var next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', next);
+      store(THEME_KEY, next);
+      sync();
+    });
+    sync();
+  })();
+
+  // ---- i18n
   function apply(lang) {
     var dict = I18N[lang] || {};
     nodes.forEach(function (n) {
@@ -60,15 +85,18 @@
     return 'en';
   }
 
-  // ---- language menu: a button and a listbox (flags + native names), keyboard like a select
   function showLang(lang) {
-    document.getElementById('lang-flag').className = 'flag flag-' + lang;
-    document.getElementById('lang-code').textContent = lang.toUpperCase();
-    langBtn.setAttribute('aria-label', 'Language: ' + LANG_NAMES[lang]);
+    var flag = document.getElementById('lang-flag');
+    var code = document.getElementById('lang-code');
+    if (flag) flag.className = 'flag flag-' + lang;
+    if (code) code.textContent = lang.toUpperCase();
+    if (langBtn) langBtn.setAttribute('aria-label', 'Language: ' + LANG_NAMES[lang]);
     langItems.forEach(function (li) { li.setAttribute('aria-selected', String(li.getAttribute('data-lang') === lang)); });
   }
+
   var activeIndex = 0;
   function setActive(i) {
+    if (!langItems.length) return;
     activeIndex = (i + langItems.length) % langItems.length;
     langItems.forEach(function (li, n) { li.classList.toggle('active', n === activeIndex); });
     langMenu.setAttribute('aria-activedescendant', langItems[activeIndex].id);
@@ -80,7 +108,7 @@
     langMenu.focus();
   }
   function closeMenu(refocus) {
-    if (langMenu.hidden) return;
+    if (!langMenu || langMenu.hidden) return;
     langMenu.hidden = true;
     langBtn.setAttribute('aria-expanded', 'false');
     if (refocus) langBtn.focus();
@@ -92,40 +120,42 @@
     store(LANG_KEY, current);
     apply(current);
   }
-  // For the WebMCP tool set_page_language (webmcp.js).
   window.SITE_setLanguage = function (lang) {
     if (LANGS.indexOf(lang) < 0 || lang === current) return;
     current = lang;
     store(LANG_KEY, current);
     apply(current);
   };
-  langBtn.addEventListener('click', function () { if (langMenu.hidden) openMenu(); else closeMenu(true); });
-  langBtn.addEventListener('keydown', function (e) {
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); openMenu(); }
-  });
-  langMenu.addEventListener('keydown', function (e) {
-    if (e.key === 'ArrowDown') { e.preventDefault(); setActive(activeIndex + 1); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(activeIndex - 1); }
-    else if (e.key === 'Home') { e.preventDefault(); setActive(0); }
-    else if (e.key === 'End') { e.preventDefault(); setActive(langItems.length - 1); }
-    else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(langItems[activeIndex].getAttribute('data-lang')); }
-    else if (e.key === 'Escape' || e.key === 'Tab') { closeMenu(e.key === 'Escape'); }
-  });
-  langItems.forEach(function (li, n) {
-    li.addEventListener('click', function () { choose(li.getAttribute('data-lang')); });
-    li.addEventListener('mousemove', function () { if (n !== activeIndex) setActive(n); });
-  });
-  document.addEventListener('click', function (e) {
-    if (!langMenu.hidden && !document.getElementById('lang').contains(e.target)) closeMenu(false);
-  });
+
+  if (langBtn && langMenu) {
+    langBtn.addEventListener('click', function () { if (langMenu.hidden) openMenu(); else closeMenu(true); });
+    langBtn.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); openMenu(); }
+    });
+    langMenu.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowDown') { e.preventDefault(); setActive(activeIndex + 1); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(activeIndex - 1); }
+      else if (e.key === 'Home') { e.preventDefault(); setActive(0); }
+      else if (e.key === 'End') { e.preventDefault(); setActive(langItems.length - 1); }
+      else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(langItems[activeIndex].getAttribute('data-lang')); }
+      else if (e.key === 'Escape' || e.key === 'Tab') { closeMenu(e.key === 'Escape'); }
+    });
+    langItems.forEach(function (li, n) {
+      li.addEventListener('click', function () { choose(li.getAttribute('data-lang')); });
+      li.addEventListener('mousemove', function () { if (n !== activeIndex) setActive(n); });
+    });
+    document.addEventListener('click', function (e) {
+      var wrap = document.getElementById('lang');
+      if (!langMenu.hidden && wrap && !wrap.contains(e.target)) closeMenu(false);
+    });
+  }
 
   var saved = load(LANG_KEY);
   var current = LANGS.indexOf(saved) >= 0 ? saved : fromBrowser();
   if (current !== 'en') apply(current);
   else showLang('en');
 
-  // ---- latest release (written next to this page by a server-side timer; no third-party call)
-  // latest.json: { version, published, notes, assets: [{ target, label, requirement, name, url, size, sha256 }] }
+  // ---- latest.json platform-aware downloads
   function mb(bytes) {
     try { return (bytes / 1048576).toLocaleString(current, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' MB'; }
     catch (e) { return (bytes / 1048576).toFixed(1) + ' MB'; }
@@ -134,7 +164,6 @@
     try { return new Date(iso).toLocaleDateString(current === 'en' ? 'en-GB' : current, { day: 'numeric', month: 'short', year: 'numeric' }); }
     catch (e) { return ''; }
   }
-  // Which target fits this visitor: the same order the server's /download uses.
   function detectTarget(assets) {
     var ids = assets.map(function (a) { return a.target; });
     var ua = (navigator.userAgent || '').toLowerCase();
@@ -146,32 +175,39 @@
       /win/.test(plat) || /windows/.test(ua) ? 'windows' :
       /linux/.test(plat) || /linux/.test(ua) ? 'linux' : '';
     if (guess && ids.indexOf(guess) >= 0) return guess;
-    // A family match (linux → linux-appimage) before giving up.
     for (var i = 0; i < ids.length; i++) if (guess && ids[i].indexOf(guess) === 0) return ids[i];
     return ids[0];
   }
-  function t(key, fallback) { var d = I18N[current] || {}; return d[key] || fallback; }
-  var chosen = null;
   function renderMeta() {
     if (!release || !chosen) return;
-    document.getElementById('dl-meta').textContent =
-      [release.version, mb(chosen.size), date(release.published), chosen.requirement].filter(Boolean).join(' · ');
-    var label = document.getElementById('dl-label');
-    label.textContent = t('dl.' + chosen.target, chosen.label);
-    var others = document.getElementById('dl-others');
-    others.innerHTML = '';
-    release.assets.forEach(function (a) {
-      if (a === chosen) return;
-      var li = document.createElement('li');
-      var link = document.createElement('a');
-      link.href = a.url;
-      link.textContent = t('dl.short.' + a.target, a.short || a.target) + ' ';
-      var small = document.createElement('small');
-      small.textContent = mb(a.size);
-      link.appendChild(small);
-      li.appendChild(link);
-      others.appendChild(li);
+    var metaText = [release.version, mb(chosen.size), date(release.published), chosen.requirement].filter(Boolean).join(' · ');
+    var metaEl = document.getElementById('dl-meta');
+    if (metaEl) metaEl.textContent = metaText;
+    var labelText = t('dl.' + chosen.target, chosen.label);
+    ['dl-label', 'dl-label-2'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.textContent = labelText;
     });
+    ['dl', 'dl-2'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.href = chosen.url;
+    });
+    var others = document.getElementById('dl-others');
+    if (others) {
+      others.innerHTML = '';
+      release.assets.forEach(function (a) {
+        if (a === chosen) return;
+        var li = document.createElement('li');
+        var link = document.createElement('a');
+        link.href = a.url;
+        link.textContent = t('dl.short.' + a.target, a.short || a.target) + ' ';
+        var small = document.createElement('small');
+        small.textContent = mb(a.size);
+        link.appendChild(small);
+        li.appendChild(link);
+        others.appendChild(li);
+      });
+    }
     var sums = document.getElementById('checksums');
     if (sums) {
       sums.innerHTML = '';
@@ -193,62 +229,46 @@
       release = d;
       var id = detectTarget(d.assets);
       chosen = d.assets.filter(function (a) { return a.target === id; })[0];
-      document.getElementById('dl').href = chosen.url;
       renderMeta();
     })
-    .catch(function () { /* the button keeps pointing at /download, which the server resolves */ });
+    .catch(function () { /* fallback links stay /download */ });
 
-  // ---- licence: the full MIT text in a dialog instead of a trip to GitHub
-  var licence = document.getElementById('license');
-  document.getElementById('license-open').addEventListener('click', function () {
-    if (typeof licence.showModal === 'function') licence.showModal();
-    else window.open('https://github.com/pepperonas/inspector-rust/blob/main/LICENSE', '_blank', 'noopener');
-  });
-  document.getElementById('license-close').addEventListener('click', function () { licence.close(); });
-  // A click on the backdrop lands on the dialog element itself, outside its content box.
-  licence.addEventListener('click', function (e) {
-    if (e.target !== licence) return;
-    var r = licence.getBoundingClientRect();
-    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) licence.close();
-  });
-
-  // ---- chrome
-  var bar = document.querySelector('.bar');
-  function onScroll() { bar.classList.toggle('solid', window.scrollY > 24); }
-  window.addEventListener('scroll', onScroll, { passive: true });
-  onScroll();
-
-  document.getElementById('year').textContent = new Date().getFullYear();
-
-  if ('IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    var io = new IntersectionObserver(function (entries) {
-      entries.forEach(function (e) {
-        if (!e.isIntersecting) return;
-        var el = e.target;
-        el.classList.add('in');
-        io.unobserve(el);
-        // Hand the element back to its own transitions (card hover) once it has arrived.
-        setTimeout(function () { el.classList.remove('reveal', 'in'); el.style.transitionDelay = ''; }, 1000);
-      });
-    }, { rootMargin: '0px 0px -8% 0px' });
-    document.querySelectorAll('.section .card, .section h2, .shots picture, .platforms li').forEach(function (el, i) {
-      el.classList.add('reveal');
-      el.style.transitionDelay = (i % 3) * 60 + 'ms';
-      io.observe(el);
-    });
-  }
-
-  // Dialogs close on a click outside their box (the backdrop is the dialog element itself).
-  function closeOnBackdrop(d) {
-    d.addEventListener('click', function (e) {
-      if (e.target !== d) return;
-      var r = d.getBoundingClientRect();
-      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close();
-    });
-  }
-
-  // Gallery: a click on a mockup opens it large, with the (already translated) caption.
+  // ---- Copy macOS xattr command
   (function () {
+    var btn = document.getElementById('copy-xattr');
+    var code = document.getElementById('xattr-cmd');
+    if (!btn || !code) return;
+    var timer = null;
+    btn.addEventListener('click', function () {
+      var text = code.textContent.trim();
+      var done = function () {
+        btn.textContent = t('copy.done', 'Copied');
+        clearTimeout(timer);
+        timer = setTimeout(function () { btn.textContent = t('copy.btn', 'Copy'); }, 1800);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done).catch(done);
+      } else {
+        done();
+      }
+    });
+  })();
+
+  // ---- Curated gallery category tabs + Lightbox
+  (function () {
+    var tabs = Array.prototype.slice.call(document.querySelectorAll('.gal-tab'));
+    var shots = Array.prototype.slice.call(document.querySelectorAll('.shot-grid .shot'));
+    function selectCat(cat) {
+      tabs.forEach(function (b) { b.setAttribute('aria-selected', String(b.getAttribute('data-cat') === cat)); });
+      shots.forEach(function (fig) {
+        var match = cat === 'all' || fig.getAttribute('data-cat') === cat;
+        fig.hidden = !match;
+      });
+    }
+    tabs.forEach(function (b) {
+      b.addEventListener('click', function () { selectCat(b.getAttribute('data-cat')); });
+    });
+
     var view = document.getElementById('shot-view');
     if (!view || typeof view.showModal !== 'function') return;
     var img = document.getElementById('shot-view-img');
@@ -272,28 +292,62 @@
     closeOnBackdrop(view);
   })();
 
-  // Easter eggs: a LONG press on the footer's copyright opens them. A short click does nothing, so
-  // the text behaves like text; only the cursor hints that it is more.
+  // ---- Deep-link auto-open for .tiefe accordions (#all-features, #faq, #verify)
+  function openHashTiefe() {
+    var id = location.hash ? location.hash.slice(1) : '';
+    if (!id) return;
+    var el = document.getElementById(id);
+    if (el && el.tagName === 'DETAILS') el.open = true;
+  }
+  window.addEventListener('hashchange', openHashTiefe);
+  openHashTiefe();
+
+  // ---- Dialog helpers
+  function closeOnBackdrop(d) {
+    d.addEventListener('click', function (e) {
+      if (e.target !== d) return;
+      var r = d.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close();
+    });
+  }
+
+  var licence = document.getElementById('license');
+  var licenceOpen = document.getElementById('license-open');
+  if (licence && licenceOpen) {
+    licenceOpen.addEventListener('click', function () {
+      if (typeof licence.showModal === 'function') licence.showModal();
+      else window.open('https://github.com/pepperonas/inspector-rust/blob/main/LICENSE', '_blank', 'noopener');
+    });
+    document.getElementById('license-close').addEventListener('click', function () { licence.close(); });
+    closeOnBackdrop(licence);
+  }
+
+  // Also wire the secondary Hero Changelog button if present
+  var clHero = document.getElementById('changelog-open-hero');
+  var clMain = document.getElementById('changelog-open');
+  if (clHero && clMain) {
+    clHero.addEventListener('click', function () { clMain.click(); });
+  }
+
+  // ---- Easter eggs (700ms long press on copyright)
   (function () {
     var trigger = document.getElementById('egg-trigger');
     var eggs = document.getElementById('eggs');
     if (!trigger || !eggs || typeof eggs.showModal !== 'function') return;
-    var HOLD_MS = 700;
     var timer = null;
     function cancel() { if (timer) { clearTimeout(timer); timer = null; } }
     trigger.addEventListener('pointerdown', function (e) {
       if (e.button !== 0) return;
       cancel();
-      timer = setTimeout(function () { timer = null; eggs.showModal(); }, HOLD_MS);
+      timer = setTimeout(function () { timer = null; eggs.showModal(); }, 700);
     });
-    ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (t) { trigger.addEventListener(t, cancel); });
-    // A long touch would otherwise open the system's context menu over the dialog.
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (ev) { trigger.addEventListener(ev, cancel); });
     trigger.addEventListener('contextmenu', function (e) { e.preventDefault(); });
     document.getElementById('eggs-close').addEventListener('click', function () { eggs.close(); });
     closeOnBackdrop(eggs);
   })();
 
-  // Feature catalogue (optional section, filled by the release timer via SSI): filter + expand all.
+  // ---- Feature catalogue filter + Expand/Collapse all
   (function () {
     var list = document.getElementById('fc-list');
     if (!list) return;
@@ -303,7 +357,10 @@
     var input = document.getElementById('fc-search');
     var toggle = document.getElementById('fc-toggle');
     var empty = document.getElementById('fc-empty');
-    var saved = null; // open state before the first filter, restored when the filter is cleared
+    var savedState = null;
+
+    // Start collapsed inside the expanded catalogue so 268 items stay scannable
+    areas.forEach(function (d, idx) { d.open = idx === 0; });
 
     function setAll(open) { areas.forEach(function (d) { d.open = open; }); }
     function syncToggle() {
@@ -319,69 +376,28 @@
 
     input.addEventListener('input', function () {
       var terms = input.value.toLowerCase().split(/\s+/).filter(Boolean);
-      if (terms.length && !saved) saved = areas.map(function (d) { return d.open; });
+      if (terms.length && !savedState) savedState = areas.map(function (d) { return d.open; });
       var any = false;
       areas.forEach(function (d, i) {
         var hits = 0;
         d.querySelectorAll('li').forEach(function (li) {
           var text = li.textContent.toLowerCase();
-          var ok = terms.every(function (t) { return text.indexOf(t) >= 0; });
+          var ok = terms.every(function (term) { return text.indexOf(term) >= 0; });
           li.hidden = !ok;
           if (ok) hits++;
         });
         d.hidden = hits === 0;
         if (terms.length) d.open = hits > 0;
-        else if (saved) d.open = saved[i];
+        else if (savedState) d.open = savedState[i];
         any = any || hits > 0;
       });
-      if (!terms.length) saved = null;
+      if (!terms.length) savedState = null;
       empty.hidden = any;
       syncToggle();
     });
     syncToggle();
   })();
-  // Sound previews (content.sounds): one plays at a time, a second tap stops it, and a file is only
-  // fetched on its first tap. The bar under a card shows how far it has played.
-  (function () {
-    var buttons = document.querySelectorAll('.snd-play');
-    if (!buttons.length) return;
-    var audio = null;
-    var current = null;
-    var frame = 0;
-    function bar(btn, f) {
-      var i = btn.closest('.snd').querySelector('.snd-bar i');
-      if (i) i.style.transform = 'scaleX(' + f + ')';
-    }
-    function stop() {
-      if (audio) audio.pause();
-      if (current) {
-        current.setAttribute('aria-pressed', 'false');
-        current.closest('.snd').classList.remove('playing');
-        bar(current, 0);
-      }
-      current = null;
-      cancelAnimationFrame(frame);
-    }
-    function tick() {
-      if (audio && current && audio.duration) bar(current, audio.currentTime / audio.duration);
-      frame = requestAnimationFrame(tick);
-    }
-    buttons.forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        if (current === btn) { stop(); return; }
-        stop();
-        if (!audio) {
-          audio = new Audio();
-          audio.addEventListener('ended', stop);
-        }
-        audio.src = btn.getAttribute('data-sound');
-        current = btn;
-        btn.setAttribute('aria-pressed', 'true');
-        btn.closest('.snd').classList.add('playing');
-        var played = audio.play();
-        if (played && played.catch) played.catch(stop);
-        tick();
-      });
-    });
-  })();
+
+  var yearEl = document.getElementById('year');
+  if (yearEl) yearEl.textContent = new Date().getFullYear();
 })();

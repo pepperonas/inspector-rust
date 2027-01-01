@@ -1,52 +1,51 @@
 # Inspector Rust
 
-> Free, open-source (MIT) desktop utility for macOS, Windows and Linux. Ctrl+Space opens a popup with a searchable, encrypted clipboard history, a text expander and 77 search-bar commands: calculator, unit and currency converter, translation, weather, screenshots with OCR and annotation, screen recording, colour picker, system and audio tools — plus AI tasks: describe what should happen and Claude, Gemini or ChatGPT writes a script that runs on a schedule or on events once you approve it. Data stays in a local SQLite database with AES-256-GCM encryption at rest; there is no account and no telemetry.
+> Free, open-source (MIT) desktop utility for macOS, Windows and Linux by celox.io. Ctrl+Space opens a popup with an AES-256-GCM encrypted clipboard history, a text expander, and 86 search-bar commands — calculator, converters, live translation, weather, screenshots with OCR and annotation, screen recording, inline media trimmer with audio extraction, hotkey dictation at cursor, colour picker, system and audio tools, Android/ADB toolkit, local music generation and approval-gated AI tasks (Claude, Gemini or ChatGPT). Local SQLite database, no account, no telemetry.
 
-Everything below is also available without JavaScript: the page's HTML carries the current version and checksums, and `/` returns Markdown for `Accept: text/markdown`.
+Everything below is available without JavaScript: the HTML carries current release metadata and checksums via SSI, and `/` returns Markdown for `Accept: text/markdown`.
 
 ## Get the app
 
-- [Newest release](https://inspector-rust.celox.io/download): the file for your platform — 302 to the newest file, a verified copy served from this site (resumable)
+- [Newest release](https://inspector-rust.celox.io/download): 302 redirect to the current file for your platform (resumable copy served from this site)
 - [macOS](https://inspector-rust.celox.io/download/macos): macOS 11+ · Apple silicon
 - [Windows](https://inspector-rust.celox.io/download/windows): Windows 10/11 · x64 · installer
-- [Windows .exe](https://inspector-rust.celox.io/download/windows-exe): Windows 10/11 · x64 · no install
+- [Windows .exe](https://inspector-rust.celox.io/download/windows-exe): Windows 10/11 · x64 · portable
 - [Linux .deb](https://inspector-rust.celox.io/download/linux-deb): Ubuntu 24.04+ / Debian 13 · x86-64
 - [AppImage](https://inspector-rust.celox.io/download/linux-appimage): Linux x86-64
-- [Newest release as JSON](https://inspector-rust.celox.io/latest.json): `version`, `published`, `notes`, and `assets[]` with `target`, `name`, `url`, `size` (bytes), `sha256`; refreshed every 15 minutes
+- [Newest release as JSON](https://inspector-rust.celox.io/latest.json): `version`, `published`, `notes`, `assets[]` (`target`, `name`, `url`, `size`, `sha256`); refreshed every 15 minutes
 - [All releases and notes](https://github.com/pepperonas/inspector-rust/releases)
 
 ## Docs
 
-- [Product page as Markdown](https://inspector-rust.celox.io/index.md): features, install steps, verification, FAQ, with the current version and checksums filled in
-- [Agent skill: get Inspector Rust](https://inspector-rust.celox.io/skills/get-inspector-rust/SKILL.md): download, verify and install, step by step
+- [Product page as Markdown](https://inspector-rust.celox.io/index.md): six-pillar overview, complete feature catalogue, install steps, checksums, FAQ
+- [Agent skill: get Inspector Rust](https://inspector-rust.celox.io/skills/get-inspector-rust/SKILL.md): download, verify and install step by step
 - [Changelog](https://inspector-rust.celox.io/changelog.md): Markdown, mirrored from GitHub every 15 minutes
 - [README](https://github.com/pepperonas/inspector-rust#readme)
 
 ## Install
 
-1. DMG for Macs (Apple silicon or Intel), MSI installer or portable exe for Windows, .deb or AppImage for Linux.
-2. On macOS, move the app to Applications and run `xattr -dr com.apple.quarantine /Applications/InspectorRust.app` once. On Windows, SmartScreen may ask — choose *More info → Run anyway*.
-3. The popup opens wherever you are. On macOS, grant Accessibility once so pasting and the expander can type for you.
+1. Download the package for your platform (DMG, MSI/EXE, .deb/AppImage).
+2. On macOS, move the app to Applications and run `xattr -dr com.apple.quarantine /Applications/InspectorRust.app` once. On Windows, choose *More info → Run anyway* in SmartScreen.
+3. Press `Ctrl+Space`. On macOS, grant Accessibility once so pasting and the text expander can type for you.
 
 ## Verify
 
 - SHA-256 of every file: `assets[].sha256` in [latest.json](https://inspector-rust.celox.io/latest.json)
 
+## Six areas
 
-## Features
-
-- Clipboard history: Text, images, files and rich text, searchable as you type. Pin what you need often, add a note, and paste with Enter.
-- Text expander: Type an abbreviation and get the full text — with placeholders for the date, the clipboard or the cursor position. Works in terminals too.
-- 80 commands in the search bar: Calculate, convert units and currencies, translate, check the weather, turn Markdown into A4 PDFs, generate passwords or QR codes. Add `?` to any command for its help. Or describe a task in your own words: an AI (Claude, Gemini or ChatGPT) writes the script, you approve it, and it runs on its own — on a schedule or when something happens.
-- Screen tools: Screenshots with an annotation editor, text recognition (OCR) from any screen region, screen recording of a display or window with an editor and MP4/GIF export (macOS) and a colour picker with a magnifier.
-- System at your fingertips: Monitor brightness, audio output, disk usage, cache clean-up, live system stats, world clock and calendar — each opens right in the popup.
-- Private by design: Everything lives in a local database; clipboard contents, snippets and 2FA secrets are encrypted with AES-256-GCM. No account, no telemetry.
+- **Clipboard & Snippets:** Multi-word search across text, images, files and rich text; pins, notes, lineage rails, offline ML background cutout, text expander with `{date}`/`{clip}`/`{cursor}`.
+- **86 Search-Bar Commands:** Calculator, 14 unit categories & ECB/crypto currencies, live translation, weather, Markdown→A4 PDF, passwords, QR/STL, encrypted 2FA TOTP, `command ?` built-in help.
+- **Screen, OCR & Media:** Annotated screenshots, region OCR, macOS screen recording with editor & MP4/GIF export, inline media trimmer with audio extraction, magnifying colour picker, media download.
+- **Dictation, AI Tasks & Music:** Hotkey dictation at cursor (`⌃⇧T`) with AI polish, approval-gated AI automations (Claude, Gemini, ChatGPT), local on-device music generation.
+- **System, Windows & Android:** Brightness, audio output, Bluetooth, disk rings, cache clean-up, process killer, live stats, network map, macOS window snapping & cursor wrap, Android/ADB toolkit.
+- **Local, Encrypted & Synced:** Local SQLite DB with AES-256-GCM encryption (binary BLOBs for images), OS keychain key, scheduled backups, optional encrypted folder sync.
 
 ## Scope and limits
 
-- macOS builds are not notarized and the Intel DMG has no background removal; the first launch needs one Terminal command.
-- Some features are macOS-only (for example the network monitor and window snapping).
-- Linux: global shortcuts may need to be bound in the desktop settings under Wayland.
+- macOS builds are not notarized and the Intel DMG has no on-device background removal; first launch requires one Terminal command.
+- Some system features are macOS-only (network map, window snapping, cursor wrap, Force-Touch NoSpeaker).
+- Under Linux/Wayland, global shortcuts may need to be bound in desktop settings.
 
 ## Optional
 

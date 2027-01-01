@@ -144,12 +144,12 @@ jobs:
       matrix:
         include:
           - arch: aarch64
-            runner: macos-14   # Apple Silicon (M-series)
+            runner: macos-15   # Apple Silicon (M-series; macos-14 retired)
             target: aarch64-apple-darwin
           - arch: x86_64
             # Cross-compiled on the Apple-Silicon runner (Xcode ships both
             # SDK slices; the Intel macos-13 image is retired).
-            runner: macos-14
+            runner: macos-15
             target: x86_64-apple-darwin
           #
           # ── Intel without ONNX Runtime ────────────────────────────────────

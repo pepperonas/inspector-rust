@@ -72,7 +72,10 @@ image = { version = "0.25", default-features = false, features = [
 # the wrong output dimensions. ort statically links the runtime via
 # the `download-binaries` feature, so users don't need anything
 # pre-installed. ndarray is used to build the input tensor.
-ort = { version = "2.0.0-rc.12", features = ["ndarray"] }
+# `copy-dylibs` is disabled explicitly: ort statically links onnxruntime, and
+# ort-sys 2.0.0-rc.12's copy_dylibs() assumes a 3-level OUT_DIR ancestor path
+# that panics on Windows with Cargo's nested `build/<pkg>/<hash>/out` layout.
+ort = { version = "2.0.0-rc.12", default-features = false, features = ["std", "ndarray", "tracing", "download-binaries", "tls-native", "api-24"] }
 ndarray = "0.17"
 # Pure-Rust PNG optimiser — used by the `optim` power command. Lossless,
 # zopfli-style deflate + filter selection. Ships statically; no external

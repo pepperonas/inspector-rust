@@ -622,13 +622,13 @@ img { display: block; max-width: 100%; height: auto; }
 .fc-toggle:hover { background: var(--surface-container); border-color: var(--primary); }
 .fc-empty { color: var(--text-muted); font-weight: 600; margin-block: 1rem; }
 .fc-list {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
-  gap: 1rem;
+  display: flex; flex-direction: column;
+  gap: 0.65rem;
 }
 details.fc-area {
   border-radius: var(--radius-md);
   background: var(--surface-low);
-  padding: 0.9rem 1.15rem;
+  padding: 0.9rem 1.25rem;
 }
 details.fc-area > summary {
   display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
@@ -636,18 +636,28 @@ details.fc-area > summary {
   font: 800 1.05rem/1.2 var(--font-display); color: var(--primary);
 }
 details.fc-area > summary::-webkit-details-marker { display: none; }
+details.fc-area > summary::after {
+  content: '+';
+  font: 700 1.25rem/1 var(--font-mono);
+  color: var(--primary);
+  margin-left: 0.35rem;
+  transition: transform var(--dur-fast) var(--ease-spring);
+}
+details.fc-area[open] > summary::after { transform: rotate(45deg); }
 .fc-count {
+  margin-left: auto;
   padding: 0.2rem 0.55rem; border-radius: var(--radius-pill);
   background: var(--primary-container); color: var(--on-primary-container);
   font: 700 0.75rem/1 var(--font-mono);
 }
 details.fc-area ul {
-  margin: 0.85rem 0 0; padding: 0; list-style: none;
-  display: grid; gap: 0.55rem;
+  margin: 0.9rem 0 0; padding: 0; list-style: none;
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem 1.75rem;
 }
 details.fc-area li {
   font-size: 0.9rem; line-height: 1.48; color: var(--on-variant);
-  padding-top: 0.55rem; border-top: 1px solid var(--outline-variant);
+  padding-top: 0.65rem; border-top: 1px solid var(--outline-variant);
 }
 details.fc-area li strong { color: var(--on-surface); }
 
@@ -815,6 +825,7 @@ dialog.shot-view { width: min(94vw, 960px); }
   .punkte { grid-template-columns: 1fr; }
   .faq-grid { grid-template-columns: 1fr; }
   .shot-grid { grid-template-columns: 1fr; }
+  details.fc-area ul { grid-template-columns: 1fr; }
   .knopf { width: 100%; }
   .egg { grid-template-columns: 1fr; }
 }

@@ -4,7 +4,9 @@ All notable changes to Inspector Rust are documented here.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.306.0] — 2027-01-01
+## [1.0.0] — 2027-01-02
+
+First major release (1.0.0, moving past the Windows MSI 255 minor-version limit).
 
 ### Added
 - `trim` audio-only export: video files in the inline media trimmer can now be saved directly as M4A audio (`<stem>-audio.m4a`) alongside lossless or re-encoded video trimming.

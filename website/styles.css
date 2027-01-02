@@ -191,19 +191,12 @@ img { display: block; max-width: 100%; height: auto; }
   display: flex; align-items: center; justify-content: space-between; gap: 1rem;
   min-height: 4.5rem;
 }
-.brand-group { display: inline-flex; align-items: center; gap: 0.75rem; min-width: 0; }
-.celox-link {
-  display: inline-flex; align-items: center; gap: 0.25rem;
-  color: var(--primary); font: 800 1.05rem/1 var(--font-display); letter-spacing: -0.03em;
-}
-.celox-link svg { width: 26px; height: 26px; flex: none; }
-.brand-sep { width: 1px; height: 20px; background: var(--outline-variant); flex: none; }
 .brand {
-  display: inline-flex; align-items: center; gap: 0.5rem;
-  color: var(--on-surface); font: 800 1.05rem/1 var(--font-display); letter-spacing: -0.03em;
+  display: inline-flex; align-items: center; gap: 0.6rem;
+  color: var(--on-surface); font: 800 1.0625rem/1 var(--font-display); letter-spacing: -0.03em;
   white-space: nowrap;
 }
-.brand img { width: 24px; height: 24px; flex: none; border-radius: 6px; }
+.brand img { width: 28px; height: 28px; flex: none; border-radius: 7px; }
 
 .nav { display: flex; align-items: center; gap: 0.25rem; }
 .nav a {

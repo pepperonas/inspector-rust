@@ -10,7 +10,7 @@
  "tagline": "One hotkey. Everything at hand.",
  "license": "MIT",
  "year": 2026,
- "asset_version": 12,
+ "asset_version": 13,
  "theme_source": "celox Corporate Design (fokus.css / global.css — #1429D6 + #FFFFFF)",
  "theme": {
   "bg": "#ffffff",

@@ -7,9 +7,10 @@ afterEach(() => {
 });
 
 describe("normaliseTheme", () => {
-  it("passes through the three valid values", () => {
+  it("passes through all valid values", () => {
     expect(normaliseTheme("light")).toBe("light");
     expect(normaliseTheme("dark")).toBe("dark");
+    expect(normaliseTheme("apple-dark")).toBe("apple-dark");
     expect(normaliseTheme("system")).toBe("system");
   });
 
@@ -32,6 +33,8 @@ describe("applyTheme", () => {
     expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
     applyTheme("light");
     expect(document.documentElement.getAttribute("data-theme")).toBe("light");
+    applyTheme("apple-dark");
+    expect(document.documentElement.getAttribute("data-theme")).toBe("apple-dark");
     applyTheme("system");
     expect(document.documentElement.getAttribute("data-theme")).toBe("system");
   });
@@ -53,6 +56,7 @@ describe("themeLabel", () => {
   it("returns the human-readable label for each theme", () => {
     expect(themeLabel("light")).toBe("Light");
     expect(themeLabel("dark")).toBe("Dark");
+    expect(themeLabel("apple-dark")).toBe("Apple Dark");
     expect(themeLabel("system")).toBe("System");
   });
 
@@ -73,10 +77,10 @@ describe("normaliseTheme — strictness", () => {
 
 describe("normaliseTheme + applyTheme — end to end", () => {
   it("any persisted value yields a valid data-theme attribute", () => {
-    for (const raw of ["dark", "light", "system", "midnight", "", null, undefined]) {
+    for (const raw of ["dark", "light", "apple-dark", "system", "midnight", "", null, undefined]) {
       applyTheme(normaliseTheme(raw));
       const attr = document.documentElement.getAttribute("data-theme");
-      expect(["dark", "light", "system"]).toContain(attr);
+      expect(["dark", "light", "apple-dark", "system"]).toContain(attr);
     }
   });
 

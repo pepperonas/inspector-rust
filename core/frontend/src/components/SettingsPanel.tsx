@@ -18,6 +18,7 @@ import {
   Lock,
   CheckCircle2,
   ClipboardType,
+  Command,
   Download,
   Euro,
   Gauge,
@@ -2433,6 +2434,7 @@ export function SettingsPanel({ onBackupImported, jumpTo }: Props = {}) {
                     { value: "system", label: t("set.appearance.system"), Icon: Monitor },
                     { value: "light", label: t("set.appearance.light"), Icon: Sun },
                     { value: "dark", label: t("set.appearance.dark"), Icon: Moon },
+                    { value: "apple-dark", label: t("set.appearance.apple_dark"), Icon: Command },
                   ] as const
                 ).map(({ value, label, Icon }) => {
                   const active = theme === value;
@@ -2464,7 +2466,9 @@ export function SettingsPanel({ onBackupImported, jumpTo }: Props = {}) {
                 ? t("common.loading")
                 : theme === "system"
                   ? t("set.appearance.follow_os")
-                  : t(theme === "light" ? "set.appearance.forced_light" : "set.appearance.forced_dark")}
+                  : theme === "apple-dark"
+                    ? t("set.appearance.forced_apple_dark")
+                    : t(theme === "light" ? "set.appearance.forced_light" : "set.appearance.forced_dark")}
             </p>
 
             <Row label={t("set.appearance.animations")}>

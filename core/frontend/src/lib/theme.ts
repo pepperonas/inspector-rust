@@ -6,22 +6,23 @@ import { t, type MessageKey } from "./i18n";
  * `styles.css` resolves the actual palette from the `data-theme`
  * attribute on `<html>`:
  *
- *   data-theme="dark"    → forced dark
- *   data-theme="light"   → forced light
- *   data-theme="system"  → follow the OS (prefers-color-scheme)
+ *   data-theme="dark"       → forced dark
+ *   data-theme="light"      → forced light
+ *   data-theme="apple-dark" → seamless Apple macOS dark (SF Pro, translucent HUD, System Blue)
+ *   data-theme="system"     → follow the OS (prefers-color-scheme)
  *
  * This module is the *only* place that writes that attribute.
  */
 
-/** The three valid theme preferences. Mirrors the Rust-side
+/** The valid theme preferences. Mirrors the Rust-side
  *  `normalise_theme` whitelist. */
-export type ThemePreference = "light" | "dark" | "system";
+export type ThemePreference = "light" | "dark" | "apple-dark" | "system";
 
 /** Coerce an arbitrary string to a valid ThemePreference. Anything
  *  unrecognised falls back to `"system"` — defends against a
  *  hand-edited settings DB or a future value this build predates. */
 export function normaliseTheme(value: string | null | undefined): ThemePreference {
-  return value === "light" || value === "dark" ? value : "system";
+  return value === "light" || value === "dark" || value === "apple-dark" ? value : "system";
 }
 
 /** Apply a theme preference by writing the `data-theme` attribute on

@@ -4,6 +4,11 @@ All notable changes to Inspector Rust are documented here.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] — 2027-01-02
+
+### Added
+- **Apple Dark theme** (`Settings → Appearance → Theme → Apple Dark`): seamless macOS dark appearance derived from the Apple design language, featuring translucent frosted-glass popup chrome (`backdrop-filter: saturate(180%) blur(30px)`), neutral charcoal/graphite surfaces (`#1d1d1f` / `#272729`), Apple System Blue accent (`#0071e3` / `#2997ff`), native `SF Pro` and `SF Mono` typography, subtle macOS focus rings and slim overlay scrollbars.
+
 ## [1.0.0] — 2027-01-02
 
 First major release (1.0.0, moving past the Windows MSI 255 minor-version limit).

@@ -47,7 +47,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   sec("global-shortcuts", ["shortcuts", "global shortcuts", "hotkeys", "tastatur", "keyboard"]),
   sec("expander", ["expander", "text expander", "snippets expander", "abbreviation"]),
   sec("snippets", ["snippets", "snippet", "storage", "speicher", "count"]),
-  sec("appearance", ["appearance", "theme", "darstellung", "dark", "light", "size", "crt", "animation", "animations", "animationen", "motion", "bewegung", "popup animation", "animationsdauer"]),
+  sec("appearance", ["appearance", "theme", "darstellung", "dark", "light", "apple", "apple dark", "macos", "frosted", "vibrancy", "size", "crt", "animation", "animations", "animationen", "motion", "bewegung", "popup animation", "animationsdauer"]),
   sec("adb", ["adb", "android", "handy", "smartphone", "adboss", "phone"]),
   sec("clipboard-history", ["history", "clipboard history", "max entries", "limit", "cap", "verlauf"]),
   sec("pagespeed", ["pagespeed", "lighthouse", "api key", "google", "seite", "performance"]),

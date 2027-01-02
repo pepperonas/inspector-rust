@@ -789,16 +789,15 @@ export function finderMkdir(name: string): Promise<string> {
   return invoke("finder_mkdir", { name });
 }
 
-/** Read the persisted theme preference — `"light"`, `"dark"`, or
- *  `"system"`. Defaults to `"system"` on a fresh install. Backend:
- *  `commands::get_theme_preference`. */
+/** Read the persisted theme preference — `"light"`, `"dark"`,
+ *  `"apple-dark"`, or `"system"`. Defaults to `"system"` on a fresh install.
+ *  Backend: `commands::get_theme_preference`. */
 export function getThemePreference(): Promise<string> {
   return invoke("get_theme_preference");
 }
 
-/** Persist the theme preference. The backend rejects anything that
- *  isn't one of the three valid values. Backend:
- *  `commands::set_theme_preference`. */
+/** Persist the theme preference. The backend rejects anything outside the
+ *  whitelist. Backend: `commands::set_theme_preference`. */
 export function setThemePreference(theme: string): Promise<void> {
   return invoke("set_theme_preference", { theme });
 }

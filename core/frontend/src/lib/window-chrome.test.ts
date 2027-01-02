@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const getThemePreference = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: () => getThemePreference() }));
 
-import { OPAQUE_WINDOWS, initWindowChrome, isOpaqueWindow } from "./window-chrome";
+import { OPAQUE_WINDOWS, initOverlayTheme, initWindowChrome, isOpaqueWindow } from "./window-chrome";
 
 // Read from disk (styles.css?raw is empty under the Tailwind plugin; no @types/node).
 const { readFileSync } = (await import("node:" + "fs")) as unknown as {
@@ -14,7 +14,7 @@ const css = readFileSync(cwd + "/src/styles.css", "utf8");
 
 describe("window chrome", () => {
   beforeEach(() => {
-    document.documentElement.className = "";
+    document.documentElement.classList.remove("ir-opaque-window");
     document.documentElement.removeAttribute("data-theme");
     getThemePreference.mockReset();
   });
@@ -55,6 +55,16 @@ describe("window chrome", () => {
     expect(css).toMatch(/html\.ir-opaque-window\[data-theme="light"\] \{\s*color-scheme: light;/);
     // body must not pin its own scheme, or the light override never reaches it
     expect(css).not.toMatch(/body \{[^}]*color-scheme/);
+    // `:root[data-theme="apple-dark"]` must NOT set `color-scheme` on <html>,
+    // or WKWebView paints the transparent popup margin dark around `.app-shell`.
+    expect(css).not.toMatch(/:root\[data-theme="apple-dark"\] \{[^}]*color-scheme/);
     expect(OPAQUE_WINDOWS.length).toBeGreaterThan(0);
+  });
+
+  it("syncs theme for themed overlays without marking them opaque", async () => {
+    getThemePreference.mockResolvedValue("apple-dark");
+    initOverlayTheme("status-toast");
+    expect(document.documentElement.classList.contains("ir-opaque-window")).toBe(false);
+    await vi.waitFor(() => expect(document.documentElement.getAttribute("data-theme")).toBe("apple-dark"));
   });
 });

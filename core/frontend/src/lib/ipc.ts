@@ -802,6 +802,23 @@ export function setThemePreference(theme: string): Promise<void> {
   return invoke("set_theme_preference", { theme });
 }
 
+export interface HighlightColors {
+  /** Primary highlight (`--color-accent`), `#rrggbb` or `""` for theme default. */
+  accent: string;
+  /** Command/calculator highlight (`--color-command`), `#rrggbb` or `""` for theme default. */
+  command: string;
+}
+
+/** Read custom highlight colours (empty string = follow active theme). */
+export function getHighlightColors(): Promise<HighlightColors> {
+  return invoke("get_highlight_colors");
+}
+
+/** Persist custom highlight colours (`#rrggbb` or `""` for theme default). */
+export function setHighlightColors(accent: string, command: string): Promise<void> {
+  return invoke("set_highlight_colors", { accent, command });
+}
+
 /** App language: stored preference (system/en/de), the language the app
  *  shows, and the OS language. Backend: `commands::get_language`. */
 export function getLanguage(): Promise<import("./i18n").LanguageInfo> {

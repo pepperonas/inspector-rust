@@ -251,18 +251,18 @@ describe("HistoryList — sliding selection indicator (animation layer, Etappe 2
     };
     setup({ entries: [settingsRow, clip(1)], selectedIndex: 0 });
     expect(indicator().className).toContain("bg-[var(--color-accent)]");
-    expect(indicator().className).not.toContain("bg-rose-600");
+    expect(indicator().className).not.toContain("bg-[var(--color-command)]");
   });
 
-  it("is rose over a custom-command row and accent over a clip", () => {
+  it("is command-highlighted over a custom-command row and accent over a clip", () => {
     // Colour comes from the SAME kind registry the row accent uses
     // (lib/types.ts CUSTOM_COMMAND_KINDS) — the two must never disagree.
     setup({ entries: [commandRow, clip(1)], selectedIndex: 0 });
-    expect(indicator().className).toContain("bg-rose-600");
+    expect(indicator().className).toContain("bg-[var(--color-command)]");
     cleanup();
     setup({ entries: [commandRow, clip(1)], selectedIndex: 1 });
     expect(indicator().className).toContain("bg-[var(--color-accent)]");
-    expect(indicator().className).not.toContain("bg-rose-600");
+    expect(indicator().className).not.toContain("bg-[var(--color-command)]");
   });
 
   it("hides when the selection is out of range", () => {

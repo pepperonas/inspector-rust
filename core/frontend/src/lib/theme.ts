@@ -57,3 +57,79 @@ export function applyThemeAnimated(theme: ThemePreference): void {
   applyTheme(theme);
   window.setTimeout(() => root.classList.remove("theme-switching"), THEME_SWITCH_MS);
 }
+
+export interface HighlightColorPrefs {
+  /** Primary highlight (`--color-accent`), `#rrggbb` or `""` for theme default. */
+  accent: string;
+  /** Command/calculator highlight (`--color-command`), `#rrggbb` or `""` for theme default. */
+  command: string;
+}
+
+export const ACCENT_PRESETS: readonly string[] = [
+  "#0a84ff", // Apple Blue
+  "#6366f1", // Indigo (Default Dark/Light)
+  "#af52de", // Purple
+  "#ff375f", // Pink
+  "#ff9f0a", // Orange
+  "#30d158", // Green
+  "#32d2d8", // Teal
+  "#8e8e93", // Graphite
+];
+
+export const COMMAND_PRESETS: readonly string[] = [
+  "#f43f5e", // Rose (Default)
+  "#ff453a", // Apple Red
+  "#ff9f0a", // Orange
+  "#f59e0b", // Amber
+  "#10b981", // Emerald
+  "#06b6d4", // Cyan
+  "#0a84ff", // Apple Blue
+  "#a855f7", // Violet
+];
+
+const HEX6 = /^#[0-9a-fA-F]{6}$/;
+
+/** Coerce an arbitrary string to `#rrggbb` (lowercase) or `""` (theme default). */
+export function normaliseHexColor(value: string | null | undefined): string {
+  if (!value) return "";
+  const trimmed = value.trim();
+  return HEX6.test(trimmed) ? trimmed.toLowerCase() : "";
+}
+
+/** Pick `#111111` or `#ffffff` for legible foreground text on `hex` using
+ *  WCAG 2.1 relative luminance (sRGB linearisation). */
+export function contrastTextColor(hex: string): "#111111" | "#ffffff" {
+  const clean = normaliseHexColor(hex);
+  if (!clean) return "#ffffff";
+  const lin = (c: number) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  const r = lin(parseInt(clean.slice(1, 3), 16));
+  const g = lin(parseInt(clean.slice(3, 5), 16));
+  const b = lin(parseInt(clean.slice(5, 7), 16));
+  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return lum > 0.36 ? "#111111" : "#ffffff";
+}
+
+/** Apply custom highlight colour overrides on `<html>` (or remove them when
+ *  empty so the active theme's CSS defaults take over cleanly). */
+export function applyHighlightColors(colors: Partial<HighlightColorPrefs> | null | undefined): void {
+  const style = document.documentElement.style;
+  const accent = normaliseHexColor(colors?.accent);
+  const command = normaliseHexColor(colors?.command);
+  if (accent) {
+    style.setProperty("--color-accent", accent);
+    style.setProperty("--color-accent-fg", contrastTextColor(accent));
+  } else {
+    style.removeProperty("--color-accent");
+    style.removeProperty("--color-accent-fg");
+  }
+  if (command) {
+    style.setProperty("--color-command", command);
+    style.setProperty("--color-command-fg", contrastTextColor(command));
+  } else {
+    style.removeProperty("--color-command");
+    style.removeProperty("--color-command-fg");
+  }
+}

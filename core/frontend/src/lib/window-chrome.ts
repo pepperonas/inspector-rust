@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { applyTheme, normaliseTheme } from "./theme";
+import { applyHighlightColors, applyTheme, normaliseTheme, type HighlightColorPrefs } from "./theme";
 
 /**
  * Normal macOS windows with a title bar (not the popup, not the transparent
@@ -30,6 +30,11 @@ function syncTheme(): void {
   invoke<string>("get_theme_preference")
     .then((t) => applyTheme(normaliseTheme(t)))
     .catch(() => {});
+  invoke<HighlightColorPrefs>("get_highlight_colors")
+    .then((c) => {
+      if (c && typeof c === "object") applyHighlightColors(c);
+    })
+    .catch(() => {});
 }
 
 /**
@@ -41,6 +46,33 @@ function syncTheme(): void {
 export function initWindowChrome(label: string): void {
   if (!isOpaqueWindow(label)) return;
   document.documentElement.classList.add("ir-opaque-window");
+  syncTheme();
+  window.addEventListener("focus", syncTheme);
+}
+
+/** Transparent auxiliary overlays that render themed UI (`var(--color-*)`)
+ *  but must NEVER receive `ir-opaque-window` (whose `color-scheme` turns the
+ *  transparent window canvas opaque in WKWebView). Syncs `data-theme` on
+ *  mount and focus so forced Light / Dark / Apple Dark reach them too. */
+const THEMED_OVERLAYS: readonly string[] = [
+  "status-toast",
+  "alarm-overlay",
+  "brightness-overlay",
+  "screenshot-preview",
+  "window-palette",
+  "record-hud",
+  "record-bar",
+  "record-notes",
+];
+
+export function initOverlayTheme(label: string): void {
+  if (
+    !THEMED_OVERLAYS.includes(label) &&
+    !label.startsWith("dictation-overlay-") &&
+    !label.startsWith("transcribe-ticker-")
+  ) {
+    return;
+  }
   syncTheme();
   window.addEventListener("focus", syncTheme);
 }

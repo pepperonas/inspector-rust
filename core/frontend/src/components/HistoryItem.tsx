@@ -245,7 +245,7 @@ export const HistoryItem = memo(function HistoryItem({
         "shrink-0 rounded px-1 py-0.5 text-[10px] font-medium uppercase tracking-wide " +
         (selected
           ? "bg-white/20 text-white/90"
-          : "bg-rose-500/15 text-rose-500")
+          : "bg-command/15 text-command")
       }
     >
       cmd
@@ -256,7 +256,7 @@ export const HistoryItem = memo(function HistoryItem({
         "shrink-0 rounded px-1 py-0.5 text-[10px] font-medium uppercase tracking-wide " +
         (selected
           ? "bg-white/20 text-white/90"
-          : "bg-rose-500/15 text-rose-500")
+          : "bg-command/15 text-command")
       }
     >
       {t("list.tag.hint")}
@@ -315,7 +315,7 @@ export const HistoryItem = memo(function HistoryItem({
         "shrink-0 rounded px-1 py-0.5 text-[10px] font-medium uppercase tracking-wide " +
         (selected
           ? "bg-white/20 text-white/90"
-          : "bg-rose-500/15 text-rose-500")
+          : "bg-command/15 text-command")
       }
       title={t("list.meme.title")}
     >
@@ -327,7 +327,7 @@ export const HistoryItem = memo(function HistoryItem({
         "shrink-0 rounded px-1 py-0.5 text-[10px] font-medium uppercase tracking-wide " +
         (selected
           ? "bg-white/20 text-white/90"
-          : "bg-rose-500/15 text-rose-500")
+          : "bg-command/15 text-command")
       }
       title={t("list.clown.title", { name: entry.data.name })}
     >
@@ -339,7 +339,7 @@ export const HistoryItem = memo(function HistoryItem({
         "shrink-0 rounded px-1 py-0.5 text-[10px] font-medium uppercase tracking-wide " +
         (selected
           ? "bg-white/20 text-white/90"
-          : "bg-rose-500/15 text-rose-500")
+          : "bg-command/15 text-command")
       }
       title={t("list.bruno.title")}
     >
@@ -373,7 +373,7 @@ export const HistoryItem = memo(function HistoryItem({
     <span
       className={
         "shrink-0 rounded px-1 py-0.5 text-[10px] font-medium uppercase tracking-wide " +
-        (selected ? "bg-white/20 text-white/90" : "bg-rose-500/15 text-rose-500")
+        (selected ? "bg-white/20 text-[var(--color-command-fg)]/90" : "bg-command/15 text-command")
       }
     >
       {t("list.tag.auto")}
@@ -384,7 +384,7 @@ export const HistoryItem = memo(function HistoryItem({
         "shrink-0 rounded px-1 py-0.5 text-[10px] font-medium uppercase tracking-wide " +
         (selected
           ? "bg-white/20 text-white/90"
-          : "bg-rose-500/15 text-rose-500")
+          : "bg-command/15 text-command")
       }
       title={t("list.pwgen.title")}
     >
@@ -396,7 +396,7 @@ export const HistoryItem = memo(function HistoryItem({
         "shrink-0 rounded px-1 py-0.5 text-[10px] font-medium uppercase tracking-wide " +
         (selected
           ? "bg-white/20 text-white/90"
-          : "bg-rose-500/15 text-rose-500")
+          : "bg-command/15 text-command")
       }
       title={t("list.bpm.title")}
     >
@@ -408,7 +408,7 @@ export const HistoryItem = memo(function HistoryItem({
         "shrink-0 rounded px-1 py-0.5 text-[10px] font-medium uppercase tracking-wide " +
         (selected
           ? "bg-white/20 text-white/90"
-          : "bg-rose-500/15 text-rose-500")
+          : "bg-command/15 text-command")
       }
       title={t("list.equalizer.title")}
     >
@@ -420,7 +420,7 @@ export const HistoryItem = memo(function HistoryItem({
         "shrink-0 rounded px-1 py-0.5 text-[10px] font-medium uppercase tracking-wide " +
         (selected
           ? "bg-white/20 text-white/90"
-          : "bg-rose-500/15 text-rose-500")
+          : "bg-command/15 text-command")
       }
       title={t("list.totp_manage.title")}
     >
@@ -432,7 +432,7 @@ export const HistoryItem = memo(function HistoryItem({
         "shrink-0 rounded px-1 py-0.5 text-[10px] font-medium uppercase tracking-wide " +
         (selected
           ? "bg-white/20 text-white/90"
-          : "bg-rose-500/15 text-rose-500")
+          : "bg-command/15 text-command")
       }
       title={t("list.totp.title")}
     >
@@ -501,8 +501,8 @@ export const HistoryItem = memo(function HistoryItem({
         // doesn't wash over the indicator.
         (isCustomCommand
           ? selected
-            ? "text-white"
-            : "bg-rose-500/10 hover:bg-rose-500/20"
+            ? "text-[var(--color-command-fg)]"
+            : "bg-command/10 hover:bg-command/20"
           : selected
             ? "text-[var(--color-accent-fg)]"
             : isNotedClip
@@ -520,9 +520,11 @@ export const HistoryItem = memo(function HistoryItem({
           // doesn't replay it).
           (isCustomCommand && selected ? "md3-cmd-icon " : "") +
           (selected
-            ? "text-white/80"
+            ? isCustomCommand
+              ? "text-[var(--color-command-fg)]/80"
+              : "text-[var(--color-accent-fg)]/80"
             : isCustomCommand
-              ? "text-rose-500"
+              ? "text-command"
               : "text-[var(--color-muted)]")
         }
       >
@@ -602,7 +604,7 @@ export const HistoryItem = memo(function HistoryItem({
               {entry.data.fix && (
                 // Typo correction: the typed word struck through → the fix.
                 <span className={selected ? "text-white/60" : "text-[var(--color-muted)]"}>
-                  <span className="line-through decoration-rose-500/70">{entry.data.fix}</span>
+                  <span className="line-through decoration-command/70">{entry.data.fix}</span>
                   {" → "}
                 </span>
               )}

@@ -156,6 +156,7 @@ import {
   setAlarmStyle,
   type AlarmStyle,
   getThemePreference,
+  getHighlightColors,
   getClipboardPrivacy,
   setClipboardPrivacy,
   type ClipboardPrivacy,
@@ -181,6 +182,7 @@ import {
   setSuppressHide,
   setAnimationStage,
   setThemePreference,
+  setHighlightColors,
   setWindowSizePreference,
   type AutoExpandConfig,
   type CleanerCategory,
@@ -239,7 +241,16 @@ import {
 import type { FakerDefaults } from "../lib/faker";
 import type { FigletDefaults, FigletAlign, FigletComment, FigletFontMeta } from "../lib/figlet";
 import type { SecDefaults } from "../lib/sec";
-import { applyThemeAnimated, normaliseTheme, type ThemePreference } from "../lib/theme";
+import {
+  ACCENT_PRESETS,
+  COMMAND_PRESETS,
+  applyHighlightColors,
+  applyThemeAnimated,
+  normaliseHexColor,
+  normaliseTheme,
+  type HighlightColorPrefs,
+  type ThemePreference,
+} from "../lib/theme";
 import {
   normaliseAnimationStage,
   stageLabel,
@@ -747,11 +758,46 @@ export function SettingsPanel({ onBackupImported, jumpTo }: Props = {}) {
   // and re-applies on change.
   const [theme, setTheme] = useState<ThemePreference | null>(null);
   const [themeBusy, setThemeBusy] = useState(false);
+  const [highlightColors, setHighlightColorsState] = useState<HighlightColorPrefs>({
+    accent: "",
+    command: "",
+  });
+  const highlightSaveTimerRef = useRef<number | null>(null);
   useEffect(() => {
     getThemePreference()
       .then((t) => setTheme(normaliseTheme(t)))
       .catch(() => setTheme("system"));
+    getHighlightColors()
+      .then((c) =>
+        setHighlightColorsState({
+          accent: normaliseHexColor(c.accent),
+          command: normaliseHexColor(c.command),
+        }),
+      )
+      .catch(() => undefined);
+    return () => {
+      if (highlightSaveTimerRef.current !== null) {
+        window.clearTimeout(highlightSaveTimerRef.current);
+      }
+    };
   }, []);
+  const updateHighlightColor = (kind: "accent" | "command", raw: string, immediate = true) => {
+    const clean = normaliseHexColor(raw);
+    const next: HighlightColorPrefs = { ...highlightColors, [kind]: clean };
+    setHighlightColorsState(next);
+    applyHighlightColors(next);
+    if (highlightSaveTimerRef.current !== null) {
+      window.clearTimeout(highlightSaveTimerRef.current);
+      highlightSaveTimerRef.current = null;
+    }
+    const persist = () => {
+      void setHighlightColors(next.accent, next.command).catch((e) =>
+        console.error("highlight colors persist failed", e),
+      );
+    };
+    if (immediate) persist();
+    else highlightSaveTimerRef.current = window.setTimeout(persist, 120);
+  };
   const changeTheme = async (next: ThemePreference) => {
     // Apply instantly for a snappy feel, then persist. If the persist
     // fails we keep the applied theme — it's purely cosmetic and the
@@ -2469,6 +2515,103 @@ export function SettingsPanel({ onBackupImported, jumpTo }: Props = {}) {
                   : theme === "apple-dark"
                     ? t("set.appearance.forced_apple_dark")
                     : t(theme === "light" ? "set.appearance.forced_light" : "set.appearance.forced_dark")}
+            </p>
+
+            <Row label={t("set.appearance.accent_color")}>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {ACCENT_PRESETS.map((hex) => {
+                  const selected = highlightColors.accent === hex;
+                  return (
+                    <button
+                      key={hex}
+                      type="button"
+                      title={hex}
+                      aria-label={hex}
+                      aria-pressed={selected}
+                      onClick={() => updateHighlightColor("accent", hex, true)}
+                      className={
+                        "h-5 w-5 rounded-full border transition-transform hover:scale-110 " +
+                        (selected
+                          ? "scale-110 border-[var(--color-fg)] ring-2 ring-[var(--color-accent)]/40"
+                          : "border-black/20")
+                      }
+                      style={{ backgroundColor: hex }}
+                    />
+                  );
+                })}
+                <label
+                  title={t("set.appearance.custom_color")}
+                  className="relative flex h-5 w-6 cursor-pointer items-center justify-center overflow-hidden rounded border border-[var(--color-border)] bg-[var(--color-surface)] text-[10px] font-mono text-[var(--color-muted)] hover:border-[var(--color-accent)]"
+                >
+                  <input
+                    type="color"
+                    aria-label={t("set.appearance.accent_color")}
+                    value={highlightColors.accent || (theme === "apple-dark" ? "#0a84ff" : "#6366f1")}
+                    onChange={(e) => updateHighlightColor("accent", e.target.value, false)}
+                    className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                  />
+                  <span>#</span>
+                </label>
+                {highlightColors.accent && (
+                  <button
+                    type="button"
+                    onClick={() => updateHighlightColor("accent", "", true)}
+                    className="rounded border border-[var(--color-border)] px-1.5 py-0.5 text-[10px] text-[var(--color-muted)] hover:border-[var(--color-accent)] hover:text-[var(--color-fg)]"
+                  >
+                    {t("set.appearance.color_reset")}
+                  </button>
+                )}
+              </div>
+            </Row>
+
+            <Row label={t("set.appearance.command_color")}>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {COMMAND_PRESETS.map((hex) => {
+                  const selected = highlightColors.command === hex;
+                  return (
+                    <button
+                      key={hex}
+                      type="button"
+                      title={hex}
+                      aria-label={hex}
+                      aria-pressed={selected}
+                      onClick={() => updateHighlightColor("command", hex, true)}
+                      className={
+                        "h-5 w-5 rounded-full border transition-transform hover:scale-110 " +
+                        (selected
+                          ? "scale-110 border-[var(--color-fg)] ring-2 ring-[var(--color-command)]/40"
+                          : "border-black/20")
+                      }
+                      style={{ backgroundColor: hex }}
+                    />
+                  );
+                })}
+                <label
+                  title={t("set.appearance.custom_color")}
+                  className="relative flex h-5 w-6 cursor-pointer items-center justify-center overflow-hidden rounded border border-[var(--color-border)] bg-[var(--color-surface)] text-[10px] font-mono text-[var(--color-muted)] hover:border-[var(--color-command)]"
+                >
+                  <input
+                    type="color"
+                    aria-label={t("set.appearance.command_color")}
+                    value={highlightColors.command || (theme === "apple-dark" ? "#ff375f" : "#f43f5e")}
+                    onChange={(e) => updateHighlightColor("command", e.target.value, false)}
+                    className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                  />
+                  <span>#</span>
+                </label>
+                {highlightColors.command && (
+                  <button
+                    type="button"
+                    onClick={() => updateHighlightColor("command", "", true)}
+                    className="rounded border border-[var(--color-border)] px-1.5 py-0.5 text-[10px] text-[var(--color-muted)] hover:border-[var(--color-command)] hover:text-[var(--color-fg)]"
+                  >
+                    {t("set.appearance.color_reset")}
+                  </button>
+                )}
+              </div>
+            </Row>
+            <p className="mt-1.5 text-[11px] leading-snug text-[var(--color-muted)]">
+              {t("set.appearance.colors_help")}
             </p>
 
             <Row label={t("set.appearance.animations")}>

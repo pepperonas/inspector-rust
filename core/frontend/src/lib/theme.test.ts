@@ -1,9 +1,19 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { applyTheme, applyThemeAnimated, normaliseTheme, themeLabel, THEME_SWITCH_MS } from "./theme";
+import {
+  applyHighlightColors,
+  applyTheme,
+  applyThemeAnimated,
+  contrastTextColor,
+  normaliseHexColor,
+  normaliseTheme,
+  themeLabel,
+  THEME_SWITCH_MS,
+} from "./theme";
 
 afterEach(() => {
-  // Reset the attribute so tests don't leak into each other.
+  // Reset the attribute and inline overrides so tests don't leak into each other.
   document.documentElement.removeAttribute("data-theme");
+  applyHighlightColors({ accent: "", command: "" });
 });
 
 describe("normaliseTheme", () => {
@@ -109,5 +119,37 @@ describe("applyThemeAnimated (Etappe 6)", () => {
       vi.useRealTimers();
       document.documentElement.classList.remove("theme-switching");
     }
+  });
+});
+
+describe("highlight colour overrides", () => {
+  it("normalises valid #rrggbb values and collapses everything else to empty", () => {
+    expect(normaliseHexColor("#0A84FF")).toBe("#0a84ff");
+    expect(normaliseHexColor(" #f43f5e ")).toBe("#f43f5e");
+    expect(normaliseHexColor("")).toBe("");
+    expect(normaliseHexColor("#fff")).toBe("");
+    expect(normaliseHexColor("0a84ff")).toBe("");
+    expect(normaliseHexColor("red")).toBe("");
+  });
+
+  it("picks dark text on bright colours and white text on dark/saturated colours", () => {
+    expect(contrastTextColor("#ffea00")).toBe("#111111");
+    expect(contrastTextColor("#32d2d8")).toBe("#111111");
+    expect(contrastTextColor("#0a84ff")).toBe("#ffffff");
+    expect(contrastTextColor("#6366f1")).toBe("#ffffff");
+    expect(contrastTextColor("#1c1c1e")).toBe("#ffffff");
+  });
+
+  it("writes and clears --color-accent / --color-command inline CSS vars", () => {
+    applyHighlightColors({ accent: "#30d158", command: "#ff9f0a" });
+    const s = document.documentElement.style;
+    expect(s.getPropertyValue("--color-accent")).toBe("#30d158");
+    expect(s.getPropertyValue("--color-accent-fg")).toBe("#111111");
+    expect(s.getPropertyValue("--color-command")).toBe("#ff9f0a");
+    expect(s.getPropertyValue("--color-command-fg")).toBe("#111111");
+
+    applyHighlightColors({ accent: "", command: "" });
+    expect(s.getPropertyValue("--color-accent")).toBe("");
+    expect(s.getPropertyValue("--color-command")).toBe("");
   });
 });

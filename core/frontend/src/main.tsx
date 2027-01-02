@@ -4,7 +4,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import "./styles.css";
 import { initMotion } from "./lib/motion-stage";
 import { initI18n } from "./lib/i18n";
-import { initWindowChrome } from "./lib/window-chrome";
+import { initOverlayTheme, initWindowChrome } from "./lib/window-chrome";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { DelayedFallback } from "./components/DelayedFallback";
 
@@ -100,6 +100,7 @@ const AlarmOverlay = React.lazy(() =>
 
 const label = getCurrentWebviewWindow().label;
 initWindowChrome(label);
+initOverlayTheme(label);
 
 function Mount() {
   if (label === "screenshot-preview") return <ScreenshotPreview />;

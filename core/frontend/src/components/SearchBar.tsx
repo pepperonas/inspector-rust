@@ -57,13 +57,13 @@ export const SearchBar = forwardRef<HTMLInputElement, Props>(
           "md3-focus-halo relative flex h-14 items-center gap-3 border-b pl-4 pr-[var(--tab-reserve,260px)] transition-colors duration-200 " +
           // Calculator/converter active → highlight the input like a command
           // (reddish accent + bar tint), so it's visually obvious you're computing.
-          (calcMode ? "border-rose-500/60 bg-rose-500/5" : "border-[var(--color-border)]")
+          (calcMode ? "border-command/60 bg-command/5" : "border-[var(--color-border)]")
         }
       >
         {calcMode ? (
           // `key` remounts on calc-activation so the spring icon-pop replays once
           // (not on every keystroke — calcMode stays true while typing).
-          <Calculator key="calc-icon" size={18} className="md3-cmd-icon text-rose-500" />
+          <Calculator key="calc-icon" size={18} className="md3-cmd-icon text-command" />
         ) : (
           <ChevronRight size={18} className="text-[var(--color-muted)]" />
         )}
@@ -114,7 +114,7 @@ export const SearchBar = forwardRef<HTMLInputElement, Props>(
           }}
           className={
             "relative w-full min-w-0 bg-transparent text-[15px] outline-none placeholder:text-[var(--color-muted)] " +
-            (calcMode ? "caret-rose-500" : "")
+            (calcMode ? "caret-command" : "")
           }
         />
         </div>

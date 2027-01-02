@@ -4,6 +4,19 @@ All notable changes to Inspector Rust are documented here.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] — 2027-01-02
+
+### Added
+- **Custom highlight colours** (`Settings → Appearance`): pick any primary highlight colour (selection bar, active tabs, buttons, caret) and any command highlight colour (search-bar commands, badges, calculator mode) from 8 curated presets or the native colour picker, with automatic WCAG luminance foreground contrast (`#ffffff` / `#111111`) and one-click reset to the active theme default. Synced across all windows and overlays.
+- **Draggable collapsed overlay nub**: grab and drag the minimised popup pill (≥ 4 px movement) to move it anywhere on screen; a regular click expands the overlay as before.
+
+### Changed
+- **Apple Dark theme polish**: switched to opaque macOS dark charcoal (`#1c1c1e` / `#2c2c2e`) without unblurred bleed-through, removed harsh focus chrome on the search header, and aligned corner radius with the native macOS window shadow.
+
+### Fixed
+- Scoped global `:focus-visible` outlines to interactive controls so borderless search inputs and textareas never show a hard rectangular focus box.
+- Mapped Tailwind's `dark:` variant to Inspector Rust's `data-theme` (`dark`, `apple-dark`, and OS-following `system`), moved popup `color-scheme` onto `.app-shell` (eliminating dark margin bleed on transparent WKWebView windows), synced theme & highlight colours to auxiliary overlay windows (`StatusToast`, `AlarmOverlay`, `BrightnessOverlay`, `WindowPalette`, `Record*`, `Dictation*`), and made the HTML preview iframe's `color-scheme` follow the active theme.
+
 ## [1.1.0] — 2027-01-02
 
 ### Added

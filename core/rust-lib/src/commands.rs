@@ -2081,6 +2081,60 @@ pub fn status_toast_release_focus(app: AppHandle) {
 // ── Appearance / theme ────────────────────────────────────────────────
 
 const KEY_THEME: &str = "appearance.theme";
+const KEY_ACCENT_COLOR: &str = "appearance.accent_color";
+const KEY_COMMAND_COLOR: &str = "appearance.command_color";
+
+/// Normalise an arbitrary hex colour string: `""` means "use the active
+/// theme's default", otherwise `#rrggbb` (6 lowercase ASCII hex digits).
+/// Anything else collapses to `""` on read or is rejected on write.
+fn normalise_hex_color(s: &str) -> String {
+    let trimmed = s.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let bytes = trimmed.as_bytes();
+    if bytes.len() == 7
+        && bytes[0] == b'#'
+        && bytes[1..].iter().all(|b| b.is_ascii_hexdigit())
+    {
+        return trimmed.to_ascii_lowercase();
+    }
+    String::new()
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct HighlightColors {
+    pub accent: String,
+    pub command: String,
+}
+
+#[tauri::command]
+pub fn get_highlight_colors(db: State<'_, DbHandle>) -> Result<HighlightColors, String> {
+    let accent_raw = settings::get_or(&db, KEY_ACCENT_COLOR, "").map_err(map_err)?;
+    let command_raw = settings::get_or(&db, KEY_COMMAND_COLOR, "").map_err(map_err)?;
+    Ok(HighlightColors {
+        accent: normalise_hex_color(&accent_raw),
+        command: normalise_hex_color(&command_raw),
+    })
+}
+
+#[tauri::command]
+pub fn set_highlight_colors(
+    db: State<'_, DbHandle>,
+    accent: String,
+    command: String,
+) -> Result<(), String> {
+    let accent_norm = normalise_hex_color(&accent);
+    if !accent.trim().is_empty() && accent_norm.is_empty() {
+        return Err(format!("invalid accent colour {accent:?} — expected #rrggbb or empty"));
+    }
+    let command_norm = normalise_hex_color(&command);
+    if !command.trim().is_empty() && command_norm.is_empty() {
+        return Err(format!("invalid command colour {command:?} — expected #rrggbb or empty"));
+    }
+    settings::set(&db, KEY_ACCENT_COLOR, &accent_norm).map_err(map_err)?;
+    settings::set(&db, KEY_COMMAND_COLOR, &command_norm).map_err(map_err)
+}
 
 /// Normalise an arbitrary stored / incoming theme string to one of the
 /// three valid values. Anything unrecognised collapses to `"system"`
@@ -6466,7 +6520,19 @@ pub fn strip_vowels(s: &str) -> String {
 
 #[cfg(test)]
 mod theme_tests {
-    use super::normalise_theme;
+    use super::{normalise_hex_color, normalise_theme};
+
+    #[test]
+    fn normalises_highlight_hex_colors() {
+        assert_eq!(normalise_hex_color(""), "");
+        assert_eq!(normalise_hex_color("   "), "");
+        assert_eq!(normalise_hex_color("#0A84FF"), "#0a84ff");
+        assert_eq!(normalise_hex_color(" #f43f5e "), "#f43f5e");
+        assert_eq!(normalise_hex_color("0a84ff"), "");
+        assert_eq!(normalise_hex_color("#fff"), "");
+        assert_eq!(normalise_hex_color("#gggggg"), "");
+        assert_eq!(normalise_hex_color("red; background:url(x)"), "");
+    }
 
     #[test]
     fn passes_through_the_valid_themes() {

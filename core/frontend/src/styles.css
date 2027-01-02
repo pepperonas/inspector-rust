@@ -1,5 +1,19 @@
 @import "tailwindcss";
 
+/* Map Tailwind's `dark:` variant to Inspector Rust's explicit `data-theme`
+   attribute (both `dark` and `apple-dark`) plus the OS fallback in `system`
+   mode, so `dark:*` utilities never disagree with a forced app theme. */
+@custom-variant dark {
+  &:where([data-theme="dark"], [data-theme="dark"] *, [data-theme="apple-dark"], [data-theme="apple-dark"] *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where([data-theme="system"], [data-theme="system"] *, :root:not([data-theme]), :root:not([data-theme]) *) {
+      @slot;
+    }
+  }
+}
+
 /*
  * Theming model
  * =============
@@ -32,6 +46,8 @@
   --color-fg: #f2f3f5;
   --color-accent: #6366f1;
   --color-accent-fg: #ffffff;
+  --color-command: #f43f5e;
+  --color-command-fg: #ffffff;
 
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
     Helvetica, Arial, sans-serif;
@@ -65,6 +81,8 @@
   --color-fg: #18181b;
   --color-accent: #6366f1;
   --color-accent-fg: #ffffff;
+  --color-command: #f43f5e;
+  --color-command-fg: #ffffff;
 }
 
 /* Explicit dark override — same values as the @theme default, but a
@@ -79,45 +97,49 @@
   --color-fg: #f2f3f5;
   --color-accent: #6366f1;
   --color-accent-fg: #ffffff;
+  --color-command: #f43f5e;
+  --color-command-fg: #ffffff;
 }
 
 /* ── Apple Dark palette (seamless macOS integration) ────────────────
-   Derived from pepperonas/awesome-design-md (design-md/apple/DESIGN.md):
-   neutral Apple charcoal (#1d1d1f) & graphite tiles (#272729), crisp
-   off-white ink (#f5f5f7), single Apple System Blue accent (#0071e3 /
-   #2997ff on dark), SF Pro / SF Mono typography, and translucent
-   frosted-glass window chrome matching native macOS HUD / Spotlight. */
+   Derived from pepperonas/awesome-design-md (design-md/apple/DESIGN.md)
+   tuned for native macOS dark windows: opaque Apple charcoal (#1c1c1e)
+   and elevated graphite surfaces (#2c2c2e) — no unblurred bleed-through —
+   crisp off-white ink (#f5f5f7), whisper-soft hairlines, macOS Dark
+   System Blue (#0a84ff) accent, and native SF Pro / SF Mono typography.
+   Zero decorative focus chrome on the search header (Apple rule: UI
+   chrome recedes so content leads). */
 :root[data-theme="apple-dark"] {
-  --color-bg: #1d1d1f;
-  --color-surface: #272729;
-  --color-border: rgba(255, 255, 255, 0.11);
+  --color-bg: #1c1c1e;
+  --color-surface: #2c2c2e;
+  --color-border: rgba(255, 255, 255, 0.09);
   --color-muted: #98989d;
   --color-fg: #f5f5f7;
-  --color-accent: #0071e3;
+  --color-accent: #0a84ff;
   --color-accent-fg: #ffffff;
+  --color-command: #ff375f;
+  --color-command-fg: #ffffff;
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
     system-ui, sans-serif;
   --font-mono: "SF Mono", ui-monospace, Menlo, "JetBrains Mono", monospace;
-  color-scheme: dark;
 }
 :root[data-theme="apple-dark"] body {
   letter-spacing: -0.011em;
 }
 :root[data-theme="apple-dark"] .app-shell {
-  background: rgba(29, 29, 31, 0.82);
-  backdrop-filter: saturate(180%) blur(30px);
-  -webkit-backdrop-filter: saturate(180%) blur(30px);
-  border-radius: 16px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #1c1c1e;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
   box-shadow:
-    inset 0 0.5px 0 rgba(255, 255, 255, 0.2),
-    0 24px 56px rgba(0, 0, 0, 0.55),
-    0 0 0 0.5px rgba(0, 0, 0, 0.55);
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.14),
+    0 20px 44px rgba(0, 0, 0, 0.48);
 }
 :root[data-theme="apple-dark"] .md3-focus-halo:focus-within {
-  box-shadow:
-    0 0 0 2px rgba(41, 151, 255, 0.5),
-    0 0 0 4px rgba(0, 113, 227, 0.18);
+  box-shadow: none;
+  border-bottom-color: rgba(255, 255, 255, 0.14);
+}
+:root[data-theme="apple-dark"] input[data-main-search] {
+  caret-color: var(--color-accent);
 }
 :root[data-theme="apple-dark"] ::-webkit-scrollbar {
   width: 6px;
@@ -549,10 +571,16 @@ html.ir-opaque-window ::-webkit-scrollbar-corner {
   background: transparent;
 }
 
-/* Keyboard accessibility: visible focus ring across buttons, tabs, inputs. */
-:focus-visible {
+/* Keyboard accessibility: visible focus ring across interactive controls.
+   Inputs/textareas manage their own focus affordance (border/caret) and must
+   not get a harsh box outline around borderless search inputs. */
+:where(button, a, summary, select, [role="tab"], [role="radio"], [role="option"], [tabindex]):focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
+}
+input:focus-visible,
+textarea:focus-visible {
+  outline: none;
 }
 
 /* scrollbar */
@@ -588,9 +616,22 @@ html.crt-anim ::-webkit-scrollbar-thumb:hover {
   border-radius: 12px;
   overflow: hidden;
   box-shadow: 0 20px 40px rgba(0, 0, 0, 0.35);
+  /* Native form controls (<select>, checkboxes) inside the popup follow the
+     app theme — placed on `.app-shell`, NEVER on `:root`, so WKWebView keeps
+     the transparent window margin outside the shell completely invisible. */
+  color-scheme: dark;
   /* The CRT power-on/off (playCrtOn/playCrtOff) scales the shell about its
      centre into a scanline — pin the origin so it can't drift. */
   transform-origin: center center;
+}
+:root[data-theme="light"] .app-shell {
+  color-scheme: light;
+}
+@media (prefers-color-scheme: light) {
+  :root[data-theme="system"] .app-shell,
+  :root:not([data-theme]) .app-shell {
+    color-scheme: light;
+  }
 }
 
 .fade-in {
@@ -849,14 +890,14 @@ html.crt-anim ::-webkit-scrollbar-thumb:hover {
 .md3-settings-cascade > *:nth-child(9)  { animation-delay: 280ms; }
 .md3-settings-cascade > *:nth-child(n+10) { animation-delay: 300ms; }
 
-/* 5 — search-field focus halo: a soft accent glow eases in on focus. */
+/* 5 — search-field focus halo: a subtle bottom accent hairline eases in on
+   focus (never a clipped full-perimeter box-shadow against `.app-shell`). */
 .md3-focus-halo {
-  transition: box-shadow 220ms var(--md3-standard, ease-out);
+  transition: border-color 180ms var(--md3-standard, ease-out), box-shadow 180ms var(--md3-standard, ease-out);
 }
 .md3-focus-halo:focus-within {
-  box-shadow:
-    0 0 0 1.5px color-mix(in srgb, var(--color-accent) 55%, transparent),
-    0 0 16px 1px color-mix(in srgb, var(--color-accent) 22%, transparent);
+  border-bottom-color: color-mix(in srgb, var(--color-accent) 55%, var(--color-border));
+  box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--color-accent) 35%, transparent);
 }
 
 /* 6 — empty-state icons/text float gently (calm, 3.4 s loop). */

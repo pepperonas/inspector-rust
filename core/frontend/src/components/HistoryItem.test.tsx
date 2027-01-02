@@ -119,7 +119,7 @@ function renderRow(entry: ListEntry, selected = false) {
   return container.firstElementChild as HTMLElement;
 }
 
-const isRose = (el: HTMLElement) => /\brose-/.test(el.className);
+const isCommandHighlight = (el: HTMLElement) => /\b(?:bg|text)-command\b/.test(el.className);
 
 afterEach(cleanup);
 // NB: block body — an expression body would RETURN the mock, and vitest treats
@@ -135,33 +135,33 @@ describe("HistoryItem — the custom-command accent invariant", () => {
   // rather than paste a clip / launch an app." A kind silently dropping out of
   // `isCustomCommand` is a real (and easily unnoticed) regression.
   for (const [kind, entry] of Object.entries(KEYWORD_COMMAND_ROWS)) {
-    it(`renders "${kind}" with the rose command accent`, () => {
-      expect(isRose(renderRow(entry))).toBe(true);
+    it(`renders "${kind}" with the command highlight`, () => {
+      expect(isCommandHighlight(renderRow(entry))).toBe(true);
     });
 
-    it(`"${kind}" selected: white text, NO own fill (the indicator paints it)`, () => {
+    it(`"${kind}" selected: command fg text, NO own fill (the indicator paints it)`, () => {
       // Since the sliding selection indicator (HistoryList, animation layer
-      // Etappe 2) the solid rose fill lives on ONE element behind the rows —
+      // Etappe 2) the solid command fill lives on ONE element behind the rows —
       // a selected row painting its own background would wash over the
       // indicator and re-introduce per-row style churn on every keystroke.
       const row = renderRow(entry, true);
-      expect(row.className).toContain("text-white");
-      expect(row.className).not.toContain("bg-rose-600");
+      expect(row.className).toContain("text-[var(--color-command-fg)]");
+      expect(row.className).not.toContain("bg-[var(--color-command)]");
       expect(row.className).not.toContain("bg-[var(--color-accent)]");
     });
   }
 
   for (const [kind, entry] of Object.entries(NEUTRAL_ROWS)) {
     it(`keeps "${kind}" on the neutral accent`, () => {
-      expect(isRose(renderRow(entry))).toBe(false);
+      expect(isCommandHighlight(renderRow(entry))).toBe(false);
     });
   }
 
-  it("uses the neutral accent text — not rose — for a SELECTED clip", () => {
+  it("uses the neutral accent text — not command highlight — for a SELECTED clip", () => {
     const row = renderRow(NEUTRAL_ROWS.clip, true);
     expect(row.className).toContain("text-[var(--color-accent-fg)]");
     expect(row.className).not.toContain("bg-[var(--color-accent)]"); // fill = indicator's job
-    expect(row.className).not.toContain("bg-rose-600");
+    expect(row.className).not.toContain("bg-[var(--color-command)]");
   });
 
   it("gives command rows the entrance animation, and clips none", () => {
@@ -170,7 +170,7 @@ describe("HistoryItem — the custom-command accent invariant", () => {
     // Colour swatch rows appear while typing too (Etappe 4): they share the
     // enter fade but stay on the neutral accent (not a keyword command).
     expect(renderRow(NEUTRAL_ROWS.color).className).toContain("md3-cmd-enter");
-    expect(isRose(renderRow(NEUTRAL_ROWS.color))).toBe(false);
+    expect(isCommandHighlight(renderRow(NEUTRAL_ROWS.color))).toBe(false);
   });
 
   it("keeps the destructive kill row on the more alarming red-500 chip", () => {

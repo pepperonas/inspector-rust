@@ -324,7 +324,7 @@ export const HistoryList = memo(function HistoryList({
               className={
                 "pointer-events-none absolute inset-x-0 top-0 h-(--row-h) translate-y-(--indicator-y) " +
                 (isCustomCommandEntry(selectedEntry)
-                  ? "bg-rose-600 "
+                  ? "bg-[var(--color-command)] "
                   : "bg-[var(--color-accent)] ") +
                 "transition-transform ease-sharp motion-reduce:duration-0 " +
                 (indicatorInstant ? "duration-0" : "duration-(--duration-fast)")

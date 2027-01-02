@@ -380,8 +380,15 @@ export function PreviewPanel({
     const muted = v("--color-muted", "#9a9fac");
     const accent = v("--color-accent", "#6366f1");
     const border = v("--color-border", "#2b2e38");
+    const dt = document.documentElement.getAttribute("data-theme");
+    const isLight =
+      dt === "light" ||
+      ((dt === "system" || !dt) &&
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-color-scheme: light)").matches);
+    const scheme = isLight ? "light" : "dark";
     return `<!doctype html><html><head><meta charset="utf-8"><style>
-      :root { color-scheme: dark; }
+      :root { color-scheme: ${scheme}; }
       html, body {
         margin: 0;
         padding: 12px;
@@ -442,7 +449,7 @@ export function PreviewPanel({
     return (
       <div className="flex h-full flex-col gap-3 p-4">
         <div className="flex items-center gap-2 text-[11px] uppercase tracking-wide text-[var(--color-muted)]">
-          <GitBranch size={12} className="text-rose-500" />
+          <GitBranch size={12} className="text-command" />
           <span>{t("preview.repo.title")}</span>
         </div>
         <p className="text-[15px] font-medium">{entry.data.owner}/{entry.data.repo}</p>
@@ -458,7 +465,7 @@ export function PreviewPanel({
     return (
       <div className="flex h-full flex-col p-4">
         <div className="mb-3 flex items-center gap-2 text-[11px] uppercase tracking-wide text-[var(--color-muted)]">
-          <Download size={12} className="text-rose-500" />
+          <Download size={12} className="text-command" />
           <span>{t("preview.social.title", { platform: platformLabel(entry.data.platform) })}</span>
         </div>
         <div className="break-all rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-3 font-[var(--font-mono)] text-[11px] text-[var(--color-muted)]">

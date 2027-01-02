@@ -1,4 +1,4 @@
-import { activeTranscription, appVersion, revealPath, setAudioOutput, setBoomConfig } from "./lib/ipc";
+import { activeTranscription, appVersion, getHighlightColors, revealPath, setAudioOutput, setBoomConfig } from "./lib/ipc";
 import { clipRow, Lru } from "./lib/stable";
 import { resumeQuery } from "./lib/meeting";
 import { useAudioRoute } from "./hooks/useAudioRoute";
@@ -11,14 +11,14 @@ import type { ArgOption, ArgUsage } from "./lib/arg-complete";
 import type { CompletionHint } from "./components/SearchBar";
 import { commandLabel as spotifyLabel, parseSpotifyArg } from "./lib/spotify";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, GripVertical } from "lucide-react";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { LogicalSize } from "@tauri-apps/api/dpi";
 
-// Collapsed popup nub — extremely minimised in x AND y (just the chevron), so
-// the overlay stays reachable while occupying almost no screen.
-const POPUP_NUB_W = 48;
-const POPUP_NUB_H = 36;
+// Collapsed popup nub — compact grip + chevron pill so the overlay stays
+// reachable and draggable while occupying almost no screen.
+const POPUP_NUB_W = 64;
+const POPUP_NUB_H = 38;
 // PERFORMANCE-PLAN A4 (v0.166.0): every preview panel, tab panel, game and
 // full-shell takeover below is `lazy` — the popup used to parse + JIT a single
 // ~950 KB chunk at launch for surfaces most opens never touch. Only the
@@ -335,7 +335,7 @@ import {
 } from "./lib/resize";
 import { generatePassword, type PwgenMode } from "./lib/pwgen";
 import { matchTotpEntries, totpCommandRows, sameCodes, msUntilNextRollover } from "./lib/totp";
-import { applyTheme, normaliseTheme } from "./lib/theme";
+import { applyHighlightColors, applyTheme, normaliseTheme } from "./lib/theme";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { ClipEntry, FinderFileView, ListEntry, Snippet } from "./lib/types";
 import { invoke } from "@tauri-apps/api/core";
@@ -376,6 +376,35 @@ function App() {
   const collapsedRef = useRef(false);
   const expandedSizeRef = useRef<{ w: number; h: number } | null>(null);
   const collapseBusyRef = useRef(false);
+  const nubDraggedRef = useRef(false);
+
+  const handleNubPointerDown = useCallback((e: React.PointerEvent<HTMLButtonElement>) => {
+    if (!collapsedRef.current || e.button !== 0) return;
+    const startX = e.screenX;
+    const startY = e.screenY;
+    nubDraggedRef.current = false;
+    const cleanup = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", cleanup);
+      window.removeEventListener("pointercancel", cleanup);
+    };
+    const onMove = (ev: PointerEvent) => {
+      if (Math.hypot(ev.screenX - startX, ev.screenY - startY) < 4) return;
+      nubDraggedRef.current = true;
+      cleanup();
+      void getCurrentWebviewWindow()
+        .startDragging()
+        .catch(() => undefined)
+        .finally(() => {
+          window.setTimeout(() => {
+            nubDraggedRef.current = false;
+          }, 250);
+        });
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", cleanup);
+    window.addEventListener("pointercancel", cleanup);
+  }, []);
 
   // Remember the expanded (preset) size once, so expanding restores it exactly.
   useEffect(() => {
@@ -977,6 +1006,9 @@ function App() {
     getThemePreference()
       .then((t) => applyTheme(normaliseTheme(t)))
       .catch(() => undefined);
+    getHighlightColors()
+      .then((c) => applyHighlightColors(c))
+      .catch(() => undefined);
   }, []);
 
   // Device sync brought settings from another Mac: re-read the theme and
@@ -986,6 +1018,9 @@ function App() {
   useTauriEvent<string[]>("settings-synced", () => {
     getThemePreference()
       .then((t) => applyTheme(normaliseTheme(t)))
+      .catch(() => undefined);
+    getHighlightColors()
+      .then((c) => applyHighlightColors(c))
       .catch(() => undefined);
     setSettingsRev((n) => n + 1);
   });
@@ -6278,16 +6313,24 @@ function App() {
             slim so it barely changes the familiar header. */}
         <div className={"flex shrink-0 items-center " + (collapsed ? "h-full justify-center" : "h-[22px]")}>
           <button
-            onClick={() => void toggleCollapsed()}
+            onPointerDown={handleNubPointerDown}
+            onClick={() => {
+              if (nubDraggedRef.current) {
+                nubDraggedRef.current = false;
+                return;
+              }
+              void toggleCollapsed();
+            }}
             title={collapsed ? t("shell.expand") : t("shell.collapse")}
             aria-label={collapsed ? t("shell.expand_aria") : t("shell.collapse_aria")}
             className={
-              "flex items-center justify-center text-[var(--color-muted)] hover:text-[var(--color-fg)] " +
-              (collapsed ? "h-full w-full" : "h-full shrink-0 px-1.5")
+              "flex items-center justify-center gap-1 text-[var(--color-muted)] hover:text-[var(--color-fg)] " +
+              (collapsed ? "h-full w-full cursor-grab active:cursor-grabbing" : "h-full shrink-0 px-1.5")
             }
           >
+            {collapsed && <GripVertical size={12} className="opacity-55" />}
             <ChevronDown
-              size={collapsed ? 18 : 14}
+              size={collapsed ? 16 : 14}
               className={
                 "transition-transform duration-(--duration-slow) ease-sharp motion-reduce:transition-none " +
                 (collapsed ? "" : "rotate-180")
